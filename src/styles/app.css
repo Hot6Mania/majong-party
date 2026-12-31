@@ -12172,8 +12172,18 @@ html[data-theme='light'] .mdm-caveat strong {
   padding: 7px 6px 8px 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   scrollbar-width: thin;
   scrollbar-color: rgba(76, 196, 235, 0.5) transparent;
+}
+.msh-panel-inner.is-drag-scrolling {
+  cursor: grabbing;
+}
+.msh-panel-inner.is-drag-scrolling .msh-stamp-btn {
+  pointer-events: none;
 }
 .msh-panel-inner::-webkit-scrollbar {
   width: 5px;
@@ -12429,6 +12439,12 @@ html[data-theme='light'] .mdm-caveat strong {
     radial-gradient(circle at 27% 46%, rgba(56, 182, 194, 0.22) 0%, rgba(112, 204, 212, 0.1) 34%, transparent 64%),
     radial-gradient(circle at 76% 32%, rgba(92, 196, 186, 0.14) 0%, transparent 50%),
     linear-gradient(155deg, #e7f4f3 0%, #dceeed 52%, #eaf3f0 100%);
+}
+.ol-lantern-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
 }
 .ol-ripple-canvas {
   position: absolute;
