@@ -93,18 +93,18 @@ export class PaipuViewerController {
   private roundIdx = 0;
   private stepIdx = 0;
   private appearancePrefs: TableAppearancePrefs = loadTableAppearance();
-  private toolbarOpen = true;
+  private toolbarOpen = false;
+  private dockExpanded = false; // 왼쪽 표시 옵션 접이식 바 (인게임 정화후보텐역AI 바와 동일 UX)
   private showWallOpen = false; // `패산` 모달 오버레이
-  private showAllHands = false; // 우측 패널: 손패 표시 (다른 사람 손패 전부 표시) — 기본 끔
-  private showDealInTiles = false; // 우측 패널: 방총패 표시 — 기본 끔
-  private showNicknames = true; // 우측 패널: 닉네임 표시 — 기본 켜짐
+  private showAllHands = false; // 손패 표시 (다른 사람 손패 전부 표시) — 기본 끔
+  private showDealInTiles = false; // 방총패 표시 — 기본 끔
+  private showNicknames = true; // 닉네임 표시 — 기본 켜짐
   private showRoundPicker = false;
-  private showReviewDrawer = true;
   private focusPlayerIdx: number;
 
   private playing = false;
   private playTimer: ReturnType<typeof setInterval> | null = null;
-  private fxEnabled = false; // 우측 패널: 연출 재생 — 기본 끔
+  private fxEnabled = false; // 연출 재생 — 기본 끔
 
   private persistent3dCanvas: HTMLCanvasElement | null = null;
   private renderer3d: McrTable3DRenderer | null = null;
@@ -121,8 +121,7 @@ export class PaipuViewerController {
   private reviewing = false;
   private downloadingReviewModel = false;
   private reviewProgressText = '';
-  private sideTab: 'review' | 'compare' | 'display' = 'review';
-  private uiDetailMode: 'simple' | 'detail' = 'detail';
+  private uiMode: 'detail' | 'minimal' = 'detail';
   private compareCache = new Map<
     string,
     Array<{ id: string; name: string; shortName: string; color: string; output: AiDecisionOutput }>
@@ -152,14 +151,16 @@ export class PaipuViewerController {
       this.showAllHands = localStorage.getItem('mahjong_party_paipu_hands_v1') === '1';
       this.showDealInTiles = localStorage.getItem('mahjong_party_paipu_dealin_v1') === '1';
       this.showNicknames = localStorage.getItem('mahjong_party_paipu_nicks_v1') !== '0';
-      this.uiDetailMode =
-        localStorage.getItem('mahjong_party_paipu_ui_mode_v1') === 'simple' ? 'simple' : 'detail';
+      this.dockExpanded = localStorage.getItem('mahjong_party_paipu_dock_exp_v1') === '1';
+      const savedMode = localStorage.getItem('mahjong_party_paipu_ui_mode_v2');
+      this.uiMode = savedMode === 'minimal' ? 'minimal' : 'detail';
     } catch {
       this.fxEnabled = false;
       this.showAllHands = false;
       this.showDealInTiles = false;
       this.showNicknames = true;
-      this.uiDetailMode = 'detail';
+      this.dockExpanded = false;
+      this.uiMode = 'detail';
     }
     const human = match.players.find((p) => p.isHuman);
     this.focusPlayerIdx = human ? human.playerIdx : 0;
@@ -199,6 +200,22 @@ export class PaipuViewerController {
         e.preventDefault();
         if (e.shiftKey) this.jumpTurn(-1);
         else this.stepDelta(-1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (e.shiftKey) this.jumpBlunder(-1);
+        else this.jumpTurn(-1);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (e.shiftKey) this.jumpBlunder(1);
+        else this.jumpTurn(1);
+      } else if (e.key === '[') {
+        e.preventDefault();
+        this.stopAutoPlay();
+        this.selectRound(this.roundIdx - 1);
+      } else if (e.key === ']') {
+        e.preventDefault();
+        this.stopAutoPlay();
+        this.selectRound(this.roundIdx + 1);
       } else if (e.key === ' ') {
         e.preventDefault();
         this.toggleAutoPlay();
@@ -910,7 +927,69 @@ export class PaipuViewerController {
     openMcrNanikiruModal(nkSnap);
   }
 
-  private renderMcrAssistCardHtml(frame: ReplayStepFrame, viewerSeat: number): string {
+  /**
+   * Left-side collapsible display/tool dock matching in-game `.mcr-3d-left-dock` (`정·화·후·보·텐·역·AI`).
+   */
+  private renderLeftDisplayDockHtml(): string {
+    return `
+      <div class="mcr-3d-left-dock rv-left-dock ${this.dockExpanded ? 'is-expanded' : ''}" role="toolbar" aria-label="복기 표시 옵션 툴바">
+        <button type="button" class="dock-btn ${this.showAllHands ? 'is-on' : ''}" id="rv-dock-hands" title="다른 사람 손패 전부 표시">
+          <span class="dk-k">손</span><span class="dk-l">손패 표시</span>
+        </button>
+        <button type="button" class="dock-btn ${this.showDealInTiles ? 'is-on' : ''}" id="rv-dock-dealin" title="상대 8점+ 텐파이 방총패 및 방총률 표시">
+          <span class="dk-k">방</span><span class="dk-l">방총패 표시</span>
+        </button>
+        <button type="button" class="dock-btn ${this.fxEnabled ? 'is-on' : ''}" id="rv-dock-fx" title="타패 · 보화 · 후로 · 화료 연출 재생">
+          <span class="dk-k">연</span><span class="dk-l">연출 재생</span>
+        </button>
+        <button type="button" class="dock-btn ${this.showNicknames ? 'is-on' : ''}" id="rv-dock-nicks" title="탁자 이름표에 닉네임 표시 (이름표 클릭 시 시점 전환)">
+          <span class="dk-k">닉</span><span class="dk-l">닉네임 표시</span>
+        </button>
+        <button type="button" class="dock-btn ${this.showWallOpen ? 'is-on' : ''}" id="rv-dock-wall" title="남은 패산 · 향후 쯔모 · 끝단 보충 보기">
+          <span class="dk-k">산</span><span class="dk-l">패산 보기</span>
+        </button>
+        <button type="button" class="dock-btn" id="rv-dock-studio" title="현재 국면 자유 편집 · 이어치기 (What-If)">
+          <span class="dk-k">편</span><span class="dk-l">국면 편집</span>
+        </button>
+        <button type="button" class="dock-btn" id="rv-dock-nanikiru" title="현재 국면 나니키루 PNG 이미지 생성">
+          <span class="dk-k">짤</span><span class="dk-l">나니키루</span>
+        </button>
+        <button type="button" class="dock-toggle" id="rv-dock-toggle" title="${this.dockExpanded ? '접기' : '펼치기'}">${this.dockExpanded ? '◀' : '▶'}</button>
+      </div>
+    `;
+  }
+
+  private renderActionTokenHtml(action: McrLegalAction, label: string, size: 'sm' | 'xs' = 'sm'): string {
+    if (action.tile !== undefined && action.tile >= 0 && action.tile < 34) {
+      const prefix =
+        action.type === 'discard'
+          ? ''
+          : action.type === 'chi'
+            ? '치'
+            : action.type === 'pon'
+              ? '퐁'
+              : action.type === 'daiminkan' || action.type === 'shominkan' || action.type === 'ankan'
+                ? '깡'
+                : action.type === 'hu'
+                  ? '화료'
+                  : '';
+      return `<span class="rv-act-tok">${renderTileSvg(action.tile, 'sm', size === 'xs' ? 'is-xs' : '')}<span class="rv-act-tok-lbl">${esc(prefix ? `${prefix} ${tileNameKo(action.tile)}` : tileNameKo(action.tile))}</span></span>`;
+    }
+    return `<span class="rv-act-tok is-verb"><span class="rv-act-tok-lbl">${esc(label)}</span></span>`;
+  }
+
+  private actionKey(action: McrLegalAction): string {
+    if (action.type === 'skip' || action.type === 'hu') return action.type;
+    if (action.type === 'chi') {
+      return `chi:${action.chiMidTile ?? action.consume?.join(',') ?? action.tile ?? ''}`;
+    }
+    return `${action.type}:${action.tile ?? ''}`;
+  }
+
+  /**
+   * Compact paipu-review-style MCR Assist strip (Shanten + 8-fan Target Routes + Tenpai waits).
+   */
+  private renderMcrAssistStripHtml(frame: ReplayStepFrame, viewerSeat: number): string {
     if (frame.state.isEnd) return '';
     const hand = (frame.state.hands[viewerSeat] ?? []).filter((t) => t >= 0 && t < 34);
     const melds = frame.state.melds[viewerSeat] ?? [];
@@ -926,7 +1005,7 @@ export class PaipuViewerController {
     const expected13 = 13 - melds.length * 3;
     const expected14 = 14 - melds.length * 3;
 
-    let tenpaiBlock = '';
+    let tenpaiHtml = '';
     if (hand.length === expected14) {
       const sh = buildScoreHand(hand, melds);
       const opts = evaluateDiscardTenpaiOptions(
@@ -943,11 +1022,10 @@ export class PaipuViewerController {
             b.totalRemaining - a.totalRemaining ||
             b.maxFan - a.maxFan,
         );
-        tenpaiBlock = `
+        tenpaiHtml = `
           <div class="rv-assist-tenpai">
-            <div class="rv-assist-sub">텐파이 타패 후보 (${sorted.length}종)</div>
             ${sorted
-              .slice(0, 4)
+              .slice(0, 3)
               .map(
                 (o) => `
               <div class="rv-assist-trow">
@@ -973,16 +1051,16 @@ export class PaipuViewerController {
       );
       if (waits.length > 0) {
         const totRem = waits.reduce((s, w) => s + w.remaining, 0);
-        tenpaiBlock = `
+        tenpaiHtml = `
           <div class="rv-assist-tenpai">
-            <div class="rv-assist-sub">현재 텐파이 대기패 · 총 ${totRem}매</div>
             <div class="rv-assist-wchips">
+              <span class="rv-assist-sub">대기 ${totRem}매</span>
               ${waits
-                .slice(0, 6)
+                .slice(0, 5)
                 .map((w) => {
                   const ok = w.canTsumoHu || w.canRonHu;
                   const pts = Math.max(w.tsumoScore.totalScore, w.ronScore.totalScore);
-                  return `<span class="rv-aw-chip ${ok ? 'is-ok' : 'is-warn'}">${renderTileSvg(w.tile, 'sm')}<b>${w.remaining}매</b><small>${pts}점</small></span>`;
+                  return `<span class="rv-aw-chip ${ok ? 'is-ok' : 'is-warn'}">${renderTileSvg(w.tile, 'sm')}<b>${w.remaining}</b><small>${pts}점</small></span>`;
                 })
                 .join('')}
             </div>
@@ -995,319 +1073,598 @@ export class PaipuViewerController {
       pot.bestShanten < 0 ? '화료형' : pot.bestShanten === 0 ? '텐파이' : `${pot.bestShanten}샹텐`;
 
     return `
-      <div class="rv-side-card rv-assist-card">
-        <div class="rv-side-head">
-          <b>MCR 어시스트 · 8점 로드맵</b>
+      <div class="rv-tenpai-line">
+        <div class="rv-tl-head">
           <span class="rv-shanten-pill ${pot.bestShanten <= 0 ? 'is-tenpai' : ''}">${shLabel}</span>
-        </div>
-        <div class="rv-assist-meta">
-          ${pot.ukeireCount > 0 ? `<span>유효패 <b>${pot.ukeireCount}장</b></span>` : ''}
-          ${pot.currentMinGuaranteedPts > 0 ? `<span class="is-ok">확보 <b>${pot.currentMinGuaranteedPts}점+</b></span>` : ''}
-          ${pot.specialAlert ? `<span class="is-special">${esc(pot.specialAlert)}</span>` : ''}
+          ${pot.ukeireCount > 0 ? `<span class="rv-tl-meta">유효 ${pot.ukeireCount}장</span>` : ''}
+          ${pot.currentMinGuaranteedPts > 0 ? `<span class="rv-tl-meta is-ok">확보 ${pot.currentMinGuaranteedPts}점+</span>` : ''}
+          ${pot.specialAlert ? `<span class="rv-tl-meta is-special">${esc(pot.specialAlert)}</span>` : ''}
         </div>
         ${
           pot.routes.length > 0
-            ? `<div class="rv-assist-routes">${pot.routes
+            ? `<div class="rv-tl-routes">${pot.routes
                 .slice(0, 3)
                 .map(
-                  (r) => `<div class="rv-ar-pill tone-${r.tone}"><b>${esc(r.nameKo)}</b><span>${esc(r.summary)}</span></div>`,
+                  (r) => `<span class="rv-tl-rchip tone-${r.tone}" title="${esc(r.summary)}"><b>${esc(r.nameKo)}</b> <small>${r.points}점</small></span>`,
                 )
                 .join('')}</div>`
             : ''
         }
-        ${tenpaiBlock}
+        ${tenpaiHtml}
       </div>
     `;
   }
 
-  private renderSidePanelHtml(frame: ReplayStepFrame, viewerSeat: number): string {
-    if (!this.showReviewDrawer) return '';
+  /**
+   * Builds paipu-review style interactive severity timeline bars for the current round.
+   */
+  private renderTimelineHtml(): string {
+    const rev = this.reviewResult;
+    if (!rev) return '';
+    const roundDecs = rev.decisions.filter((d) => d.roundIndex === this.roundIdx);
+    if (roundDecs.length === 0) return '';
+    return roundDecs
+      .map((d) => {
+        const isCur = d.stepIdx === this.stepIdx;
+        const h =
+          d.severity === 'critical'
+            ? 24
+            : d.severity === 'bad'
+              ? 19
+              : d.severity === 'minor'
+                ? 13
+                : d.severity === 'good'
+                  ? 8
+                  : 5;
+        return `<button type="button" class="rv-tl-col ${isCur ? 'active' : ''}" data-jump-step="${d.stepIdx}" title="${d.turnNumber}순 · ${esc(d.actualLabel)} (${SEVERITY_LABEL[d.severity]} · 추천 ${esc(d.aiTopLabel)})"><span class="rv-tl-bar sev-${d.severity} ${isCur ? 'active' : ''}" style="height:${h}px"></span></button>`;
+      })
+      .join('');
+  }
+
+  /**
+   * paipu-review Simple UI (`uiMode === 'minimal'`) compact bottom deck directly beneath self hand!
+   */
+  private renderMinimalDeckHtml(
+    frame: ReplayStepFrame,
+    viewerSeat: number,
+    roundLabelKo: string,
+  ): string {
     const dec = this.getCurrentReviewedDecision();
     const rev = this.reviewResult;
-    const isSimple = this.uiDetailMode === 'simple';
+    const cmpList = this.compareCache.get(this.getCompareCacheKey(viewerSeat)) ?? [];
+    const activeCmp =
+      cmpList.length > 0
+        ? (cmpList.find((x) => x.id === this.activeCompareModelId) ?? cmpList[0])
+        : null;
+    const curModelInfo = activeCmp
+      ? { id: activeCmp.id, name: activeCmp.shortName, color: activeCmp.color }
+      : rev
+        ? {
+            id: rev.modelId,
+            name: MCR_MODEL_MAP.get(rev.modelId)?.shortName ?? rev.modelName,
+            color: getModelAccentColor(rev.modelId),
+          }
+        : this.availableModels[0]
+          ? {
+              id: this.availableModels[0].id,
+              name: this.availableModels[0].shortName,
+              color: this.availableModels[0].color,
+            }
+          : null;
+
+    const blunderCnt = rev?.blunderCount ?? 0;
+    const bestCand = activeCmp?.output.candidates[0] ?? dec?.candidates[0] ?? null;
+    const isMatch = dec ? dec.severity === 'match' : false;
+
+    const vsHtml =
+      dec && bestCand
+        ? `
+          <div class="rv-min-vs is-sev-${dec.severity}">
+            <div class="rv-min-vs-item is-ai">
+              <span class="rv-min-vs-lbl">AI <b>${Math.round(bestCand.prob * 100)}%</b></span>
+              <div class="rv-min-vs-body">${this.renderActionTokenHtml(bestCand.action, bestCand.label, 'sm')}</div>
+            </div>
+            <span class="rv-min-vs-eq ${isMatch ? 'is-eq' : 'is-neq'}">${isMatch ? '=' : '&gt;'}</span>
+            <div class="rv-min-vs-item is-me ${isMatch ? 'is-match' : ''}">
+              <span class="rv-min-vs-lbl">내 선택 <b>${Math.round(dec.actualProb * 100)}%</b></span>
+              <div class="rv-min-vs-body">${this.renderActionTokenHtml(dec.actualAction, dec.actualLabel, 'sm')}</div>
+            </div>
+          </div>
+        `
+        : bestCand
+          ? `
+            <div class="rv-min-vs">
+              <div class="rv-min-vs-item is-ai" style="grid-column:1 / -1">
+                <span class="rv-min-vs-lbl">AI 추천 <b>${Math.round(bestCand.prob * 100)}%</b></span>
+                <div class="rv-min-vs-body">${this.renderActionTokenHtml(bestCand.action, bestCand.label, 'sm')}</div>
+              </div>
+            </div>
+          `
+          : `<div class="rv-min-idle">${
+              rev
+                ? `${esc(roundLabelKo)} · ${frame.turnNumber}순 (타패·후로 국면으로 이동해 보세요)`
+                : `<button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing || this.availableModels.length === 0 ? 'disabled' : ''}>${this.reviewing ? 'AI 복기 중…' : 'AI 복기 실행'}</button>`
+            }</div>`;
+
+    const tlHtml = this.renderTimelineHtml();
+    const canCompareNow = this.buildDecisionCtxForCurrentView(frame, viewerSeat) !== null;
+
+    return `
+      <div class="rv-min-deck" id="rv-min-deck">
+        ${tlHtml ? `<div class="rv-min-pc-tl"><div class="rv-timeline">${tlHtml}</div></div>` : ''}
+        <div class="rv-min-nav-grid">
+          <button type="button" class="rv-min-btn" id="rv-prev-round" title="이전 국 ([)">‹ 이전 국</button>
+          <button type="button" class="rv-min-btn" id="rv-next-round" title="다음 국 (])">다음 국 ›</button>
+          <button type="button" class="rv-min-btn is-sub" id="rv-prev-step" title="이전 스텝 (←)">‹ 이전 타패</button>
+          <button type="button" class="rv-min-btn is-sub" id="rv-next-step" title="다음 스텝 (→)">다음 타패 ›</button>
+          <button type="button" class="rv-min-btn is-bad" id="rv-prev-blunder" ${blunderCnt === 0 ? 'disabled' : ''} title="이전 악수 (Shift+↑)">‹ 이전 악수</button>
+          <button type="button" class="rv-min-btn is-bad" id="rv-next-blunder" ${blunderCnt === 0 ? 'disabled' : ''} title="다음 악수 (Shift+↓)">다음 악수 ›</button>
+          <button type="button" class="rv-min-btn" id="rv-prev-turn" title="이전 순 (↑)">‹ 이전 순</button>
+          <button type="button" class="rv-min-btn" id="rv-next-turn" title="다음 순 (↓)">다음 순 ›</button>
+        </div>
+        <div class="rv-min-info-col">
+          <div class="rv-min-glance-box">
+            <div class="rv-min-glance-hd">
+              <span class="rv-min-rnd">${esc(roundLabelKo)} · ${frame.turnNumber}순</span>
+              ${
+                curModelInfo
+                  ? `<span class="rv-min-model-tag"><i class="rv-leg-swatch" style="background:${esc(curModelInfo.color)}"></i><span>${esc(curModelInfo.name)}</span></span>`
+                  : ''
+              }
+            </div>
+            ${vsHtml}
+          </div>
+          <div class="rv-min-foot-btns">
+            <button type="button" class="rv-min-tool" id="rv-run-compare-btn" ${this.comparingModels || !canCompareNow || this.availableModels.length === 0 ? 'disabled' : ''}>${this.comparingModels ? '비교 중…' : `모델 비교${cmpList.length ? ` (${cmpList.length})` : ''}`}</button>
+            <button type="button" class="rv-min-tool" id="rv-open-studio-btn">국면 편집</button>
+            <button type="button" class="rv-min-tool" id="rv-open-nanikiru-btn">이미지</button>
+            <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * paipu-review 2-section Right Column (`.rv-side-col`):
+   *  - Top `.rv-dcard` (scrollable): VS card + Engine Compare Matrix + MCR Assist Strip + EV/Match chart
+   *  - Bottom `.rv-controls-dock` (locked at bottom-right!): Round selector + KPIs + Model strip + 4x2 Nav Grid (`← 악수`/`악수 →`) + Timeline + Simple UI toggle
+   */
+  private renderSidePanelHtml(
+    frame: ReplayStepFrame,
+    viewerSeat: number,
+    roundLabelKo: string,
+  ): string {
+    if (this.uiMode === 'minimal') return '';
+    const dec = this.getCurrentReviewedDecision();
+    const rev = this.reviewResult;
     const cmpKey = this.getCompareCacheKey(viewerSeat);
     const cmpList = this.compareCache.get(cmpKey) ?? [];
-
-    const modelOpts = this.availableModels
-      .map(
-        (m) =>
-          `<option value="${esc(m.id)}" ${m.id === this.reviewModelId ? 'selected' : ''}>${esc(m.name)}</option>`,
-      )
-      .join('');
-
-    const summaryHtml = rev
-      ? `<div class="rv-ai-summary">
-          <span class="rv-grade grade-${rev.grade.replace('+', 'p')}">${rev.grade}</span>
-          <span>일치율 <b>${rev.top1Rate.toFixed(1)}%</b></span>
-          <span>Top-3 <b>${rev.top3Rate.toFixed(1)}%</b></span>
-          ${
-            rev.avgEvLoss !== undefined
-              ? `<span>EV 손실 <b>-${rev.avgEvLoss.toFixed(2)}점</b></span>`
-              : rev.avgProbGap !== undefined
-                ? `<span>평균 격차 <b>${rev.avgProbGap.toFixed(1)}%</b></span>`
-                : ''
-          }
-          <span>악수 <b>${rev.blunderCount}</b></span>
-        </div>
-        <div class="rv-blunder-nav">
-          <button class="mp-btn mp-btn-sm" id="rv-prev-blunder">◀ 이전 악수</button>
-          <button class="mp-btn mp-btn-sm" id="rv-next-blunder">다음 악수 ▶</button>
-        </div>`
-      : '';
-
-    const roundDecs = rev ? rev.decisions.filter((d) => d.roundIndex === this.roundIdx) : [];
-    let chartHtml = '';
-    if (!isSimple && roundDecs.length >= 2) {
-      const W = 320;
-      const H = 52;
-      const vals = roundDecs.map((d) => d.stateEval?.valueEv ?? d.bestEv ?? (d.actualProb * 20 - 10));
-      const minV = Math.min(-8, ...vals);
-      const maxV = Math.max(8, ...vals);
-      const span = Math.max(1, maxV - minV);
-      const pts = roundDecs.map((d, idx) => {
-        const x = 10 + (idx / Math.max(1, roundDecs.length - 1)) * (W - 20);
-        const y = H - 7 - ((vals[idx] - minV) / span) * (H - 14);
-        return { x, y, d };
-      });
-      const poly = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-      const zeroY = H - 7 - ((0 - minV) / span) * (H - 14);
-      const dots = pts
-        .map((p) => {
-          const isCur = p.d.stepIdx === this.stepIdx;
-          const col =
-            p.d.severity === 'critical'
-              ? '#ef4444'
-              : p.d.severity === 'bad'
-                ? '#f97316'
-                : p.d.severity === 'minor'
-                  ? '#facc15'
-                  : '#4ade80';
-          const r = isCur ? 4.8 : p.d.severity === 'bad' || p.d.severity === 'critical' ? 3.5 : 2.1;
-          return `<circle class="rv-chart-dot" data-jump-step="${p.d.stepIdx}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r}" fill="${col}" stroke="${isCur ? '#ffffff' : 'none'}" stroke-width="1.5"><title>${p.d.turnNumber}순 · ${esc(p.d.actualLabel)} (${SEVERITY_LABEL[p.d.severity]})</title></circle>`;
-        })
-        .join('');
-      chartHtml = `
-        <div class="rv-ev-chart" title="클릭해 해당 순으로 이동">
-          <span class="rv-ev-lbl">국면 EV · 일치 추이</span>
-          <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-            <line x1="8" y1="${zeroY.toFixed(1)}" x2="${W - 8}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.28)" stroke-dasharray="3 3" />
-            <polyline fill="none" stroke="#818cf8" stroke-width="1.8" points="${poly}" />
-            ${dots}
-          </svg>
-        </div>
-      `;
-    }
-
-    const fanLabels = ['<8', '8~15', '16~23', '24~31', '32+'];
-    const stepCardHtml = dec
-      ? `<div class="rv-step-eval sev-${dec.severity}">
-          <div class="rv-eval-top">
-            <span class="rv-sev-pill sev-${dec.severity}">${SEVERITY_LABEL[dec.severity]}</span>
-            <span>실제 <b>${esc(dec.actualLabel)}</b> ${Math.round(dec.actualProb * 100)}%</span>
-            <span>추천 <b>${esc(dec.aiTopLabel)}</b> ${Math.round(dec.aiTopProb * 100)}%</span>
-            ${!isSimple && dec.evLoss !== undefined && dec.evLoss >= 0.3 ? `<span class="rv-metric-pill is-neg">EV -${dec.evLoss.toFixed(1)}점</span>` : ''}
-            ${!isSimple && this.showDealInTiles && dec.actualDealIn !== undefined ? `<span class="rv-metric-pill ${dec.actualDealIn >= 0.07 ? 'is-neg' : ''}">방총 ${(dec.actualDealIn * 100).toFixed(1)}%</span>` : ''}
-            ${!isSimple && dec.bestEightFan !== undefined ? `<span class="rv-metric-pill is-ok">8점 ${Math.round(dec.bestEightFan * 100)}%</span>` : ''}
-          </div>
-          ${!isSimple && dec.explanationKo ? `<div class="rv-auto-explain">${esc(dec.explanationKo)}</div>` : ''}
-          <div class="rv-cand-bars">
-            ${dec.candidates
-              .slice(0, isSimple ? 3 : 4)
-              .map((c, i) => {
-                const subMetrics: string[] = [];
-                if (!isSimple && c.ev !== undefined && dec.bestEv !== undefined) {
-                  subMetrics.push(`EV ${c.ev >= 0 ? `+${c.ev.toFixed(1)}` : c.ev.toFixed(1)}`);
-                }
-                if (!isSimple && this.showDealInTiles && c.dealInProb !== undefined) {
-                  subMetrics.push(`방총 ${(c.dealInProb * 100).toFixed(1)}%`);
-                }
-                if (!isSimple && c.eightFanProb !== undefined) {
-                  subMetrics.push(`8점 ${Math.round(c.eightFanProb * 100)}%`);
-                }
-                const fanMini =
-                  !isSimple && c.fanBuckets
-                    ? `<div class="rv-fan-mini" title="예상 타점 구간 (8~15 / 16~23 / 24~31 / 32+)">${c.fanBuckets
-                        .slice(1)
-                        .map((p, bi) => `<span class="rfm-bar" style="height:${Math.max(2, Math.round(p * 18))}px" title="${fanLabels[bi + 1]}점 ${Math.round(p * 100)}%"></span>`)
-                        .join('')}</div>`
-                    : '';
-                return `
-                  <div class="rv-cand-chip ${i === 0 ? 'is-best' : ''}">
-                    <div class="rc-main"><span>${esc(c.label)}</span><b>${Math.round(c.prob * 100)}%</b>${fanMini}</div>
-                    ${subMetrics.length > 0 ? `<div class="rc-sub">${subMetrics.join(' · ')}</div>` : ''}
-                  </div>`;
-              })
-              .join('')}
-          </div>
-        </div>`
-      : rev
-        ? `<div class="rv-step-empty">현재 스텝은 분석 대상 타패·후로 국면이 아니에요. 좌우 화살표나 악수 이동 버튼으로 이동해 보세요.</div>`
-        : '';
-
     const hasNeuralModel = this.availableModels.length > 0;
-    const controlsHtml = hasNeuralModel
-      ? `
-          <div class="rv-ai-run-row">
-            <select id="rv-model-sel" class="mp-select rv-sel">${modelOpts}</select>
-            <button class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing ? 'disabled' : ''}>
-              ${this.reviewing ? '복기 중…' : rev ? '다시 복기' : 'AI 복기 실행'}
-            </button>
-          </div>
-          <div id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText)}</div>
-          ${summaryHtml}
-        `
-      : `
-          <span class="rv-need-neural-msg">AI 복기는 딥러닝 모델 전용이에요.</span>
+    const canCompareNow = this.buildDecisionCtxForCurrentView(frame, viewerSeat) !== null;
+
+    // 1. Top Analysis Card (`.rv-dcard`): VS Box + paipu-review Matrix Engine Compare + MCR Assist
+    const activeCmp =
+      cmpList.length > 0
+        ? (cmpList.find((x) => x.id === this.activeCompareModelId) ?? cmpList[0])
+        : null;
+    const primaryModelName = activeCmp
+      ? activeCmp.shortName
+      : rev
+        ? MCR_MODEL_MAP.get(rev.modelId)?.shortName ?? rev.modelName
+        : this.availableModels.find((m) => m.id === this.reviewModelId)?.shortName ?? 'AI';
+    const primaryModelColor = activeCmp
+      ? activeCmp.color
+      : rev
+        ? getModelAccentColor(rev.modelId)
+        : this.availableModels.find((m) => m.id === this.reviewModelId)?.color ?? '#3b82f6';
+
+    let dcardBodyHtml = '';
+    if (!hasNeuralModel) {
+      dcardBodyHtml = `
+        <div class="rv-dcard-empty">
+          <span class="rv-need-neural-msg">AI 복기와 모델 비교는 딥러닝 모델 전용이에요.</span>
           <button class="mp-btn mp-btn-sm mp-btn-primary" id="rv-dl-mars-btn" ${this.downloadingReviewModel ? 'disabled' : ''}>
             ${this.downloadingReviewModel ? 'Mars-PPO 다운로드 중…' : '⬇ Mars-PPO (10.6 MB) 바로 받기'}
           </button>
           <span id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText)}</span>
-        `;
-
-    // Tab 2: Multi-Model Comparison content
-    const canCompareNow = this.buildDecisionCtxForCurrentView(frame, viewerSeat) !== null;
-    let compareBodyHtml = '';
-    if (cmpList.length > 0) {
-      const topLabels = cmpList.map((item) => item.output.candidates[0]?.label ?? '-');
-      const votes = new Map<string, number>();
-      for (const l of topLabels) votes.set(l, (votes.get(l) ?? 0) + 1);
-      const [bestCons, bestVote] =
-        Array.from(votes.entries()).sort((a, b) => b[1] - a[1])[0] ?? ['-', 0];
-      const consText =
-        cmpList.length >= 2 && bestVote === cmpList.length
-          ? `전원 일치 · ${bestCons} (${bestVote}/${cmpList.length})`
-          : `다수 추천 · ${bestCons} (${bestVote}/${cmpList.length})`;
-
-      compareBodyHtml = `
-        <div class="rv-cmp-consensus">${esc(consText)}</div>
-        <div class="rv-cmp-list">
-          ${cmpList
-            .map((item) => {
-              const isSelected = item.id === this.activeCompareModelId;
-              return `
-                <div class="rv-cmp-card ${isSelected ? 'is-selected' : ''}" data-rv-cmp-pick="${esc(item.id)}" title="클릭하면 손패 위 확률 막대를 이 모델 기준으로 보여줘요">
-                  <div class="rv-cmp-head">
-                    <span class="rv-cmp-dot" style="background:${esc(item.color)}"></span>
-                    <b>${esc(item.shortName)}</b>
-                    <small>${Math.round(item.output.latencyMs)}ms</small>
-                  </div>
-                  <div class="rv-cmp-cands">
-                    ${item.output.candidates
-                      .slice(0, 3)
-                      .map((c, idx) => {
-                        const extra: string[] = [];
-                        if (c.eightFanProb !== undefined) extra.push(`8점 ${Math.round(c.eightFanProb * 100)}%`);
-                        if (this.showDealInTiles && c.dealInProb !== undefined) {
-                          extra.push(`방총 ${(c.dealInProb * 100).toFixed(1)}%`);
-                        }
-                        return `<span class="rv-cmp-pill ${idx === 0 ? 'is-top' : ''}"><b>${esc(c.label)}</b> <em>${Math.round(c.prob * 100)}%</em>${extra.length ? `<small>${extra.join(' · ')}</small>` : ''}</span>`;
-                      })
-                      .join('')}
-                  </div>
-                </div>
-              `;
-            })
-            .join('')}
         </div>
-        <button type="button" class="mp-btn mp-btn-sm" id="rv-cmp-nanikiru-btn" style="width:100%">비교 결과 나니키루 PNG 만들기</button>
+      `;
+    } else if (!dec && cmpList.length === 0) {
+      dcardBodyHtml = `
+        <div class="rv-dcard-empty">
+          <div class="rv-dcard-empty-title">${rev ? '현재 스텝은 분석 대상 타패·후로 국면이 아니에요.' : '온디바이스 딥러닝 AI 복기를 시작해 보세요.'}</div>
+          <p class="mp-sub" style="margin:0">${rev ? '우하단 ◀ 이전 / 다음 ▶ 또는 ← 악수 / 악수 → 버튼으로 이동할 수 있어요.' : '국면별 일치율, 악수 탐지, 다중 딥러닝 모델 비교를 한 화면에서 볼 수 있어요.'}</p>
+          ${
+            !rev
+              ? `<button class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai-hero" ${this.reviewing ? 'disabled' : ''}>${this.reviewing ? '복기 분석 중…' : `${esc(primaryModelName)}(으)로 전체 대국 AI 복기`}</button>`
+              : ''
+          }
+          ${
+            canCompareNow
+              ? `<button class="mp-btn mp-btn-sm" id="rv-run-compare-hero" ${this.comparingModels ? 'disabled' : ''}>${this.comparingModels ? '모델 비교 추론 중…' : `현재 국면 모든 AI 비교 (${this.availableModels.length}종)`}</button>`
+              : ''
+          }
+          <div id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText || this.compareStatusText)}</div>
+        </div>
       `;
     } else {
-      compareBodyHtml = `<div class="rv-step-empty">${
-        canCompareNow
-          ? '위 버튼을 누르면 설치된 모든 딥러닝 모델이 현재 국면을 동시에 평가해 추천을 나란히 비교해 줘요.'
-          : '현재 시점 플레이어의 14장 타패 또는 후로 선택 국면으로 이동해 비교를 실행해 주세요.'
-      }</div>`;
+      // Build paipu-review VS Card (when `dec` exists)
+      let vsHtml = '';
+      if (dec) {
+        const isMatch = dec.severity === 'match';
+        const aiPct = Math.round(dec.aiTopProb * 100);
+        const actPct = Math.round(dec.actualProb * 100);
+        vsHtml = `
+          <div class="rv-dcard-head">
+            <div class="rv-dcard-head-l">
+              <span class="rv-turn-tag">${esc(roundLabelKo)} · ${dec.turnNumber}순</span>
+              <span class="rv-verdict ${isMatch ? 'is-ok' : 'is-diff'}">${isMatch ? '✓ AI 일치' : `✕ ${SEVERITY_LABEL[dec.severity]}`}</span>
+              ${dec.evLoss !== undefined && dec.evLoss >= 0.3 ? `<span class="rv-metric-pill is-neg">EV -${dec.evLoss.toFixed(1)}점</span>` : ''}
+            </div>
+            <div class="rv-dcard-head-r">
+              ${dec.bestEightFan !== undefined ? `<span class="rv-metric-pill is-ok">8점 ${Math.round(dec.bestEightFan * 100)}%</span>` : ''}
+              ${this.showDealInTiles && dec.actualDealIn !== undefined ? `<span class="rv-metric-pill ${dec.actualDealIn >= 0.07 ? 'is-neg' : ''}">방총 ${(dec.actualDealIn * 100).toFixed(1)}%</span>` : ''}
+            </div>
+          </div>
+
+          <div class="rv-dcard-vs">
+            <div class="rv-vs-col is-ai" style="--vs-fill:${Math.min(100, aiPct)}%">
+              <div class="rv-vs-top">
+                <span class="rv-vs-who">AI 추천</span>
+                <span class="rv-vs-pct">${aiPct}%</span>
+              </div>
+              <div class="rv-vs-act">${this.renderActionTokenHtml(dec.aiTopAction, dec.aiTopLabel, 'sm')}</div>
+            </div>
+            <div class="rv-vs-mid ${isMatch ? 'is-eq' : 'is-neq'}">${isMatch ? '=' : '&gt;'}</div>
+            <div class="rv-vs-col ${isMatch ? 'is-match' : 'is-act'}" style="--vs-fill:${Math.min(100, actPct)}%">
+              <div class="rv-vs-top">
+                <span class="rv-vs-who">실제 선택</span>
+                <span class="rv-vs-pct">${actPct}%</span>
+              </div>
+              <div class="rv-vs-act">${this.renderActionTokenHtml(dec.actualAction, dec.actualLabel, 'sm')}</div>
+            </div>
+          </div>
+          ${dec.explanationKo ? `<div class="rv-auto-explain">${esc(dec.explanationKo)}</div>` : ''}
+        `;
+      }
+
+      // Build paipu-review Engine Compare Matrix Table (when cmpList.length >= 2) OR Single-Model Candidate Rows
+      let matrixOrCandsHtml = '';
+      if (cmpList.length >= 2) {
+        const primaryEntry =
+          cmpList.find((x) => x.id === this.activeCompareModelId) ?? cmpList[0];
+        const companions = cmpList.filter((x) => x.id !== primaryEntry.id);
+        const topKeys = cmpList.map((e) =>
+          e.output.candidates[0] ? this.actionKey(e.output.candidates[0].action) : '',
+        );
+        const allAgree = topKeys.every((k) => k && k === topKeys[0]);
+
+        // Unified action rows: top 5 of primary + top #1 of each companion + actual move
+        const rowMap = new Map<
+          string,
+          { action: McrLegalAction; label: string; isActual: boolean; dealIn?: number; eightFan?: number }
+        >();
+        const addActionRow = (
+          act: McrLegalAction,
+          label: string,
+          dealIn?: number,
+          eightFan?: number,
+        ) => {
+          const k = this.actionKey(act);
+          const isActual = Boolean(dec && this.actionKey(dec.actualAction) === k);
+          const existing = rowMap.get(k);
+          if (!existing) {
+            rowMap.set(k, { action: act, label, isActual, dealIn, eightFan });
+          } else {
+            if (existing.dealIn === undefined && dealIn !== undefined) existing.dealIn = dealIn;
+            if (existing.eightFan === undefined && eightFan !== undefined) existing.eightFan = eightFan;
+          }
+        };
+        primaryEntry.output.candidates.slice(0, 5).forEach((c) => {
+          addActionRow(c.action, c.label, c.dealInProb, c.eightFanProb);
+        });
+        companions.forEach((comp) => {
+          const top = comp.output.candidates[0];
+          if (top) addActionRow(top.action, top.label, top.dealInProb, top.eightFanProb);
+        });
+        if (dec) {
+          addActionRow(dec.actualAction, dec.actualLabel, dec.actualDealIn, dec.actualEightFan);
+        }
+
+        const rows = Array.from(rowMap.entries());
+        const showDiCol =
+          this.showDealInTiles && rows.some(([, r]) => r.dealIn !== undefined && r.dealIn >= 0.01);
+        const isDense = cmpList.length >= 4;
+
+        const lookupProb = (
+          entry: (typeof cmpList)[number],
+          key: string,
+        ): { prob: number | null; isTop: boolean; eightFan?: number } => {
+          const idx = entry.output.candidates.findIndex((c) => this.actionKey(c.action) === key);
+          if (idx < 0) return { prob: null, isTop: false };
+          const c = entry.output.candidates[idx];
+          return { prob: c.prob, isTop: idx === 0, eightFan: c.eightFanProb };
+        };
+
+        matrixOrCandsHtml = `
+          <div class="rv-matrix">
+            <div class="rv-matrix-head">
+              <div class="rv-other-head-l">
+                <span class="rv-matrix-title">엔진 비교 (${cmpList.length}종)</span>
+                <span class="rv-agree-pill ${allAgree ? 'is-agree' : 'is-diff'}">${allAgree ? '✓ 엔진 일치' : '≠ 의견 다름'}</span>
+              </div>
+              <div class="rv-other-head-r">
+                <button type="button" class="rv-other-switch-btn" id="rv-run-compare-btn" ${this.comparingModels ? 'disabled' : ''}>${this.comparingModels ? '비교 중…' : '다시 비교'}</button>
+              </div>
+            </div>
+            <div class="rv-matrix-scroll">
+              <div class="rv-matrix-tbl ${showDiCol ? 'has-di-col' : ''} ${isDense ? 'is-dense' : ''}" style="--rv-alt-cols:${companions.length}">
+                <div class="rv-matrix-hdr">
+                  <span>액션</span>
+                  ${showDiCol ? `<span class="rv-mh-di">방총</span>` : ''}
+                  <span class="rv-mh-engine is-primary" title="${esc(primaryEntry.name)} (현재 손패 막대 기준)"><i class="rv-leg-swatch" style="background:${esc(primaryEntry.color)}"></i><span>${esc(primaryEntry.shortName)}</span></span>
+                  ${companions
+                    .map(
+                      (comp) =>
+                        `<button type="button" class="rv-mh-engine is-clickable" data-rv-cmp-pick="${esc(comp.id)}" title="클릭하면 손패 확률 막대를 ${esc(comp.name)} 기준으로 전환해요"><i class="rv-leg-swatch" style="background:${esc(comp.color)}"></i><span>${esc(comp.shortName)}</span></button>`,
+                    )
+                    .join('')}
+                </div>
+                ${rows
+                  .map(([key, row]) => {
+                    const pInfo = lookupProb(primaryEntry, key);
+                    const pW = pInfo.prob !== null ? Math.min(100, pInfo.prob * 100).toFixed(1) : '0';
+                    const compInfos = companions.map((comp) => ({
+                      comp,
+                      info: lookupProb(comp, key),
+                    }));
+                    const rowCls = `rv-matrix-row ${pInfo.isTop ? 'is-best' : ''} ${row.isActual ? 'is-actual' : ''}`;
+                    return `
+                      <div class="${rowCls}">
+                        <div class="rv-cand-act">
+                          ${this.renderActionTokenHtml(row.action, row.label, 'xs')}
+                          ${row.isActual ? '<span class="rv-act-mini-tag">실제</span>' : ''}
+                        </div>
+                        ${
+                          showDiCol
+                            ? `<div class="rv-matrix-di-cell">${row.dealIn !== undefined ? `<span class="${row.dealIn >= 0.08 ? 'is-hi' : ''}">${(row.dealIn * 100).toFixed(1)}%</span>` : '–'}</div>`
+                            : ''
+                        }
+                        <div class="rv-matrix-bars-cell">
+                          <div class="rv-prob-stack">
+                            <div class="rv-prob-track"><div class="rv-prob-fill" style="width:${pW}%;background:${esc(primaryEntry.color)}"></div></div>
+                            ${compInfos
+                              .slice(0, 3)
+                              .map(({ comp, info }) => {
+                                const w = info.prob !== null ? Math.min(100, info.prob * 100).toFixed(1) : '0';
+                                return `<div class="rv-prob-track"><div class="rv-prob-fill" style="width:${w}%;background:${esc(comp.color)}"></div></div>`;
+                              })
+                              .join('')}
+                          </div>
+                          <div class="rv-matrix-pct-col">
+                            <strong class="rv-matrix-pct ${pInfo.isTop ? 'is-top' : ''}" style="${pInfo.isTop ? `color:${esc(primaryEntry.color)}` : ''}">${pInfo.prob !== null ? `${Math.round(pInfo.prob * 100)}%` : '–'}</strong>
+                            ${pInfo.eightFan !== undefined ? `<span class="rv-matrix-sub">8점 ${Math.round(pInfo.eightFan * 100)}%</span>` : ''}
+                          </div>
+                        </div>
+                        ${compInfos
+                          .map(({ comp, info }) => {
+                            const w = info.prob !== null ? Math.min(100, info.prob * 100).toFixed(1) : '0';
+                            return `
+                              <div class="rv-matrix-pct-col is-alt-col">
+                                <strong class="rv-matrix-pct is-alt ${info.isTop ? 'is-top' : ''}" style="${info.isTop ? `color:${esc(comp.color)}` : ''}">${info.prob !== null ? `${Math.round(info.prob * 100)}%` : '–'}</strong>
+                                <span class="rv-dense-bar"><i style="width:${w}%;background:${esc(comp.color)}"></i></span>
+                              </div>
+                            `;
+                          })
+                          .join('')}
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        const singleCands = activeCmp?.output.candidates ?? dec?.candidates ?? [];
+        const showSingleDi =
+          this.showDealInTiles &&
+          singleCands.some((c) => c.dealInProb !== undefined && c.dealInProb >= 0.01);
+        matrixOrCandsHtml = `
+          <div class="rv-matrix">
+            <div class="rv-matrix-head">
+              <div class="rv-other-head-l">
+                <i class="rv-leg-swatch" style="background:${esc(primaryModelColor)}"></i>
+                <span class="rv-matrix-title">${esc(primaryModelName)} 후보 추천</span>
+              </div>
+              <div class="rv-other-head-r">
+                ${
+                  this.availableModels.length >= 2 && canCompareNow
+                    ? `<button type="button" class="rv-other-switch-btn is-accent" id="rv-run-compare-btn" ${this.comparingModels ? 'disabled' : ''}>${this.comparingModels ? '비교 중…' : `엔진 비교 (${this.availableModels.length}종)`}</button>`
+                    : ''
+                }
+              </div>
+            </div>
+            <div class="rv-cand-list ${showSingleDi ? 'has-di-col' : ''}">
+              ${singleCands
+                .slice(0, 5)
+                .map((c, idx) => {
+                  const pct = Math.round(c.prob * 100);
+                  const isAct = Boolean(
+                    dec && this.actionKey(dec.actualAction) === this.actionKey(c.action),
+                  );
+                  const subParts: string[] = [];
+                  if (c.eightFanProb !== undefined) subParts.push(`8점 ${Math.round(c.eightFanProb * 100)}%`);
+                  if (dec?.bestEv !== undefined && c.ev !== undefined) {
+                    subParts.push(`EV ${c.ev >= 0 ? `+${c.ev.toFixed(1)}` : c.ev.toFixed(1)}`);
+                  }
+                  return `
+                    <div class="rv-cand-row ${idx === 0 ? 'is-best' : ''} ${isAct ? 'is-actual' : ''}">
+                      <span class="rv-cand-rank">#${idx + 1}</span>
+                      <div class="rv-cand-act">
+                        ${this.renderActionTokenHtml(c.action, c.label, 'xs')}
+                        ${isAct ? '<span class="rv-act-mini-tag">실제</span>' : ''}
+                      </div>
+                      ${
+                        showSingleDi
+                          ? `<span class="rv-matrix-di-cell">${c.dealInProb !== undefined ? `${(c.dealInProb * 100).toFixed(1)}%` : '–'}</span>`
+                          : ''
+                      }
+                      <div class="rv-cand-bar-track"><div class="rv-cand-bar-fill" style="width:${Math.min(100, pct)}%"></div></div>
+                      <div class="rv-cand-nums">
+                        <strong class="rv-cand-pct">${pct}%</strong>
+                        ${subParts.length > 0 ? `<span class="rv-cand-loss">${subParts.join(' · ')}</span>` : ''}
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      // Responsive SVG EV / Match Trend Chart (never overflows!)
+      const roundDecs = rev ? rev.decisions.filter((d) => d.roundIndex === this.roundIdx) : [];
+      let chartHtml = '';
+      if (roundDecs.length >= 2) {
+        const W = 320;
+        const H = 44;
+        const vals = roundDecs.map((d) => d.stateEval?.valueEv ?? d.bestEv ?? (d.actualProb * 20 - 10));
+        const minV = Math.min(-8, ...vals);
+        const maxV = Math.max(8, ...vals);
+        const span = Math.max(1, maxV - minV);
+        const pts = roundDecs.map((d, idx) => {
+          const x = 10 + (idx / Math.max(1, roundDecs.length - 1)) * (W - 20);
+          const y = H - 6 - ((vals[idx] - minV) / span) * (H - 12);
+          return { x, y, d };
+        });
+        const poly = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+        const zeroY = H - 6 - ((0 - minV) / span) * (H - 12);
+        const dots = pts
+          .map((p) => {
+            const isCur = p.d.stepIdx === this.stepIdx;
+            const col =
+              p.d.severity === 'critical'
+                ? '#ef4444'
+                : p.d.severity === 'bad'
+                  ? '#f97316'
+                  : p.d.severity === 'minor'
+                    ? '#facc15'
+                    : '#4ade80';
+            const r = isCur ? 4.4 : p.d.severity === 'bad' || p.d.severity === 'critical' ? 3.2 : 2.0;
+            return `<circle class="rv-chart-dot" data-jump-step="${p.d.stepIdx}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r}" fill="${col}" stroke="${isCur ? '#ffffff' : 'none'}" stroke-width="1.4"><title>${p.d.turnNumber}순 · ${esc(p.d.actualLabel)} (${SEVERITY_LABEL[p.d.severity]})</title></circle>`;
+          })
+          .join('');
+        chartHtml = `
+          <div class="rv-ev-chart" title="클릭해 해당 순으로 이동">
+            <span class="rv-ev-lbl">국면 추이</span>
+            <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+              <line x1="8" y1="${zeroY.toFixed(1)}" x2="${W - 8}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.28)" stroke-dasharray="3 3" />
+              <polyline fill="none" stroke="#818cf8" stroke-width="1.8" points="${poly}" />
+              ${dots}
+            </svg>
+          </div>
+        `;
+      }
+
+      dcardBodyHtml = `
+        ${vsHtml}
+        ${matrixOrCandsHtml}
+        <div id="rv-cmp-status" class="rv-prog-txt">${esc(this.compareStatusText)}</div>
+        ${chartHtml}
+      `;
     }
 
-    const reviewTabHtml = `
-      <div class="rv-side-card rv-side-ai-card">
-        <div class="rv-side-head">
-          <b>AI 복기 분석</b>
-          <div class="rv-ui-seg" role="group" aria-label="복기 UI 밀도">
-            <button type="button" class="rv-ui-seg-btn ${isSimple ? 'is-active' : ''}" data-rv-uimode="simple">단순</button>
-            <button type="button" class="rv-ui-seg-btn ${!isSimple ? 'is-active' : ''}" data-rv-uimode="detail">상세</button>
-          </div>
-        </div>
-        ${controlsHtml}
-        ${chartHtml}
-        ${stepCardHtml}
-      </div>
-      ${!isSimple ? this.renderMcrAssistCardHtml(frame, viewerSeat) : ''}
-    `;
-
-    const compareTabHtml = `
-      <div class="rv-side-card">
-        <div class="rv-side-head">
-          <b>다중 모델 비교</b>
-          <span class="rv-side-hint">딥러닝 ${this.availableModels.length}종</span>
-        </div>
-        <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-compare-btn" ${this.comparingModels || !canCompareNow || !hasNeuralModel ? 'disabled' : ''} style="width:100%">
-          ${this.comparingModels ? '모델별 추론 중…' : `설치된 모든 AI로 현재 수 비교 (${this.availableModels.length})`}
-        </button>
-        <div id="rv-cmp-status" class="rv-prog-txt">${esc(this.compareStatusText)}</div>
-        ${compareBodyHtml}
-      </div>
-    `;
-
-    const displayTabHtml = `
-      <div class="rv-side-card">
-        <div class="rv-side-head">
-          <b>표시 옵션</b>
-          <span class="rv-side-hint">닉네임 뱃지 클릭 시 시점 전환</span>
-        </div>
-        <div class="rv-opt-list">
-          <label class="rv-opt-row">
-            <div class="rv-opt-copy">
-              <b>손패 표시</b>
-              <span>다른 사람 손패 전부 표시</span>
-            </div>
-            <input type="checkbox" class="rv-switch" id="rv-opt-hands" ${this.showAllHands ? 'checked' : ''} />
-          </label>
-          <label class="rv-opt-row">
-            <div class="rv-opt-copy">
-              <b>방총패 표시</b>
-              <span>상대 8점+ 텐파이 방총패 및 방총률 표시</span>
-            </div>
-            <input type="checkbox" class="rv-switch" id="rv-opt-dealin" ${this.showDealInTiles ? 'checked' : ''} />
-          </label>
-          <label class="rv-opt-row">
-            <div class="rv-opt-copy">
-              <b>연출 재생</b>
-              <span>타패 · 보화 · 후로 · 화료 연출 재생</span>
-            </div>
-            <input type="checkbox" class="rv-switch" id="rv-opt-fx" ${this.fxEnabled ? 'checked' : ''} />
-          </label>
-          <label class="rv-opt-row">
-            <div class="rv-opt-copy">
-              <b>닉네임 표시</b>
-              <span>탁자 이름표에 플레이어 닉네임 표시</span>
-            </div>
-            <input type="checkbox" class="rv-switch" id="rv-opt-nicks" ${this.showNicknames ? 'checked' : ''} />
-          </label>
-        </div>
-      </div>
-
-      <div class="rv-side-card">
-        <div class="rv-side-head">
-          <b>국면 도구 (What-If · 공유)</b>
-        </div>
-        <div class="rv-tool-actions">
-          <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="rv-open-studio-btn">국면 편집 · 자유 편집 · 이어치기</button>
-          <button type="button" class="mp-btn mp-btn-sm" id="rv-open-nanikiru-btn">이미지로 나니키루 PNG 만들기</button>
-        </div>
-      </div>
-    `;
+    // 2. Bottom Pinned Controls Dock (`.rv-controls-dock` — paipu-review exact bottom-right UX!)
+    const modelOpts = this.availableModels
+      .map(
+        (m) =>
+          `<option value="${esc(m.id)}" ${m.id === this.reviewModelId ? 'selected' : ''}>${esc(m.shortName)}</option>`,
+      )
+      .join('');
+    const roundOpts = this.match.rounds
+      .map((r, i) => {
+        const lbl = `${['동', '남', '서', '북'][r.roundWind]} ${r.roundNumber}국`;
+        const bCnt = rev
+          ? rev.decisions.filter(
+              (d) => d.roundIndex === i && (d.severity === 'bad' || d.severity === 'critical'),
+            ).length
+          : 0;
+        return `<option value="${i}" ${i === this.roundIdx ? 'selected' : ''}>${lbl}${bCnt > 0 ? ` (악수 ${bCnt})` : ''}</option>`;
+      })
+      .join('');
+    const blunderCnt = rev?.blunderCount ?? 0;
+    const timelineHtml = this.renderTimelineHtml();
 
     return `
-      <aside class="rv-side-panel" aria-label="패보 보기 설정 및 AI 복기">
-        <div class="rv-side-tabs" role="tablist">
-          <button type="button" class="rv-side-tab ${this.sideTab === 'review' ? 'is-active' : ''}" data-rv-tab="review">AI 복기</button>
-          <button type="button" class="rv-side-tab ${this.sideTab === 'compare' ? 'is-active' : ''}" data-rv-tab="compare">모델 비교${cmpList.length ? ` (${cmpList.length})` : ''}</button>
-          <button type="button" class="rv-side-tab ${this.sideTab === 'display' ? 'is-active' : ''}" data-rv-tab="display">표시 · 도구</button>
-        </div>
-        <div class="rv-side-scroll">
-          ${this.sideTab === 'review' ? reviewTabHtml : this.sideTab === 'compare' ? compareTabHtml : displayTabHtml}
-        </div>
+      <aside class="rv-side-col" aria-label="AI 복기 분석 및 조작 패널">
+        <section class="rv-dcard">
+          ${dcardBodyHtml}
+          ${this.renderMcrAssistStripHtml(frame, viewerSeat)}
+        </section>
+
+        <section class="rv-controls-dock">
+          <div class="rv-ctrl-top">
+            <div class="rv-ctrl-round">
+              <select id="rv-round-select" class="rv-round-select" aria-label="국 선택">${roundOpts}</select>
+              <span class="rv-step-pos">${this.stepIdx + 1}/${this.curFrames.length}</span>
+            </div>
+            ${
+              rev
+                ? `<div class="rv-ctrl-stats">
+                    <span class="rv-grade grade-${rev.grade.replace('+', 'p')}">${rev.grade}</span>
+                    <div class="rv-ctrl-stat"><span>일치율</span><strong>${rev.top1Rate.toFixed(1)}%</strong></div>
+                    ${
+                      rev.avgEvLoss !== undefined
+                        ? `<div class="rv-ctrl-stat"><span>EV손실</span><strong>-${rev.avgEvLoss.toFixed(2)}</strong></div>`
+                        : `<div class="rv-ctrl-stat"><span>악수</span><strong class="${blunderCnt > 0 ? 'is-warn' : ''}">${blunderCnt}</strong></div>`
+                    }
+                  </div>`
+                : `<span class="rv-step-pos">${frame.turnNumber}순</span>`
+            }
+          </div>
+
+          ${
+            hasNeuralModel
+              ? `<div class="rv-dock-model-row">
+                  <select id="rv-model-sel" class="mp-select rv-sel">${modelOpts}</select>
+                  <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing ? 'disabled' : ''}>${this.reviewing ? '복기 중…' : rev ? '다시 복기' : 'AI 복기'}</button>
+                  ${
+                    this.availableModels.length >= 2
+                      ? `<button type="button" class="mp-btn mp-btn-sm" id="rv-dock-compare-btn" ${this.comparingModels || !canCompareNow ? 'disabled' : ''} title="설치된 모든 딥러닝 AI로 현재 수 동시 비교">${this.comparingModels ? '비교…' : `비교 (${this.availableModels.length})`}</button>`
+                      : ''
+                  }
+                </div>`
+              : ''
+          }
+          ${this.reviewProgressText ? `<div id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText)}</div>` : ''}
+
+          <div class="rv-nav-grid-4">
+            <button type="button" class="rv-nav-btn" id="rv-prev-round" title="이전 국 ([)">« 국</button>
+            <button type="button" class="rv-nav-btn" id="rv-next-round" title="다음 국 (])">국 »</button>
+            <button type="button" class="rv-nav-btn" id="rv-prev-step" title="이전 스텝 (←)">◀ 이전</button>
+            <button type="button" class="rv-nav-btn primary" id="rv-next-step" title="다음 스텝 (→)">다음 ▶</button>
+            <button type="button" class="rv-nav-btn warn" id="rv-prev-blunder" ${blunderCnt === 0 ? 'disabled' : ''} title="이전 악수 (Shift+↑)">← 악수</button>
+            <button type="button" class="rv-nav-btn warn" id="rv-next-blunder" ${blunderCnt === 0 ? 'disabled' : ''} title="다음 악수 (Shift+↓)">악수 →</button>
+            <button type="button" class="rv-nav-btn" id="rv-prev-turn" title="이전 순 (↑)">⤺ 이전 순</button>
+            <button type="button" class="rv-nav-btn" id="rv-next-turn" title="다음 순 (↓)">다음 순 ⤻</button>
+          </div>
+
+          ${timelineHtml ? `<div class="rv-timeline" aria-label="순목 타임라인">${timelineHtml}</div>` : ''}
+
+          <div class="rv-ctrl-actions">
+            <div class="rv-ctrl-actions-l">
+              <button type="button" class="mp-btn mp-btn-sm" id="rv-open-studio-btn" title="현재 국면 자유 편집 · 이어치기">국면 편집</button>
+              <button type="button" class="mp-btn mp-btn-sm" id="rv-open-nanikiru-btn" title="나니키루 PNG 이미지 생성">이미지</button>
+              <button type="button" class="mp-btn mp-btn-sm ${this.playing ? 'is-on' : ''}" id="rv-play-btn" title="자동 재생 (Space)">${this.playing ? '⏸ 정지' : '▶ 재생'}</button>
+            </div>
+            <div class="rv-ctrl-actions-r">
+              <button type="button" class="mp-btn mp-btn-sm rv-ctrl-simple-btn" data-rv-uimode="minimal" title="단순 UI로 전환">단순 UI</button>
+            </div>
+          </div>
+        </section>
       </aside>
     `;
   }
@@ -1467,13 +1824,13 @@ export class PaipuViewerController {
             <button class="mp-btn mp-btn-sm" id="rv-studio-head-btn" title="현재 국면 자유 편집 · 이어치기 (What-If)">국면 편집</button>
             <button class="mp-btn mp-btn-sm" id="rv-nanikiru-head-btn" title="현재 국면 나니키루 PNG 이미지 생성">나니키루</button>
             <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="rv-mode-btn">${is3d ? '3D 탁자' : '2D 탁자'}</button>
-            <button class="mp-btn mp-btn-sm ${this.showReviewDrawer ? 'is-on' : ''}" id="rv-ai-drawer-btn">우측 패널</button>
+            <button class="mp-btn mp-btn-sm rv-ui-mode-head-btn ${this.uiMode === 'minimal' ? 'is-on' : ''}" data-rv-uimode="${this.uiMode === 'minimal' ? 'detail' : 'minimal'}" title="${this.uiMode === 'minimal' ? '상세 UI로 전환 (우측 분석·모델 비교 패널)' : '단순 UI로 전환 (탁자 전체 + 하단 컴팩트 조작)'}">${this.uiMode === 'minimal' ? '상세 UI' : '단순 UI'}</button>
             ${!isStandalonePwa() ? `<button class="mp-btn mp-btn-sm ${isFullscreenActive() ? 'is-on' : ''}" id="rv-fullscreen-btn" title="전체화면 전환 (모바일 주소창 숨김)">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
             <button class="mp-btn mp-btn-sm" id="rv-feedback-btn" title="복기 중 버그 제보 · 건의 (Discord 전달)">피드백</button>
           </div>
         </div>
 
-        <div class="rv-viewer-body ${this.showReviewDrawer ? 'has-side' : ''}">
+        <div class="rv-viewer-body ${this.uiMode === 'detail' ? 'has-side' : 'is-ui-minimal'}">
           <div class="rv-viewer-main">
             <div class="mcr-stage pr-play-stage ${is3d ? 'is-3d is-tilt-3d' : 'is-2d'}" id="rv-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
               ${
@@ -1487,6 +1844,7 @@ export class PaipuViewerController {
                       outerStyleAttr: stageLook.outerStyleAttr,
                     })
               }
+              ${this.renderLeftDisplayDockHtml()}
               ${this.renderWallDrawerHtml(frame, viewerSeat)}
               ${replayToolbarHtml}
               ${diamondToggleHtml}
@@ -1526,7 +1884,7 @@ export class PaipuViewerController {
                     // Build MAKA / paipu-review style per-tile AI probability map above hand tiles
                     const cmpListForBars = this.compareCache.get(this.getCompareCacheKey(viewerSeat)) ?? [];
                     const activeCmpForBars =
-                      this.sideTab === 'compare' && cmpListForBars.length > 0
+                      cmpListForBars.length > 0
                         ? (cmpListForBars.find((x) => x.id === this.activeCompareModelId) ?? cmpListForBars[0])
                         : null;
                     const candsForBars = activeCmpForBars
@@ -1618,9 +1976,10 @@ export class PaipuViewerController {
                 }
               </div>
             </div>
+            ${this.uiMode === 'minimal' ? this.renderMinimalDeckHtml(frame, viewerSeat, roundLabelKo) : ''}
           </div>
 
-          ${this.renderSidePanelHtml(frame, viewerSeat)}
+          ${this.renderSidePanelHtml(frame, viewerSeat, roundLabelKo)}
         </div>
       </div>
     `;
@@ -1696,43 +2055,44 @@ export class PaipuViewerController {
       this.stopAutoPlay();
       this.onBack();
     });
-    // Right-panel 4 display toggles
-    this.container.querySelector<HTMLInputElement>('#rv-opt-hands')?.addEventListener('change', (e) => {
-      this.showAllHands = (e.target as HTMLInputElement).checked;
-      try {
-        localStorage.setItem('mahjong_party_paipu_hands_v1', this.showAllHands ? '1' : '0');
-      } catch {
-        // ignore
-      }
+
+    // Left collapsible display dock (matching in-game 정화후보텐역AI bar!)
+    this.container.querySelector('#rv-dock-hands')?.addEventListener('click', () => {
+      this.showAllHands = !this.showAllHands;
+      try { localStorage.setItem('mahjong_party_paipu_hands_v1', this.showAllHands ? '1' : '0'); } catch { /* ignore */ }
       this.render();
     });
-    this.container.querySelector<HTMLInputElement>('#rv-opt-dealin')?.addEventListener('change', (e) => {
-      this.showDealInTiles = (e.target as HTMLInputElement).checked;
-      try {
-        localStorage.setItem('mahjong_party_paipu_dealin_v1', this.showDealInTiles ? '1' : '0');
-      } catch {
-        // ignore
-      }
+    this.container.querySelector('#rv-dock-dealin')?.addEventListener('click', () => {
+      this.showDealInTiles = !this.showDealInTiles;
+      try { localStorage.setItem('mahjong_party_paipu_dealin_v1', this.showDealInTiles ? '1' : '0'); } catch { /* ignore */ }
       this.render();
     });
-    this.container.querySelector<HTMLInputElement>('#rv-opt-fx')?.addEventListener('change', (e) => {
-      this.fxEnabled = (e.target as HTMLInputElement).checked;
-      try {
-        localStorage.setItem('mahjong_party_paipu_fx_v2', this.fxEnabled ? '1' : '0');
-      } catch {
-        // ignore
-      }
+    this.container.querySelector('#rv-dock-fx')?.addEventListener('click', () => {
+      this.fxEnabled = !this.fxEnabled;
+      try { localStorage.setItem('mahjong_party_paipu_fx_v2', this.fxEnabled ? '1' : '0'); } catch { /* ignore */ }
       this.render();
     });
-    this.container.querySelector<HTMLInputElement>('#rv-opt-nicks')?.addEventListener('change', (e) => {
-      this.showNicknames = (e.target as HTMLInputElement).checked;
-      try {
-        localStorage.setItem('mahjong_party_paipu_nicks_v1', this.showNicknames ? '1' : '0');
-      } catch {
-        // ignore
-      }
+    this.container.querySelector('#rv-dock-nicks')?.addEventListener('click', () => {
+      this.showNicknames = !this.showNicknames;
+      try { localStorage.setItem('mahjong_party_paipu_nicks_v1', this.showNicknames ? '1' : '0'); } catch { /* ignore */ }
       this.render();
     });
+    this.container.querySelector('#rv-dock-wall')?.addEventListener('click', () => {
+      this.showWallOpen = !this.showWallOpen;
+      this.render();
+    });
+    this.container.querySelector('#rv-dock-studio')?.addEventListener('click', () => {
+      this.openCurrentFrameInStudio();
+    });
+    this.container.querySelector('#rv-dock-nanikiru')?.addEventListener('click', () => {
+      this.openCurrentFrameNanikiru();
+    });
+    this.container.querySelector('#rv-dock-toggle')?.addEventListener('click', () => {
+      this.dockExpanded = !this.dockExpanded;
+      try { localStorage.setItem('mahjong_party_paipu_dock_exp_v1', this.dockExpanded ? '1' : '0'); } catch { /* ignore */ }
+      this.render();
+    });
+
     // Click any player's nickname plate (3D or 2D) to switch viewer POV to that player
     this.container.querySelectorAll<HTMLElement>('[data-switch-player-idx]').forEach((el) => {
       const switchTo = () => {
@@ -1753,10 +2113,6 @@ export class PaipuViewerController {
     this.container.querySelector('#rv-mode-btn')?.addEventListener('click', () => {
       this.appearancePrefs.mode = this.appearancePrefs.mode === '3d' ? '2d' : '3d';
       saveTableAppearance(this.appearancePrefs);
-      this.render();
-    });
-    this.container.querySelector('#rv-ai-drawer-btn')?.addEventListener('click', () => {
-      this.showReviewDrawer = !this.showReviewDrawer;
       this.render();
     });
     this.container.querySelector('#rv-fullscreen-btn')?.addEventListener('click', () => {
@@ -1782,6 +2138,10 @@ export class PaipuViewerController {
       this.focusPlayerIdx = Number((e.target as HTMLSelectElement).value);
       this.render();
     });
+    this.container.querySelector<HTMLSelectElement>('#rv-round-select')?.addEventListener('change', (e) => {
+      this.stopAutoPlay();
+      this.selectRound(Number((e.target as HTMLSelectElement).value));
+    });
 
     // Screenshot diamond ON/OFF toolbar toggle
     this.container.querySelector('#rv-toggle-toolbar')?.addEventListener('click', () => {
@@ -1790,7 +2150,7 @@ export class PaipuViewerController {
       this.render();
     });
 
-    // Screenshot replay toolbar & header wall buttons + backdrop click close
+    // Wall modal buttons & backdrop close
     const toggleWall = () => {
       this.showWallOpen = !this.showWallOpen;
       this.render();
@@ -1803,14 +2163,20 @@ export class PaipuViewerController {
         this.render();
       }
     });
-    this.container.querySelector('#rv-prev-round')?.addEventListener('click', () => {
-      this.stopAutoPlay();
-      this.selectRound(this.roundIdx - 1);
-    });
-    this.container.querySelector('#rv-next-round')?.addEventListener('click', () => {
-      this.stopAutoPlay();
-      this.selectRound(this.roundIdx + 1);
-    });
+
+    // Navigation buttons (works across right dock, minimal deck, and optional floating toolbar!)
+    this.container.querySelectorAll('#rv-prev-round').forEach((el) =>
+      el.addEventListener('click', () => {
+        this.stopAutoPlay();
+        this.selectRound(this.roundIdx - 1);
+      }),
+    );
+    this.container.querySelectorAll('#rv-next-round').forEach((el) =>
+      el.addEventListener('click', () => {
+        this.stopAutoPlay();
+        this.selectRound(this.roundIdx + 1);
+      }),
+    );
     this.container.querySelector('#rv-round-btn')?.addEventListener('click', () => {
       this.showRoundPicker = !this.showRoundPicker;
       this.render();
@@ -1818,47 +2184,71 @@ export class PaipuViewerController {
     this.container.querySelectorAll<HTMLButtonElement>('[data-ridx]').forEach((b) => {
       b.addEventListener('click', () => this.selectRound(Number(b.dataset.ridx)));
     });
-    this.container.querySelector('#rv-prev-turn')?.addEventListener('click', () => {
-      this.stopAutoPlay();
-      this.jumpTurn(-1);
-    });
-    this.container.querySelector('#rv-next-turn')?.addEventListener('click', () => {
-      this.stopAutoPlay();
-      this.jumpTurn(1);
-    });
-    this.container.querySelector('#rv-prev-step')?.addEventListener('click', () => {
-      this.stopAutoPlay();
-      this.stepDelta(-1);
-    });
-    this.container.querySelector('#rv-next-step')?.addEventListener('click', () => {
-      this.stopAutoPlay();
-      this.stepDelta(1);
-    });
-    this.container.querySelector('#rv-play-btn')?.addEventListener('click', () => {
-      this.toggleAutoPlay();
-    });
+    this.container.querySelectorAll('#rv-prev-turn').forEach((el) =>
+      el.addEventListener('click', () => {
+        this.stopAutoPlay();
+        this.jumpTurn(-1);
+      }),
+    );
+    this.container.querySelectorAll('#rv-next-turn').forEach((el) =>
+      el.addEventListener('click', () => {
+        this.stopAutoPlay();
+        this.jumpTurn(1);
+      }),
+    );
+    this.container.querySelectorAll('#rv-prev-step').forEach((el) =>
+      el.addEventListener('click', () => {
+        this.stopAutoPlay();
+        this.stepDelta(-1);
+      }),
+    );
+    this.container.querySelectorAll('#rv-next-step').forEach((el) =>
+      el.addEventListener('click', () => {
+        this.stopAutoPlay();
+        this.stepDelta(1);
+      }),
+    );
+    this.container.querySelectorAll('#rv-play-btn').forEach((el) =>
+      el.addEventListener('click', () => {
+        this.toggleAutoPlay();
+      }),
+    );
+    this.container.querySelectorAll('#rv-prev-blunder').forEach((el) =>
+      el.addEventListener('click', () => {
+        this.stopAutoPlay();
+        this.jumpBlunder(-1);
+      }),
+    );
+    this.container.querySelectorAll('#rv-next-blunder').forEach((el) =>
+      el.addEventListener('click', () => {
+        this.stopAutoPlay();
+        this.jumpBlunder(1);
+      }),
+    );
 
-    // AI review, multi-model compare, simple/detail UI, Studio & Nanikiru controls
-    this.container.querySelectorAll<HTMLButtonElement>('[data-rv-tab]').forEach((b) => {
-      b.addEventListener('click', () => {
-        this.sideTab = b.dataset.rvTab as 'review' | 'compare' | 'display';
-        this.render();
-      });
-    });
+    // Simple UI <-> Detail UI switch (guaranteed working from HUD, right dock, and minimal deck!)
     this.container.querySelectorAll<HTMLButtonElement>('[data-rv-uimode]').forEach((b) => {
       b.addEventListener('click', () => {
-        this.uiDetailMode = b.dataset.rvUimode === 'simple' ? 'simple' : 'detail';
-        try {
-          localStorage.setItem('mahjong_party_paipu_ui_mode_v1', this.uiDetailMode);
-        } catch {
-          // ignore
+        const nextMode = b.dataset.rvUimode === 'minimal' ? 'minimal' : 'detail';
+        if (nextMode !== this.uiMode) {
+          this.uiMode = nextMode;
+          try {
+            localStorage.setItem('mahjong_party_paipu_ui_mode_v2', this.uiMode);
+          } catch {
+            // ignore
+          }
+          this.render();
         }
-        this.render();
       });
     });
-    this.container.querySelector('#rv-run-compare-btn')?.addEventListener('click', () => {
+
+    // Multi-model comparison & active model bar pickers
+    const triggerCompare = () => {
       void this.runMultiModelCompare();
-    });
+    };
+    this.container.querySelector('#rv-run-compare-btn')?.addEventListener('click', triggerCompare);
+    this.container.querySelector('#rv-run-compare-hero')?.addEventListener('click', triggerCompare);
+    this.container.querySelector('#rv-dock-compare-btn')?.addEventListener('click', triggerCompare);
     this.container.querySelectorAll<HTMLElement>('[data-rv-cmp-pick]').forEach((el) => {
       el.addEventListener('click', () => {
         const id = el.dataset.rvCmpPick;
@@ -1868,6 +2258,8 @@ export class PaipuViewerController {
         }
       });
     });
+
+    // Studio & Nanikiru PNG buttons
     this.container.querySelector('#rv-studio-head-btn')?.addEventListener('click', () => {
       this.openCurrentFrameInStudio();
     });
@@ -1880,10 +2272,8 @@ export class PaipuViewerController {
     this.container.querySelector('#rv-open-nanikiru-btn')?.addEventListener('click', () => {
       this.openCurrentFrameNanikiru();
     });
-    this.container.querySelector('#rv-cmp-nanikiru-btn')?.addEventListener('click', () => {
-      this.openCurrentFrameNanikiru();
-    });
 
+    // AI review run / download
     this.container.querySelector<HTMLSelectElement>('#rv-model-sel')?.addEventListener('change', (e) => {
       const next = (e.target as HTMLSelectElement).value;
       if (isCoachAndReviewAllowedModelId(next)) {
@@ -1893,14 +2283,17 @@ export class PaipuViewerController {
     this.container.querySelector('#rv-run-ai')?.addEventListener('click', () => {
       void this.startAiReview();
     });
+    this.container.querySelector('#rv-run-ai-hero')?.addEventListener('click', () => {
+      void this.startAiReview();
+    });
     this.container.querySelector('#rv-dl-mars-btn')?.addEventListener('click', () => {
       void this.downloadDefaultReviewModel();
     });
-    this.container.querySelector('#rv-prev-blunder')?.addEventListener('click', () => this.jumpBlunder(-1));
-    this.container.querySelector('#rv-next-blunder')?.addEventListener('click', () => this.jumpBlunder(1));
-    this.container.querySelectorAll<SVGCircleElement>('.rv-chart-dot').forEach((dot) => {
-      dot.addEventListener('click', () => {
-        const targetStep = Number(dot.dataset.jumpStep);
+
+    // Timeline bars & chart dots jump
+    this.container.querySelectorAll<HTMLElement>('[data-jump-step]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const targetStep = Number(el.dataset.jumpStep);
         if (!Number.isNaN(targetStep)) {
           this.stopAutoPlay();
           this.stepIdx = targetStep;
