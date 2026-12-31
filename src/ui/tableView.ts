@@ -1034,13 +1034,23 @@ export class McrTableViewController {
         this.settleRevealedCount = Math.max(this.settleRevealedCount, idx + 1);
         this.settleSpeakingIdx = idx;
         this.applySettlementRevealDom();
+        // Snap total score & high-tier chime right as the kinetic whip line strikes the badge (~185ms)!
+        setTimeout(() => {
+          if (this.settleRevealRoundKey !== roundKey || this.settleRevealDone) return;
+          if (this.settleScoreTickedCount < idx + 1) {
+            this.settleScoreTickedCount = idx + 1;
+            const pts = this.settleItemScores[idx] ?? 0;
+            if (pts >= 16) playAudio.playYakuTierAccent(pts);
+            this.applySettlementRevealDom();
+          }
+        }, 185);
       },
       onItemFinish: (idx) => {
         if (this.settleRevealRoundKey !== roundKey || this.settleRevealDone) return;
-        this.settleScoreTickedCount = Math.max(this.settleScoreTickedCount, idx + 1);
-        const pts = this.settleItemScores[idx] ?? 0;
-        if (pts >= 16) playAudio.playYakuTierAccent(pts);
-        this.applySettlementRevealDom();
+        if (this.settleScoreTickedCount < idx + 1) {
+          this.settleScoreTickedCount = idx + 1;
+          this.applySettlementRevealDom();
+        }
       },
       onComplete: () => {
         if (this.settleRevealRoundKey !== roundKey) return;
@@ -1528,8 +1538,8 @@ export class McrTableViewController {
         </div>
         <div class="settle-hand-row">
           <div class="settle-tiles">${baseWinTiles}</div>
-          ${winMelds ? `<div class="settle-melds">${winMelds}</div>` : ''}
           ${winTileEndHtml}
+          ${winMelds ? `<div class="settle-melds">${winMelds}</div>` : ''}
           ${winFlowers ? `<div class="settle-flowers">${winFlowers}</div>` : ''}
         </div>
         <div class="settle-yaku-head">

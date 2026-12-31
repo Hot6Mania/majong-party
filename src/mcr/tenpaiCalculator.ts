@@ -60,11 +60,21 @@ export function evaluateTenpaiWaits(
     const ronScore = calculateMcrScore(workHand, { ...baseWc, isDiscarded: true });
     workHand.tiles[wt] -= 1;
 
-    // Remaining unknown tiles = 4 - visible(discards+melds) - in own concealed hand
-    const ownCount = tenpaiHand.tiles[wt];
-    // Note: visibleCounts should include visible discards & public melds (excluding own concealed hand)
-    // Clamp safely between 0..4
-    const remaining = Math.max(0, Math.min(4, 4 - Math.max(vis, ownCount)));
+    // Remaining unknown tiles = 4 - visible(all discards & public open melds) - own concealed/unrevealed copies.
+    // Subtract own open melds from `tenpaiHand.tiles[wt]` so they aren't double-counted against `visibleCounts`.
+    let ownOpenMeldCount = 0;
+    for (const b of tenpaiHand.callBlocks) {
+      if (!b.isOpened) continue;
+      if (b.type === 0) {
+        if (wt === b.tile || wt === b.tile + 1 || wt === b.tile + 2) ownOpenMeldCount += 1;
+      } else if (b.type === 1) {
+        if (wt === b.tile) ownOpenMeldCount += 3;
+      } else if (b.type === 2) {
+        if (wt === b.tile) ownOpenMeldCount += 4;
+      }
+    }
+    const ownHiddenCount = Math.max(0, tenpaiHand.tiles[wt] - ownOpenMeldCount);
+    const remaining = Math.max(0, Math.min(4, 4 - vis - ownHiddenCount));
 
     result.push({
       tile: wt,
