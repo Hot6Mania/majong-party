@@ -16,8 +16,8 @@ mp-api.cnabe.stream {
 		Strict-Transport-Security "max-age=31536000"
 	}
 
-	# Point to OCI 2호기 internal IP (`10.0.0.215:8780`) — or `127.0.0.1:8780` if hosted on OCI 1호기
-	reverse_proxy 10.0.0.215:8780 {
+	# Point to OCI 2호기 internal IP (`10.0.0.215:8089`, within OCI VCN 8080-8090 internal range)
+	reverse_proxy 10.0.0.215:8089 {
 		flush_interval -1
 		header_up X-Real-IP {remote_host}
 	}
