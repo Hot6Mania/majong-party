@@ -54,10 +54,32 @@ interface FloatingLantern {
   /** Smooth fade-in when entering pond edges */
   opacity: number;
   lastWakeAt: number;
+  /** Independent randomized timer for organic buoyancy ripples radiating from this lantern */
+  nextSelfRippleAt: number;
   /** Warm tint variation (amber-gold / honey-ivory / soft vermilion-gold) */
   warmHue: number;
   kanjiMark: string;
   hitWaveIds: Set<number>;
+}
+
+interface PondFirefly {
+  x: number;
+  y: number;
+  angle: number;
+  speed: number;
+  turnVel: number;
+  /** Depth parallax scale (0.65..1.35) */
+  depth: number;
+  /** Independent bioluminescent cycle phase & period */
+  glowPhase: number;
+  glowCycleSec: number;
+  /** Fraction of cycle spent glowing (0.28..0.46) — rest is quiet dark drift */
+  dutyCycle: number;
+  /** Subtle hue shift between pale warm gold-chartreuse and soft honey-lime */
+  hueRgb: string;
+  /** Previous positions for a whisper-faint luminous trail */
+  trailX: number;
+  trailY: number;
 }
 
 const LANTERN_MARKS = ['宴', '月', '華', '雀', '和'] as const;
@@ -71,6 +93,7 @@ export class PondRippleCanvas {
 
   private waves: FluidWavePacket[] = [];
   private lanterns: FloatingLantern[] = [];
+  private fireflies: PondFirefly[] = [];
   private nextWaveId = 1;
   private lastFrameAt = 0;
 
@@ -109,6 +132,7 @@ export class PondRippleCanvas {
 
     this.resize();
     this.initLanterns();
+    this.initFireflies();
 
     window.addEventListener('resize', this.boundResize, { passive: true });
     this.host.addEventListener('pointermove', this.boundMove, { passive: true });
@@ -178,6 +202,7 @@ export class PondRippleCanvas {
           { rx: 0.88, ry: 0.81, scale: 1.05, fvx: -5.4, fvy: -1.8 },
         ];
 
+    const now = performance.now();
     this.lanterns = presets.map((p, idx) => ({
       x: w * p.rx,
       y: h * p.ry,
@@ -198,10 +223,38 @@ export class PondRippleCanvas {
       waveExcite: 0.15,
       opacity: 1,
       lastWakeAt: 0,
+      nextSelfRippleAt: now + 900 + idx * 1150 + Math.random() * 2400,
       warmHue: 30 + (idx % 3) * 5,
       kanjiMark: LANTERN_MARKS[idx % LANTERN_MARKS.length],
       hitWaveIds: new Set<number>(),
     }));
+  }
+
+  /** Spawn realistic Japanese Genji-botaru fireflies (蛍) drifting lazily above the pond */
+  private initFireflies(): void {
+    const w = Math.max(360, this.host.clientWidth || window.innerWidth);
+    const h = Math.max(480, this.host.clientHeight || window.innerHeight);
+    const count = w < 760 ? 7 : 13;
+    const hues = ['228, 248, 146', '246, 236, 142', '208, 246, 168', '252, 224, 134'];
+
+    this.fireflies = Array.from({ length: count }, (_, i) => {
+      const x = Math.random() * w;
+      const y = Math.random() * h;
+      return {
+        x,
+        y,
+        trailX: x,
+        trailY: y,
+        angle: Math.random() * Math.PI * 2,
+        speed: 11 + Math.random() * 15,
+        turnVel: (Math.random() - 0.5) * 0.7,
+        depth: 0.7 + Math.random() * 0.65,
+        glowPhase: Math.random() * Math.PI * 2,
+        glowCycleSec: 5.5 + Math.random() * 6.5,
+        dutyCycle: 0.28 + Math.random() * 0.2,
+        hueRgb: hues[i % hues.length],
+      };
+    });
   }
 
   private getElementCenter(selector: string): { x: number; y: number } | null {
@@ -579,6 +632,36 @@ export class PondRippleCanvas {
         });
       }
 
+      // 4b. Organic randomized buoyancy micro-ripples naturally radiating from each drifting lantern
+      if (now >= L.nextSelfRippleAt && L.opacity > 0.72) {
+        L.nextSelfRippleAt = now + 2400 + Math.random() * 4800;
+        if (this.waves.length < 72 && document.visibilityState !== 'hidden') {
+          const jitterAng = Math.random() * Math.PI * 2;
+          const jitterR = Math.random() * (L.radius * 0.42);
+          const isWarmTint = Math.random() < 0.65;
+          this.addWave({
+            x: L.x + Math.cos(jitterAng) * jitterR,
+            y: L.y + Math.sin(jitterAng) * jitterR,
+            maxR: (46 + Math.random() * 68) * L.scale,
+            durationMs: 1650 + Math.random() * 1450,
+            crestWidth: 7 + Math.random() * 4.5,
+            colorRgb: light
+              ? isWarmTint
+                ? '172, 128, 58'
+                : '34, 134, 146'
+              : isWarmTint
+                ? '242, 218, 162'
+                : '172, 234, 232',
+            peakAlpha: (light ? 0.14 : 0.18) + Math.random() * 0.08,
+            harmonics: Math.random() < 0.45 ? 2 : 1,
+            isReflected: true,
+          });
+          // Subtle natural micro-tilt as the wooden raft bobs on a breeze
+          L.tiltVx += (Math.random() - 0.5) * 0.45;
+          L.tiltVy += (Math.random() - 0.5) * 0.45;
+        }
+      }
+
       // 5. Graceful pond boundary wrap with smooth edge fade
       const pad = 54;
       let wrapped = false;
@@ -662,64 +745,67 @@ export class PondRippleCanvas {
     ctx.globalAlpha = L.opacity;
 
     // ------------------------------------------------------------------
-    // 1. 360° Warm Water Surface Light Pool + 4-Way Washi Side Glow Fans
+    // 1. Physically Soft Ambient Underwater Diffusion (zero sharp polygons!)
+    //    Inverse-square multi-stop radial falloff + 4 ultra-soft blurred paper side-lobes
     // ------------------------------------------------------------------
-    const glowR = 148 * s * (0.96 + flicker * 0.06);
-    const poolGrad = ctx.createRadialGradient(x, y, 6 * s, x, y, glowR);
+    const glowR = 188 * s * (0.97 + flicker * 0.05);
+    const poolGrad = ctx.createRadialGradient(x, y, 4 * s, x, y, glowR);
     if (light) {
-      poolGrad.addColorStop(0, `rgba(255, 206, 108, ${(0.34 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(0.32, `rgba(244, 162, 58, ${(0.13 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(1, 'rgba(244, 162, 58, 0)');
+      poolGrad.addColorStop(0, `rgba(255, 212, 118, ${(0.34 * flicker).toFixed(3)})`);
+      poolGrad.addColorStop(0.18, `rgba(248, 178, 72, ${(0.21 * flicker).toFixed(3)})`);
+      poolGrad.addColorStop(0.45, `rgba(232, 144, 48, ${(0.085 * flicker).toFixed(3)})`);
+      poolGrad.addColorStop(0.75, `rgba(212, 122, 38, ${(0.025 * flicker).toFixed(3)})`);
+      poolGrad.addColorStop(1, 'rgba(200, 112, 34, 0)');
     } else {
-      poolGrad.addColorStop(0, `rgba(255, 214, 126, ${(0.44 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(0.24, `rgba(246, 158, 56, ${(0.22 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(0.58, `rgba(196, 112, 36, ${(0.075 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(1, 'rgba(180, 96, 28, 0)');
+      poolGrad.addColorStop(0, `rgba(255, 224, 142, ${(0.44 * flicker).toFixed(3)})`);
+      poolGrad.addColorStop(0.16, `rgba(250, 180, 74, ${(0.28 * flicker).toFixed(3)})`);
+      poolGrad.addColorStop(0.38, `rgba(230, 138, 44, ${(0.13 * flicker).toFixed(3)})`);
+      poolGrad.addColorStop(0.68, `rgba(182, 98, 28, ${(0.042 * flicker).toFixed(3)})`);
+      poolGrad.addColorStop(1, 'rgba(156, 78, 22, 0)');
     }
     ctx.beginPath();
     ctx.arc(x, y, glowR, 0, Math.PI * 2);
     ctx.fillStyle = poolGrad;
     ctx.fill();
 
-    // 4 subtle directional light fans projecting perpendicular out of the 4 translucent Washi walls
+    // Subtle organic ambient diffusion lobes outside the 4 translucent Washi faces
+    // (pure soft radial gradients — zero straight edges — gently modulated by water swells)
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(L.yaw);
-    const fanR = 96 * s * (0.95 + flicker * 0.07);
+    const lobeOffset = 22 * s;
+    const lobeR = 64 * s * (0.94 + flicker * 0.08);
+    const lobeAlpha = (light ? 0.11 : 0.16) * flicker;
     for (let side = 0; side < 4; side++) {
-      ctx.save();
-      ctx.rotate((side * Math.PI) / 2);
-      const fanGrad = ctx.createLinearGradient(0, -14 * s, 0, -fanR);
-      const baseA = (light ? 0.16 : 0.24) * flicker;
-      fanGrad.addColorStop(0, `rgba(255, 224, 146, ${baseA.toFixed(3)})`);
-      fanGrad.addColorStop(0.45, `rgba(246, 164, 62, ${(baseA * 0.42).toFixed(3)})`);
-      fanGrad.addColorStop(1, 'rgba(246, 164, 62, 0)');
+      const ang = (side * Math.PI) / 2;
+      const swell = 1 + Math.sin(nowSec * 1.9 + side * 1.7 + L.bobPhase) * (0.08 + L.waveExcite * 0.12);
+      const lx = Math.cos(ang) * lobeOffset * swell;
+      const ly = Math.sin(ang) * lobeOffset * swell;
+      const lg = ctx.createRadialGradient(lx, ly, 2 * s, lx, ly, lobeR * swell);
+      lg.addColorStop(0, `rgba(255, 226, 152, ${lobeAlpha.toFixed(3)})`);
+      lg.addColorStop(0.45, `rgba(244, 162, 58, ${(lobeAlpha * 0.42).toFixed(3)})`);
+      lg.addColorStop(1, 'rgba(232, 138, 42, 0)');
       ctx.beginPath();
-      ctx.moveTo(-11 * s, -12 * s);
-      ctx.lineTo(11 * s, -12 * s);
-      ctx.lineTo(36 * s, -fanR);
-      ctx.lineTo(-36 * s, -fanR);
-      ctx.closePath();
-      ctx.fillStyle = fanGrad;
+      ctx.arc(lx, ly, lobeR * swell, 0, Math.PI * 2);
+      ctx.fillStyle = lg;
       ctx.fill();
-      ctx.restore();
     }
 
-    // Near-field micro-swell water caustic shimmer hugging the raft perimeter
-    const causticAmp = (light ? 0.14 : 0.24) * flicker * (0.7 + L.waveExcite * 0.75);
-    for (let ring = 0; ring < 2; ring++) {
-      const cr = (28 + ring * 14) * s + Math.sin(nowSec * 2.4 + ring * 1.9 + L.bobPhase) * 2.4 * s;
-      const aBase = nowSec * (ring === 0 ? 0.55 : -0.42) + L.bobPhase;
-      for (let seg = 0; seg < 4; seg++) {
-        const a0 = aBase + (seg * Math.PI) / 2 + 0.18;
-        const a1 = a0 + 0.78 + Math.sin(nowSec * 3.1 + seg + ring) * 0.14;
-        ctx.beginPath();
-        ctx.arc(0, 0, cr, a0, a1);
-        ctx.strokeStyle = `rgba(255, 224, 148, ${(causticAmp * (ring === 0 ? 0.78 : 0.42)).toFixed(3)})`;
-        ctx.lineWidth = (ring === 0 ? 2.1 : 1.4) * s;
-        ctx.lineCap = 'round';
-        ctx.stroke();
-      }
+    // Subtle organic water micro-shimmer patches hugging the raft (asymmetric & breathing)
+    const shimmerBase = (light ? 0.09 : 0.16) * flicker * (0.65 + L.waveExcite * 0.7);
+    for (let m = 0; m < 3; m++) {
+      const ma = nowSec * (0.35 + m * 0.18) * (m % 2 === 0 ? 1 : -1) + L.bobPhase + m * 2.1;
+      const mr = (24 + m * 9) * s + Math.sin(nowSec * 2.1 + m * 1.6 + L.bobPhase) * 3 * s;
+      const mx = Math.cos(ma) * mr;
+      const my = Math.sin(ma) * mr;
+      const blobR = (10 + m * 3.5) * s;
+      const bg = ctx.createRadialGradient(mx, my, 1, mx, my, blobR);
+      bg.addColorStop(0, `rgba(255, 232, 166, ${(shimmerBase * (0.85 - m * 0.2)).toFixed(3)})`);
+      bg.addColorStop(1, 'rgba(255, 212, 128, 0)');
+      ctx.beginPath();
+      ctx.arc(mx, my, blobR, 0, Math.PI * 2);
+      ctx.fillStyle = bg;
+      ctx.fill();
     }
 
     // ------------------------------------------------------------------
@@ -1001,6 +1087,103 @@ export class PondRippleCanvas {
     ctx.fill();
   }
 
+  /** Step lazy organic wander + bioluminescent breathing cycle for Japanese fireflies (蛍) */
+  private stepFireflies(dt: number, w: number, h: number): void {
+    for (const f of this.fireflies) {
+      f.trailX = f.x;
+      f.trailY = f.y;
+
+      // Smooth organic wandering flight (Ornstein-Uhlenbeck-like turn rate)
+      f.turnVel += (Math.random() - 0.5) * 2.6 * dt;
+      f.turnVel *= Math.exp(-1.8 * dt);
+      f.angle += f.turnVel * dt;
+
+      // Very gentle phototaxis toward the nearest warm lantern if close enough
+      let nearestL: FloatingLantern | null = null;
+      let bestD2 = 240 * 240;
+      for (const L of this.lanterns) {
+        const dx = L.x - f.x;
+        const dy = L.y - f.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD2 && d2 > 45 * 45) {
+          bestD2 = d2;
+          nearestL = L;
+        }
+      }
+      if (nearestL) {
+        const targetAng = Math.atan2(nearestL.y - f.y, nearestL.x - f.x);
+        let diff = targetAng - f.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        f.angle += diff * 0.22 * dt;
+      }
+
+      const sp = f.speed * (0.75 + 0.35 * f.depth);
+      f.x += Math.cos(f.angle) * sp * dt;
+      f.y += Math.sin(f.angle) * sp * dt;
+      f.glowPhase = (f.glowPhase + (dt * Math.PI * 2) / f.glowCycleSec) % (Math.PI * 2);
+
+      // Soft screen wrap
+      const m = 32;
+      if (f.x < -m) f.x = w + m - 2;
+      else if (f.x > w + m) f.x = -m + 2;
+      if (f.y < -m) f.y = h + m - 2;
+      else if (f.y > h + m) f.y = -m + 2;
+    }
+  }
+
+  /** Render nocturnal bioluminescent fireflies + faint water-surface reflection beneath each glowing insect */
+  private drawFireflies(
+    waterCtx: CanvasRenderingContext2D,
+    airCtx: CanvasRenderingContext2D,
+    light: boolean,
+  ): void {
+    if (this.fireflies.length === 0) return;
+
+    for (const f of this.fireflies) {
+      // Normalized position 0..1 inside the bioluminescent cycle
+      const u = f.glowPhase / (Math.PI * 2);
+      if (u > f.dutyCycle) continue; // Quiet dark flight interval (like real Genji-botaru!)
+      // Smooth bell-shaped breathing luminescence: 0 -> 1 -> 0
+      const bell = Math.sin((u / f.dutyCycle) * Math.PI);
+      const intensity = Math.pow(bell, 1.45);
+      if (intensity < 0.02) continue;
+
+      const s = f.depth;
+      const alphaScale = light ? 0.38 : 0.92;
+      const a = intensity * alphaScale;
+
+      // 1. Whisper-faint blurred reflection shimmer on the dark water surface directly below the firefly
+      const refY = f.y + 10 * s;
+      const refR = (10 + intensity * 8) * s;
+      const refG = waterCtx.createRadialGradient(f.x, refY, 0.5, f.x, refY, refR);
+      refG.addColorStop(0, `rgba(${f.hueRgb}, ${(a * 0.24).toFixed(3)})`);
+      refG.addColorStop(1, `rgba(${f.hueRgb}, 0)`);
+      waterCtx.beginPath();
+      waterCtx.arc(f.x, refY, refR, 0, Math.PI * 2);
+      waterCtx.fillStyle = refG;
+      waterCtx.fill();
+
+      // 2. Soft atmospheric bioluminescent halo in the air above the pond
+      const haloR = (14 + intensity * 12) * s;
+      const haloG = airCtx.createRadialGradient(f.x, f.y, 0.5, f.x, f.y, haloR);
+      haloG.addColorStop(0, `rgba(255, 255, 232, ${(a * 0.95).toFixed(3)})`);
+      haloG.addColorStop(0.22, `rgba(${f.hueRgb}, ${(a * 0.58).toFixed(3)})`);
+      haloG.addColorStop(0.58, `rgba(${f.hueRgb}, ${(a * 0.16).toFixed(3)})`);
+      haloG.addColorStop(1, `rgba(${f.hueRgb}, 0)`);
+      airCtx.beginPath();
+      airCtx.arc(f.x, f.y, haloR, 0, Math.PI * 2);
+      airCtx.fillStyle = haloG;
+      airCtx.fill();
+
+      // 3. Crisp tiny glowing core point
+      airCtx.beginPath();
+      airCtx.arc(f.x, f.y, (1.35 + intensity * 0.85) * s, 0, Math.PI * 2);
+      airCtx.fillStyle = `rgba(255, 255, 240, ${Math.min(1, a * 1.1).toFixed(3)})`;
+      airCtx.fill();
+    }
+  }
+
   private loop(): void {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(() => this.loop());
@@ -1028,8 +1211,9 @@ export class PondRippleCanvas {
       wave.curR = 8 + ease * wave.maxR;
     }
 
-    // Step physically grounded lantern rigid-body & wavefront-collision physics
+    // Step physically grounded lantern rigid-body & wavefront-collision physics + fireflies
     this.stepLanternPhysics(dt, now, w, h, light);
+    this.stepFireflies(dt, w, h);
 
     // 1. Background pond canvas: wave-lit golden crest reflections + top-down Toro Nagashi lanterns
     lCtx.clearRect(0, 0, w, h);
@@ -1040,7 +1224,7 @@ export class PondRippleCanvas {
       this.drawLantern(lCtx, L, nowSec, light);
     }
 
-    // 2. Foreground ripple canvas: fluid water wave bands + subtle golden crest glints
+    // 2. Foreground ripple canvas: fluid water wave bands + golden crest glints + fireflies
     ctx.clearRect(0, 0, w, h);
     for (const wave of this.waves) {
       const t = wave.curT ?? 0;
@@ -1069,8 +1253,9 @@ export class PondRippleCanvas {
         }
       }
     }
-    // Faint warm crest shimmer on top surface so lantern light visibly rides rolling waves
+    // Warm crest shimmer riding rolling waves + bioluminescent fireflies (and their water reflections)
     this.drawLanternLitWaveCrests(ctx, light);
+    this.drawFireflies(lCtx, ctx, light);
   }
 
   dispose(): void {
