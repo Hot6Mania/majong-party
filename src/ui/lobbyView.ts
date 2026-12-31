@@ -64,6 +64,7 @@ export interface LobbyMatchPrefs {
   aiDelayMs: number;
   aiPace: AiPaceMode;
   coachModelId: string | null;
+  shuffleSeatsOnStart?: boolean;
 }
 
 /** Detect coarse-pointer / touch mobile device: PC defaults to 1-click discard, mobile defaults to 2-tap discard. */
@@ -212,6 +213,33 @@ export async function renderLobbyView(
   let downloadStatusText = '';
   let downloadProgressPct = 0;
   let downloadErrorText = '';
+  const expandedSeatDescs = new Set<number>();
+  let coachDescExpanded = false;
+
+  const shortBadgeFor = (styleTag: string, modelId?: string, forCoach = false): string => {
+    if (forCoach && modelId === 'mars-transformer-ppo') return 'EV·방총·8점 추천';
+    const first = styleTag.split('·')[0].trim();
+    return first.length > 10 ? `${first.slice(0, 9)}…` : first;
+  };
+
+  const shuffleThreePairs = (
+    models: [string, string, string],
+    voices: [string, string, string],
+    ensureDifferent = false,
+  ): { models: [string, string, string]; voices: [string, string, string] } => {
+    const indices = [0, 1, 2];
+    for (let attempt = 0; attempt < 6; attempt++) {
+      for (let i = indices.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [indices[i], indices[j]] = [indices[j], indices[i]];
+      }
+      if (!ensureDifferent || indices[0] !== 0 || indices[1] !== 1 || indices[2] !== 2) break;
+    }
+    return {
+      models: [models[indices[0]], models[indices[1]], models[indices[2]]],
+      voices: [voices[indices[0]], voices[indices[1]], voices[indices[2]]],
+    };
+  };
 
   const refreshModelStatuses = async () => {
     const [nextStatuses, nextVault] = await Promise.all([
@@ -285,44 +313,44 @@ export async function renderLobbyView(
     return missing;
   };
 
-  const buildModelOptionsHtml = (selectedId: string): string => {
-    const parts: string[] = [];
+  const buildAiPillsHtml = (
+    selectedId: string,
+    opts: { seatIdx?: number; coachOnly?: boolean; disabled?: boolean },
+  ): string => {
+    const pills: string[] = [];
     for (const s of statuses) {
-      const tag = s.ready
-        ? isHeuristicModelId(s.entry.id)
-          ? ' · 연습용 기초 봇'
-          : ''
-        : ' · 다운로드 필요';
-      parts.push(
-        `<option value="${esc(s.entry.id)}" ${selectedId === s.entry.id ? 'selected' : ''}>[${esc(s.entry.tier)}] ${esc(s.entry.name)}${tag}</option>`,
-      );
+      if (opts.coachOnly && !isNeuralCatalogEntry(s.entry)) continue;
+      const isSelected = selectedId === s.entry.id;
+      const isHeur = isHeuristicModelId(s.entry.id);
+      const badge = shortBadgeFor(s.entry.styleTag, s.entry.id, Boolean(opts.coachOnly));
+      const dlBadge = !s.ready && !isHeur ? `<span class="sp-pill-dl" title="다운로드 필요">⬇</span>` : '';
+      const attr = opts.coachOnly
+        ? `data-coach-pill="${esc(s.entry.id)}"`
+        : `data-seat-pill="${opts.seatIdx}" data-model-id="${esc(s.entry.id)}"`;
+      pills.push(`
+        <button type="button" class="sp-ai-pill ${isSelected ? 'is-selected' : ''} ${!s.ready && !isHeur ? 'is-need-dl' : ''}" ${attr} ${opts.disabled ? 'disabled' : ''} style="--pill-tier:${s.entry.accentColor}" title="${esc(s.entry.friendlyDesc)}">
+          <span class="sp-pill-dot" aria-hidden="true"></span>
+          <span class="sp-pill-name">${esc(s.entry.shortName)}</span>
+          <span class="sp-pill-badge">${esc(badge)}</span>
+          ${dlBadge}
+        </button>
+      `);
     }
     for (const cm of customModels) {
       const cid = cm.customModelId!;
-      parts.push(
-        `<option value="${esc(cid)}" ${selectedId === cid ? 'selected' : ''}>[커스텀] ${esc(cm.customName || cm.fileName)}</option>`,
-      );
+      const isSelected = selectedId === cid;
+      const attr = opts.coachOnly
+        ? `data-coach-pill="${esc(cid)}"`
+        : `data-seat-pill="${opts.seatIdx}" data-model-id="${esc(cid)}"`;
+      pills.push(`
+        <button type="button" class="sp-ai-pill ${isSelected ? 'is-selected' : ''}" ${attr} ${opts.disabled ? 'disabled' : ''} style="--pill-tier:#14b8a6" title="사용자 커스텀 모델">
+          <span class="sp-pill-dot" aria-hidden="true"></span>
+          <span class="sp-pill-name">${esc(cm.customName || cm.fileName)}</span>
+          <span class="sp-pill-badge">커스텀</span>
+        </button>
+      `);
     }
-    return parts.join('');
-  };
-
-  /** Coach selector ONLY allows deep-learning neural models (blocks beginner/intermediate heuristic bots). */
-  const buildCoachModelOptionsHtml = (selectedId: string): string => {
-    const parts: string[] = [];
-    for (const s of statuses) {
-      if (!isNeuralCatalogEntry(s.entry)) continue;
-      const tag = s.ready ? '' : ' · 다운로드 필요';
-      parts.push(
-        `<option value="${esc(s.entry.id)}" ${selectedId === s.entry.id ? 'selected' : ''}>[${esc(s.entry.tier)}] ${esc(s.entry.name)}${tag}</option>`,
-      );
-    }
-    for (const cm of customModels) {
-      const cid = cm.customModelId!;
-      parts.push(
-        `<option value="${esc(cid)}" ${selectedId === cid ? 'selected' : ''}>[커스텀] ${esc(cm.customName || cm.fileName)}</option>`,
-      );
-    }
-    return parts.join('');
+    return pills.join('');
   };
 
   const buildVoiceOptionsHtml = (selectedVoice: string): string =>
@@ -341,6 +369,10 @@ export async function renderLobbyView(
       customModels.find((c) => c.customModelId === id)?.customName ??
       id;
 
+    const finalSeats = prefs.shuffleSeatsOnStart
+      ? shuffleThreePairs(prefs.seatModels, prefs.seatVoices, false)
+      : { models: prefs.seatModels, voices: prefs.seatVoices };
+
     const players: McrPlayerConfig[] = [
       {
         playerIdx: 0,
@@ -350,24 +382,24 @@ export async function renderLobbyView(
       },
       {
         playerIdx: 1,
-        name: getModelShort(prefs.seatModels[0]),
+        name: getModelShort(finalSeats.models[0]),
         isHuman: false,
-        aiModelId: prefs.seatModels[0],
-        voiceId: prefs.seatVoices[0],
+        aiModelId: finalSeats.models[0],
+        voiceId: finalSeats.voices[0],
       },
       {
         playerIdx: 2,
-        name: getModelShort(prefs.seatModels[1]),
+        name: getModelShort(finalSeats.models[1]),
         isHuman: false,
-        aiModelId: prefs.seatModels[1],
-        voiceId: prefs.seatVoices[1],
+        aiModelId: finalSeats.models[1],
+        voiceId: finalSeats.voices[1],
       },
       {
         playerIdx: 3,
-        name: getModelShort(prefs.seatModels[2]),
+        name: getModelShort(finalSeats.models[2]),
         isHuman: false,
-        aiModelId: prefs.seatModels[2],
-        voiceId: prefs.seatVoices[2],
+        aiModelId: finalSeats.models[2],
+        voiceId: finalSeats.voices[2],
       },
     ];
 
@@ -560,9 +592,9 @@ export async function renderLobbyView(
       : '/brand/jakyeon-logo-darkmode.png';
 
     const seatMeta = [
-      { idx: 0, label: '하가 · 초기 南' },
-      { idx: 1, label: '대면 · 초기 西' },
-      { idx: 2, label: '상가 · 초기 北' },
+      { idx: 0, label: '하가 · 초기 남가' },
+      { idx: 1, label: '대면 · 초기 서가' },
+      { idx: 2, label: '상가 · 초기 북가' },
     ];
 
     const missingSeats = prefs.seatModels.filter((id) => {
@@ -775,13 +807,32 @@ export async function renderLobbyView(
               </div>
             </div>
 
-            <div class="mp-form-row" style="margin-top:10px">
-              <label style="grid-column:1 / -1">실시간 AI 코치 모델 · 딥러닝 AI 전용 (EV·방총·8점 분석: Mars-PPO 추천)
-                <select id="opt-coach-model" class="mp-select" ${prefs.aiCoachMode !== 'off' ? '' : 'disabled'}>
-                  ${buildCoachModelOptionsHtml(coachId)}
-                </select>
-                <span class="mp-sub" style="display:block;margin-top:4px;font-size:11.5px">초급·중급 기초 봇은 실시간 AI 코칭 및 패보 복기에 사용할 수 없어요.</span>
-              </label>
+            <div class="mp-coach-pick-box ${prefs.aiCoachMode === 'off' ? 'is-disabled' : ''}" style="margin-top:12px">
+              <div class="sp-head">
+                <span class="sp-label">실시간 AI 코치 모델 <small style="color:var(--text-sub);font-weight:500">· 딥러닝 AI 전용</small></span>
+                <div class="sp-badges">
+                  ${(() => {
+                    const cInfo = statusMap.get(coachId);
+                    return cInfo
+                      ? `<span class="mc-tier" style="--accent:${cInfo.entry.accentColor}">${esc(cInfo.entry.tier)}</span>
+                         <span class="sp-tag ${cInfo.ready ? 'is-ok' : 'is-warn'}" style="--accent:${cInfo.entry.accentColor}">${cInfo.ready ? esc(cInfo.entry.styleTag) : '다운로드 필요'}</span>`
+                      : '';
+                  })()}
+                  <button type="button" class="sp-desc-toggle ${coachDescExpanded ? 'is-open' : ''}" id="opt-coach-desc-toggle">설명 ${coachDescExpanded ? '▴' : '▾'}</button>
+                </div>
+              </div>
+              <div class="sp-pill-grid" id="opt-coach-pills">
+                ${buildAiPillsHtml(coachId, { coachOnly: true, disabled: prefs.aiCoachMode === 'off' })}
+              </div>
+              ${(() => {
+                const cInfo = statusMap.get(coachId);
+                if (!coachDescExpanded || !cInfo) return '';
+                return `<div class="sp-detail-drawer">
+                  <div class="spd-main">${esc(cInfo.entry.friendlyDesc)}</div>
+                  <div class="spd-meta"><span>${esc(cInfo.entry.techSpec)}</span> · <span>${esc(cInfo.entry.sizeLabel)}</span></div>
+                </div>`;
+              })()}
+              <span class="mp-sub" style="display:block;margin-top:5px;font-size:11px">초급·중급 기초 봇은 실시간 AI 코칭 및 패보 복기에 사용할 수 없어요. (EV·방총·8점 분석: Mars-PPO 추천)</span>
             </div>
 
             <div class="mp-appearance-section">
@@ -795,9 +846,16 @@ export async function renderLobbyView(
           </section>
 
           <section class="mp-panel">
-            <div class="mp-panel-head">
-              <h3>2. 대국할 AI 상대 고르기</h3>
-              <span class="mp-sub">난이도별로 색상이 구분돼 있어요</span>
+            <div class="mp-panel-head mp-opp-head">
+              <div>
+                <h3>2. 대국할 AI 상대 고르기</h3>
+                <span class="mp-sub">알약 선택지로 3명을 고르고 좌석을 자유롭게 섞어보세요</span>
+              </div>
+              <div class="mp-opp-tools">
+                <button type="button" class="mp-btn mp-btn-sm" id="lobby-shuffle-seats" title="선택한 3명의 AI를 하가·대면·상가에 랜덤 재배치">🔀 자리 셔플</button>
+                <button type="button" class="mp-btn mp-btn-sm" id="lobby-random-pick" title="딥러닝 AI 3명을 랜덤으로 조합">🎲 랜덤 3인</button>
+                <button type="button" class="mp-btn mp-btn-sm ${prefs.shuffleSeatsOnStart ? 'is-on' : ''}" id="lobby-auto-shuffle-toggle" title="대국 시작을 누를 때마다 3명의 좌석을 자동으로 랜덤 배치">시작 시 셔플 ${prefs.shuffleSeatsOnStart ? 'ON' : 'OFF'}</button>
+              </div>
             </div>
 
             <div class="mp-preset-row">
@@ -819,6 +877,7 @@ export async function renderLobbyView(
                 .map(({ idx, label }) => {
                   const mid = prefs.seatModels[idx];
                   const info = statusMap.get(mid);
+                  const isOpen = expandedSeatDescs.has(idx);
                   return `
                   <div class="mp-seat-pick-card" style="--seat-tier:${info?.entry.accentColor ?? '#6366f1'}">
                     <div class="sp-head">
@@ -830,17 +889,23 @@ export async function renderLobbyView(
                                <span class="sp-tag ${info.ready ? 'is-ok' : 'is-warn'}" style="--accent:${info.entry.accentColor}">${info.ready ? esc(info.entry.styleTag) : '다운로드 필요'}</span>`
                             : ''
                         }
+                        <select class="mp-select sp-voice-pill" data-seat="${idx}" title="캐릭터 보이스">
+                          ${buildVoiceOptionsHtml(prefs.seatVoices[idx])}
+                        </select>
+                        <button type="button" class="sp-desc-toggle ${isOpen ? 'is-open' : ''}" data-seat-desc-toggle="${idx}">설명 ${isOpen ? '▴' : '▾'}</button>
                       </div>
                     </div>
-                    <div class="sp-controls">
-                      <select class="mp-select sp-model-sel" data-seat="${idx}">
-                        ${buildModelOptionsHtml(mid)}
-                      </select>
-                      <select class="mp-select sp-voice-sel" data-seat="${idx}">
-                        ${buildVoiceOptionsHtml(prefs.seatVoices[idx])}
-                      </select>
+                    <div class="sp-pill-grid">
+                      ${buildAiPillsHtml(mid, { seatIdx: idx })}
                     </div>
-                    ${info ? `<div class="sp-desc">${esc(info.entry.friendlyDesc)}</div>` : ''}
+                    ${
+                      isOpen && info
+                        ? `<div class="sp-detail-drawer">
+                            <div class="spd-main">${esc(info.entry.friendlyDesc)}</div>
+                            <div class="spd-meta"><span>${esc(info.entry.techSpec)}</span> · <span>${esc(info.entry.sizeLabel)}</span></div>
+                          </div>`
+                        : ''
+                    }
                   </div>`;
                 })
                 .join('')}
@@ -973,27 +1038,81 @@ export async function renderLobbyView(
         render();
       });
     });
-    container.querySelector<HTMLSelectElement>('#opt-coach-model')?.addEventListener('change', (e) => {
-      const next = (e.target as HTMLSelectElement).value;
-      prefs.coachModelId = isCoachAndReviewAllowedModelId(next) ? next : DEFAULT_COACH_MODEL_ID;
-      saveLobbyPrefs(prefs);
-      render();
-    });
-
-    container.querySelectorAll<HTMLSelectElement>('.sp-model-sel').forEach((sel) => {
-      sel.addEventListener('change', () => {
-        const idx = Number(sel.dataset.seat);
-        prefs.seatModels[idx] = sel.value;
+    container.querySelectorAll<HTMLButtonElement>('[data-coach-pill]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.coachPill ?? '';
+        prefs.coachModelId = isCoachAndReviewAllowedModelId(next) ? next : DEFAULT_COACH_MODEL_ID;
         saveLobbyPrefs(prefs);
         render();
       });
     });
-    container.querySelectorAll<HTMLSelectElement>('.sp-voice-sel').forEach((sel) => {
+    container.querySelector('#opt-coach-desc-toggle')?.addEventListener('click', () => {
+      coachDescExpanded = !coachDescExpanded;
+      render();
+    });
+
+    container.querySelectorAll<HTMLButtonElement>('[data-seat-pill]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.seatPill);
+        const mid = btn.dataset.modelId;
+        if (!Number.isNaN(idx) && mid) {
+          prefs.seatModels[idx] = mid;
+          saveLobbyPrefs(prefs);
+          render();
+        }
+      });
+    });
+    container.querySelectorAll<HTMLButtonElement>('[data-seat-desc-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.seatDescToggle);
+        if (expandedSeatDescs.has(idx)) expandedSeatDescs.delete(idx);
+        else expandedSeatDescs.add(idx);
+        render();
+      });
+    });
+    container.querySelectorAll<HTMLSelectElement>('.sp-voice-pill').forEach((sel) => {
       sel.addEventListener('change', () => {
         const idx = Number(sel.dataset.seat);
         prefs.seatVoices[idx] = sel.value;
         saveLobbyPrefs(prefs);
       });
+    });
+
+    container.querySelector('#lobby-shuffle-seats')?.addEventListener('click', () => {
+      const sh = shuffleThreePairs(prefs.seatModels, prefs.seatVoices, true);
+      prefs.seatModels = sh.models;
+      prefs.seatVoices = sh.voices;
+      saveLobbyPrefs(prefs);
+      render();
+    });
+    container.querySelector('#lobby-random-pick')?.addEventListener('click', () => {
+      const installed = getInstalledNeuralIds();
+      const allNeural = statuses.filter((s) => isNeuralCatalogEntry(s.entry)).map((s) => s.entry.id);
+      const pool = installed.length >= 3 ? [...installed] : [...allNeural];
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      if (pool.length >= 3) {
+        prefs.seatModels = [pool[0], pool[1], pool[2]];
+      } else if (pool.length > 0) {
+        prefs.seatModels = [pool[0], pool[1 % pool.length], pool[2 % pool.length]];
+      }
+      const vPool = CHARACTER_VOICES.map((v) => v.id).filter((id) => id !== prefs.humanVoiceId);
+      for (let i = vPool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [vPool[i], vPool[j]] = [vPool[j], vPool[i]];
+      }
+      if (vPool.length >= 3) {
+        prefs.seatVoices = [vPool[0], vPool[1], vPool[2]];
+      }
+      saveLobbyPrefs(prefs);
+      render();
+    });
+    container.querySelector('#lobby-auto-shuffle-toggle')?.addEventListener('click', () => {
+      prefs.shuffleSeatsOnStart = !prefs.shuffleSeatsOnStart;
+      saveLobbyPrefs(prefs);
+      render();
     });
 
     container.querySelector('#lobby-models-btn')?.addEventListener('click', onGoModels);

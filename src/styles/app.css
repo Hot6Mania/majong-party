@@ -6923,3 +6923,154 @@ body.is-in-table.is-mobile-browser {
   display: flex;
   justify-content: flex-end;
 }
+
+/* =====================================================================
+   Lobby Pill-Style AI Opponent & Coach Pickers + Shuffle Toolbar + Expandable Details
+   ===================================================================== */
+.mp-opp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mp-opp-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mp-coach-pick-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+
+.mp-coach-pick-box.is-disabled {
+  opacity: 0.55;
+}
+
+.sp-voice-pill {
+  width: auto !important;
+  padding: 2px 7px !important;
+  font-size: 11px !important;
+  height: 24px;
+  border-radius: 999px !important;
+}
+
+.sp-desc-toggle {
+  appearance: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-sub);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.sp-desc-toggle:hover,
+.sp-desc-toggle.is-open {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-elev));
+}
+
+.sp-pill-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.sp-ai-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.sp-ai-pill:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--pill-tier, var(--accent));
+}
+
+.sp-ai-pill.is-selected {
+  border-color: var(--pill-tier, var(--accent));
+  background: color-mix(in srgb, var(--pill-tier, var(--accent)) 20%, var(--bg-elev));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pill-tier, var(--accent)) 55%, transparent), 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+.sp-ai-pill.is-need-dl {
+  border-style: dashed;
+}
+
+.sp-ai-pill:disabled {
+  cursor: not-allowed;
+}
+
+.sp-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pill-tier, var(--accent));
+  flex-shrink: 0;
+}
+
+.sp-pill-name {
+  white-space: nowrap;
+}
+
+.sp-pill-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-sub);
+  background: rgba(148, 163, 184, 0.14);
+  white-space: nowrap;
+}
+
+.sp-ai-pill.is-selected .sp-pill-badge {
+  color: var(--text);
+  background: color-mix(in srgb, var(--pill-tier, var(--accent)) 26%, transparent);
+}
+
+.sp-pill-dl {
+  font-size: 10px;
+  color: #fbbf24;
+  font-weight: 900;
+}
+
+.sp-detail-drawer {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--seat-tier, var(--accent)) 8%, var(--bg-elev));
+  border: 1px solid color-mix(in srgb, var(--seat-tier, var(--accent)) 28%, var(--border));
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.spd-meta {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-sub);
+}
