@@ -11,6 +11,7 @@ import { formatActionLabelKo } from '../ai/features/action235.ts';
 import type { McrLegalAction } from '../mcr/mcrGame.ts';
 import type { AiCandidateHint, AiStateEvaluation, McrAiDecisionProvider } from '../session/types.ts';
 import type { SavedMatchRecord } from '../storage/matchHistory.ts';
+import { isCoachAndReviewAllowedModelId } from '../storage/mcrModelCatalog.ts';
 import { buildRoundReplayFrames } from './mcrReplay.ts';
 
 export type ReviewSeverity = 'match' | 'good' | 'minor' | 'bad' | 'critical';
@@ -141,6 +142,11 @@ export async function runMatchAiReview(
   focusPlayerIdx: number,
   onProgress?: (done: number, total: number) => void,
 ): Promise<MatchAiReviewResult> {
+  if (!isCoachAndReviewAllowedModelId(modelId)) {
+    throw new Error(
+      '초급·중급 휴리스틱 봇으로는 AI 복기를 실행할 수 없습니다. 딥러닝 AI 모델을 다운로드한 뒤 선택해 주세요.',
+    );
+  }
   const tasks: Array<{
     roundIndex: number;
     stepIdx: number;

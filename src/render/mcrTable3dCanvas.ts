@@ -1499,6 +1499,39 @@ function getCustomMatImageCanvas(src: string | undefined): HTMLCanvasElement | n
   return null;
 }
 
+let feltGrainPatternCanvas: HTMLCanvasElement | null = null;
+
+/** Subtle procedural woven baize/felt micro-texture cached once (paipu-review tactile tabletop feel). */
+function getFeltGrainPatternCanvas(): HTMLCanvasElement | null {
+  if (feltGrainPatternCanvas) return feltGrainPatternCanvas;
+  if (typeof document === 'undefined') return null;
+  const cv = document.createElement('canvas');
+  cv.width = 64;
+  cv.height = 64;
+  const g = cv.getContext('2d');
+  if (!g) return null;
+  const img = g.createImageData(64, 64);
+  const d = img.data;
+  // Deterministic fine woven cross-hatch + subtle wool grain
+  let seed = 0x51a7c3d9;
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const noise = ((seed >>> 24) / 255 - 0.5) * 26;
+      const weave = ((x + y) % 2 === 0 ? 5 : -5) + (y % 4 === 0 ? 3 : 0);
+      const val = Math.max(0, Math.min(255, Math.round(128 + noise + weave)));
+      const off = (y * 64 + x) * 4;
+      d[off] = val;
+      d[off + 1] = val;
+      d[off + 2] = val;
+      d[off + 3] = 22;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  feltGrainPatternCanvas = cv;
+  return cv;
+}
+
 export class McrTable3DRenderer {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -1523,6 +1556,18 @@ export class McrTable3DRenderer {
     toY: number;
     startedAt: number;
     durationMs: number;
+  } | null = null;
+  private flowerFlightAnim: {
+    dir: SeatDir;
+    tile: number;
+    flowerIdx: number;
+    fromX: number;
+    fromY: number;
+    toX: number;
+    toY: number;
+    startedAt: number;
+    durationMs: number;
+    impactRingFired: boolean;
   } | null = null;
   private slamRing: {
     x: number;
@@ -1551,6 +1596,8 @@ export class McrTable3DRenderer {
     texListeners.add(this.onTexLoaded);
   }
 
+  private lastThemeSignature = '';
+
   setThemes(
     mat: TableMatThemeId,
     back: TileBackThemeId,
@@ -1561,6 +1608,18 @@ export class McrTable3DRenderer {
     customMatImageAvgColor?: string,
     darkTheme?: boolean,
   ): void {
+    const sig = [
+      mat,
+      back,
+      customMatHex || '',
+      customBackHex || '',
+      customMatImageUrl ? `${customMatImageUrl.length}:${customMatImageUrl.slice(-18)}` : '',
+      customSurroundColor || '',
+      customMatImageAvgColor || '',
+      darkTheme ? '1' : '0',
+    ].join('|');
+    if (sig === this.lastThemeSignature) return;
+    this.lastThemeSignature = sig;
     this.matTheme = customMatHex ? buildCustomMatPalette(customMatHex) : (TABLE_MAT_THEMES[mat] ?? TABLE_MAT_THEMES.beige);
     this.backTheme = customBackHex ? buildCustomTileBackPalette(customBackHex) : (TILE_BACK_THEMES[back] ?? TILE_BACK_THEMES.amber);
     this.customMatImageUrl = customMatImageUrl || '';
@@ -1614,16 +1673,49 @@ export class McrTable3DRenderer {
     this.scheduleFrame();
   }
 
-  triggerSlamRing(seatRel: number, kind: 'meld' | 'flower'): void {
+  /** Juicy high-arc -> steep slam ("팍!") flight for Flower Replacement directly into the exact Kita/Flower slot */
+  triggerFlowerFlight(seatRel: number, flowerIdx: number, tile: number): void {
     const dirs: SeatDir[] = ['bottom', 'right', 'top', 'left'];
     const dir = dirs[((seatRel % 4) + 4) % 4];
-    const w = kind === 'flower' ? seatToWorld(dir, 186, 168) : seatToWorld(dir, 260, 298);
+    const safeIdx = Math.max(0, flowerIdx);
+    const col = safeIdx % 4;
+    const row = Math.floor(safeIdx / 4);
+    const lx = 152 + col * 33.5;
+    const ly = 156 + row * 45.0;
+    const toW = seatToWorld(dir, lx, ly);
+    const fromW = seatToWorld(dir, 56, 298);
+    this.flowerFlightAnim = {
+      dir,
+      tile,
+      flowerIdx: safeIdx,
+      fromX: fromW.x,
+      fromY: fromW.y,
+      toX: toW.x,
+      toY: toW.y,
+      startedAt: performance.now(),
+      durationMs: 215,
+      impactRingFired: false,
+    };
+    this.scheduleFrame();
+  }
+
+  triggerSlamRing(seatRel: number, kind: 'meld' | 'flower' | 'chi' | 'pon' | 'kan', worldPos?: { x: number; y: number }): void {
+    const dirs: SeatDir[] = ['bottom', 'right', 'top', 'left'];
+    const dir = dirs[((seatRel % 4) + 4) % 4];
+    const w = worldPos ?? (kind === 'flower' ? seatToWorld(dir, 186, 168) : seatToWorld(dir, 240, 275));
+    const colorMap: Record<typeof kind, string> = {
+      flower: '244, 114, 182',
+      chi: '52, 211, 153',
+      pon: '96, 165, 250',
+      kan: '192, 132, 252',
+      meld: '251, 191, 36',
+    };
     this.slamRing = {
       x: w.x,
       y: w.y,
-      color: kind === 'flower' ? '244, 114, 182' : '251, 191, 36',
+      color: colorMap[kind],
       startedAt: performance.now(),
-      durationMs: 420,
+      durationMs: 680,
     };
     this.scheduleFrame();
   }
@@ -1724,7 +1816,7 @@ export class McrTable3DRenderer {
     const mBR = pt(matEdge, matEdge, 0);
     const mBL = pt(-matEdge, matEdge, 0);
 
-    // Inner felt mat (radial gradient OR perspective-mapped custom uploaded image!)
+    // Inner felt mat (radial gradient + fine woven felt micro-grain OR perspective-mapped custom image!)
     drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
     const matG = ctx.createRadialGradient(
       cssW * 0.5,
@@ -1740,25 +1832,60 @@ export class McrTable3DRenderer {
     ctx.fillStyle = matG;
     ctx.fill();
 
+    // Subtle tactile woven baize/felt texture + soft inner recessed vignette
+    ctx.save();
+    drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
+    ctx.clip();
     if (customImgCv) {
-      ctx.save();
-      drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
-      ctx.clip();
       drawTexturedQuad(ctx, customImgCv, mTL, mTR, mBR, mBL, 8);
-      const imgVig = ctx.createRadialGradient(
-        cssW * 0.5,
-        cssH * 0.44,
-        Math.min(cssW, cssH) * 0.22,
-        cssW * 0.5,
-        cssH * 0.46,
-        Math.max(cssW, cssH) * 0.72,
-      );
-      imgVig.addColorStop(0, 'rgba(255, 252, 240, 0.04)');
-      imgVig.addColorStop(1, 'rgba(6, 10, 18, 0.22)');
-      ctx.fillStyle = imgVig;
-      ctx.fillRect(0, 0, cssW, cssH);
-      ctx.restore();
     }
+    const grainCv = getFeltGrainPatternCanvas();
+    if (grainCv) {
+      const pat = ctx.createPattern(grainCv, 'repeat');
+      if (pat) {
+        ctx.globalCompositeOperation = 'overlay';
+        ctx.globalAlpha = customImgCv ? 0.42 : pal.isDarkMat ? 0.68 : 0.55;
+        ctx.fillStyle = pat;
+        ctx.fillRect(0, 0, cssW, cssH);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+      }
+    }
+    const imgVig = ctx.createRadialGradient(
+      cssW * 0.5,
+      cssH * 0.44,
+      Math.min(cssW, cssH) * 0.22,
+      cssW * 0.5,
+      cssH * 0.46,
+      Math.max(cssW, cssH) * 0.68,
+    );
+    imgVig.addColorStop(0, 'rgba(255, 252, 240, 0.05)');
+    imgVig.addColorStop(0.76, 'rgba(8, 12, 20, 0.05)');
+    imgVig.addColorStop(1, customImgCv ? 'rgba(6, 10, 18, 0.26)' : 'rgba(6, 10, 18, 0.16)');
+    ctx.fillStyle = imgVig;
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    // Subtle recessed mat play-zone inset border (authentic automatic table felt frame)
+    const inEdge = 364;
+    const iTL = pt(-inEdge, -inEdge, 0);
+    const iTR = pt(inEdge, -inEdge, 0);
+    const iBR = pt(inEdge, inEdge, 0);
+    const iBL = pt(-inEdge, inEdge, 0);
+    drawRoundedQuadPath(ctx, iTL, iTR, iBR, iBL, 0.018);
+    ctx.strokeStyle = pal.isDarkMat ? 'rgba(255, 255, 255, 0.08)' : 'rgba(92, 68, 38, 0.13)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // Subtle diagonal felt crease lines
+    ctx.strokeStyle = pal.diagLine;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(mTL.sx, mTL.sy);
+    ctx.lineTo(mBR.sx, mBR.sy);
+    ctx.moveTo(mTR.sx, mTR.sy);
+    ctx.lineTo(mBL.sx, mBL.sy);
+    ctx.stroke();
+    ctx.restore();
 
     // Raised 3D Wooden Rail Bevel Frame (z=0 -> z=+16)
     const rimEdge = 404;
@@ -1768,53 +1895,64 @@ export class McrTable3DRenderer {
     const rBR = pt(rimEdge, rimEdge, rimZ);
     const rBL = pt(-rimEdge, rimEdge, rimZ);
 
+    // Deep ambient occlusion trough where felt meets the inner rail
     drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
-    ctx.strokeStyle = 'rgba(12, 8, 4, 0.42)';
-    ctx.lineWidth = 5.5;
+    ctx.strokeStyle = 'rgba(10, 7, 4, 0.48)';
+    ctx.lineWidth = 6.5;
     ctx.stroke();
 
     const topWallG = ctx.createLinearGradient(rTL.sx, rTL.sy, mTL.sx, mTL.sy);
     topWallG.addColorStop(0, pal.woodMid);
     topWallG.addColorStop(0.55, pal.woodBot);
-    topWallG.addColorStop(1, 'rgba(30, 20, 10, 0.9)');
+    topWallG.addColorStop(1, 'rgba(26, 17, 9, 0.92)');
     drawPolyPath(ctx, [rTL, rTR, mTR, mTL]);
     ctx.fillStyle = topWallG;
     ctx.fill();
 
     const leftWallG = ctx.createLinearGradient(rTL.sx, rTL.sy, mTL.sx, mTL.sy);
     leftWallG.addColorStop(0, pal.woodTop);
-    leftWallG.addColorStop(0.65, pal.woodBot);
-    leftWallG.addColorStop(1, 'rgba(28, 18, 10, 0.88)');
+    leftWallG.addColorStop(0.62, pal.woodBot);
+    leftWallG.addColorStop(1, 'rgba(24, 15, 8, 0.9)');
     drawPolyPath(ctx, [rTL, mTL, mBL, rBL]);
     ctx.fillStyle = leftWallG;
     ctx.fill();
 
     const rightWallG = ctx.createLinearGradient(rTR.sx, rTR.sy, mTR.sx, mTR.sy);
     rightWallG.addColorStop(0, pal.woodTop);
-    rightWallG.addColorStop(0.65, pal.woodBot);
-    rightWallG.addColorStop(1, 'rgba(28, 18, 10, 0.88)');
+    rightWallG.addColorStop(0.62, pal.woodBot);
+    rightWallG.addColorStop(1, 'rgba(24, 15, 8, 0.9)');
     drawPolyPath(ctx, [rTR, rBR, mBR, mTR]);
     ctx.fillStyle = rightWallG;
     ctx.fill();
 
+    const botWallG = ctx.createLinearGradient(mBL.sx, mBL.sy, rBL.sx, rBL.sy);
+    botWallG.addColorStop(0, 'rgba(24, 16, 9, 0.85)');
+    botWallG.addColorStop(0.55, pal.woodBot);
+    botWallG.addColorStop(1, pal.woodMid);
+    drawPolyPath(ctx, [mBL, mBR, rBR, rBL]);
+    ctx.fillStyle = botWallG;
+    ctx.fill();
+
+    // Crisp inner shadow crease + outer champagne/brass rim highlight
     drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
-    ctx.strokeStyle = 'rgba(22, 16, 10, 0.72)';
+    ctx.strokeStyle = 'rgba(20, 14, 8, 0.78)';
     ctx.lineWidth = 2.0;
     ctx.stroke();
 
     drawRoundedQuadPath(ctx, rTL, rTR, rBR, rBL, 0.025);
-    ctx.strokeStyle = 'rgba(255, 240, 214, 0.34)';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = 'rgba(255, 241, 214, 0.42)';
+    ctx.lineWidth = 1.7;
     ctx.stroke();
 
-    // Subtle diagonal felt lines
-    ctx.strokeStyle = pal.diagLine;
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(mTL.sx, mTL.sy);
-    ctx.lineTo(mBR.sx, mBR.sy);
-    ctx.moveTo(mTR.sx, mTR.sy);
-    ctx.lineTo(mBL.sx, mBL.sy);
+    // Subtle brass hairline inlay along the wooden rim
+    const brEdge = 394;
+    const bTL = pt(-brEdge, -brEdge, rimZ * 0.56);
+    const bTR = pt(brEdge, -brEdge, rimZ * 0.56);
+    const bBR = pt(brEdge, brEdge, rimZ * 0.56);
+    const bBL = pt(-brEdge, brEdge, rimZ * 0.56);
+    drawRoundedQuadPath(ctx, bTL, bTR, bBR, bBL, 0.022);
+    ctx.strokeStyle = 'rgba(242, 210, 146, 0.22)';
+    ctx.lineWidth = 1.0;
     ctx.stroke();
 
     ctx.restore();
@@ -1889,6 +2027,12 @@ export class McrTable3DRenderer {
         : null;
     if (!activeFlight) this.flightAnim = null;
 
+    const activeFlowerFlight =
+      this.flowerFlightAnim && now - this.flowerFlightAnim.startedAt < this.flowerFlightAnim.durationMs + 70
+        ? this.flowerFlightAnim
+        : null;
+    if (!activeFlowerFlight) this.flowerFlightAnim = null;
+
     const hi = this.highlightTileId;
     const tsumoDim = this.showTsumogiri;
     let keepAnimating = false;
@@ -1902,6 +2046,20 @@ export class McrTable3DRenderer {
       }
     };
 
+    const drawFlowersMaybeSkip = (st: SeatSnapshot, dir: SeatDir) => {
+      if (
+        activeFlowerFlight &&
+        activeFlowerFlight.dir === dir &&
+        now - activeFlowerFlight.startedAt < activeFlowerFlight.durationMs &&
+        st.flowers.length - 1 === activeFlowerFlight.flowerIdx
+      ) {
+        const trimmed: SeatSnapshot = { ...st, flowers: st.flowers.slice(0, -1) };
+        drawFlowersForSeat(ctx, cam, b, this.backTheme, trimmed, dir);
+      } else {
+        drawFlowersForSeat(ctx, cam, b, this.backTheme, st, dir);
+      }
+    };
+
     drawHandForSeat(ctx, cam, b, this.backTheme, snap, top, 'top');
     drawMeldsForSeat(ctx, cam, b, this.backTheme, top, 'top', hi);
     drawMeldsForSeat(ctx, cam, b, this.backTheme, right, 'right', hi);
@@ -1909,16 +2067,16 @@ export class McrTable3DRenderer {
     drawHandForSeat(ctx, cam, b, this.backTheme, snap, right, 'right');
 
     drawRiverMaybeSkip(top, 'top');
-    drawFlowersForSeat(ctx, cam, b, this.backTheme, top, 'top');
+    drawFlowersMaybeSkip(top, 'top');
 
-    drawFlowersForSeat(ctx, cam, b, this.backTheme, right, 'right');
+    drawFlowersMaybeSkip(right, 'right');
     drawRiverMaybeSkip(right, 'right');
 
     drawRiverMaybeSkip(left, 'left');
-    drawFlowersForSeat(ctx, cam, b, this.backTheme, left, 'left');
+    drawFlowersMaybeSkip(left, 'left');
     drawMeldsForSeat(ctx, cam, b, this.backTheme, left, 'left', hi);
 
-    drawFlowersForSeat(ctx, cam, b, this.backTheme, bottom, 'bottom');
+    drawFlowersMaybeSkip(bottom, 'bottom');
     drawRiverMaybeSkip(bottom, 'bottom');
     drawMeldsForSeat(ctx, cam, b, this.backTheme, bottom, 'bottom', hi);
 
@@ -1946,26 +2104,113 @@ export class McrTable3DRenderer {
       });
     }
 
-    // 5. 3D Meld / Flower Impact Shock Ring
+    // 4b. 3D High-Snap Flower Slam Flight ("팍!" impact into flower pocket!)
+    if (activeFlowerFlight) {
+      keepAnimating = true;
+      const elapsedF = now - activeFlowerFlight.startedAt;
+      const t = Math.max(0, Math.min(1, elapsedF / activeFlowerFlight.durationMs));
+      const rotQ =
+        activeFlowerFlight.dir === 'bottom'
+          ? 0
+          : activeFlowerFlight.dir === 'right'
+            ? 3
+            : activeFlowerFlight.dir === 'top'
+              ? 2
+              : 1;
+      const isVert = activeFlowerFlight.dir === 'bottom' || activeFlowerFlight.dir === 'top';
+
+      if (t < 1) {
+        // Fast easeOutQuart horizontal snap + lifted apex -> steep slam down in final 35%!
+        const easeXY = 1 - Math.pow(1 - t, 3.4);
+        const cx = activeFlowerFlight.fromX + (activeFlowerFlight.toX - activeFlowerFlight.fromX) * easeXY;
+        const cy = activeFlowerFlight.fromY + (activeFlowerFlight.toY - activeFlowerFlight.fromY) * easeXY;
+        const slamZ =
+          t < 0.62
+            ? 24 + Math.sin((t / 0.62) * Math.PI * 0.5) * 44
+            : 68 * Math.pow(1 - (t - 0.62) / 0.38, 2.3);
+        drawLaidTile3D(ctx, cam, b, this.backTheme, {
+          cx,
+          cy,
+          zBase: slamZ,
+          wx: isVert ? 32 : 43,
+          wy: isVert ? 43 : 32,
+          tz: 19,
+          code: tileIdToCode(activeFlowerFlight.tile),
+          rotQuarter: rotQ,
+          highlight: 'flower',
+          jitterDeg: (1 - easeXY) * 10,
+        });
+      } else {
+        // Brief crisp impact settle flash right on landing
+        if (!activeFlowerFlight.impactRingFired) {
+          activeFlowerFlight.impactRingFired = true;
+          this.slamRing = {
+            x: activeFlowerFlight.toX,
+            y: activeFlowerFlight.toY,
+            color: '244, 114, 182',
+            startedAt: now,
+            durationMs: 640,
+          };
+        }
+        const postP = Math.min(1, (elapsedF - activeFlowerFlight.durationMs) / 70);
+        const pt = projectWithBasis(b, activeFlowerFlight.toX, activeFlowerFlight.toY, 4);
+        const flashR = 26 * pt.scale * (0.7 + postP * 0.9);
+        const alpha = (1 - postP) * 0.65;
+        ctx.save();
+        const fg = ctx.createRadialGradient(pt.sx, pt.sy, 2, pt.sx, pt.sy, flashR);
+        fg.addColorStop(0, `rgba(254, 240, 138, ${alpha.toFixed(3)})`);
+        fg.addColorStop(0.55, `rgba(244, 114, 182, ${(alpha * 0.72).toFixed(3)})`);
+        fg.addColorStop(1, 'rgba(244, 114, 182, 0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(pt.sx, pt.sy, flashR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Fire impact pond-ripple right as tile snaps into the mat
+      if (t >= 0.88 && !activeFlowerFlight.impactRingFired) {
+        activeFlowerFlight.impactRingFired = true;
+        this.slamRing = {
+          x: activeFlowerFlight.toX,
+          y: activeFlowerFlight.toY,
+          color: '244, 114, 182',
+          startedAt: now,
+          durationMs: 640,
+        };
+      }
+    }
+
+    // 5. 3D Meld / Flower Concentric Pond-Ripple Rings (paipu-review water-drop style!)
     if (this.slamRing) {
       const elapsed = now - this.slamRing.startedAt;
       if (elapsed < this.slamRing.durationMs) {
         keepAnimating = true;
-        const p = elapsed / this.slamRing.durationMs;
-        const rad = 18 + (1 - Math.pow(1 - p, 2.2)) * 78;
-        ctx.save();
-        ctx.strokeStyle = `rgba(${this.slamRing.color}, ${((1 - p) * 0.9).toFixed(3)})`;
-        ctx.lineWidth = 3.2 * (1 - p * 0.5);
-        ctx.beginPath();
-        for (let i = 0; i <= 40; i++) {
-          const a = (i / 40) * Math.PI * 2;
-          const pt = projectWithBasis(b, this.slamRing.x + Math.cos(a) * rad, this.slamRing.y + Math.sin(a) * rad, 3);
-          if (i === 0) ctx.moveTo(pt.sx, pt.sy);
-          else ctx.lineTo(pt.sx, pt.sy);
+        const ringDefs = [
+          { del: 0, dur: 560, maxR: 122, w: 3.0, alphaMul: 0.92 },
+          { del: 85, dur: 520, maxR: 96, w: 2.2, alphaMul: 0.68 },
+          { del: 170, dur: 470, maxR: 72, w: 1.5, alphaMul: 0.48 },
+        ];
+        for (const r of ringDefs) {
+          const rp = (elapsed - r.del) / r.dur;
+          if (rp <= 0 || rp >= 1) continue;
+          const ease = 1 - Math.pow(1 - rp, 2.3);
+          const rad = 14 + ease * r.maxR;
+          const alpha = Math.pow(1 - rp, 1.35) * r.alphaMul;
+          ctx.save();
+          ctx.strokeStyle = `rgba(${this.slamRing.color}, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = r.w * (1 - rp * 0.42);
+          ctx.beginPath();
+          for (let i = 0; i <= 44; i++) {
+            const a = (i / 44) * Math.PI * 2;
+            const pt = projectWithBasis(b, this.slamRing.x + Math.cos(a) * rad, this.slamRing.y + Math.sin(a) * rad, 3.2);
+            if (i === 0) ctx.moveTo(pt.sx, pt.sy);
+            else ctx.lineTo(pt.sx, pt.sy);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
         }
-        ctx.closePath();
-        ctx.stroke();
-        ctx.restore();
       } else {
         this.slamRing = null;
       }

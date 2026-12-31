@@ -5,12 +5,20 @@
  */
 
 import { LiveMcrAiPool } from '../ai/liveMcrAiPool.ts';
+import { McrGameEngine } from '../mcr/mcrGame.ts';
 import { LocalMcrSession } from '../session/localMcrSession.ts';
 import type { McrGameSession, McrTableSnapshot } from '../session/types.ts';
+import {
+  clearActiveMatchCheckpoint,
+  loadActiveMatchCheckpoint,
+  markActiveMatchInTable,
+  saveActiveMatchCheckpoint,
+} from '../storage/activeMatchCheckpoint.ts';
 import { type SavedMatchRecord, saveMatchRecord } from '../storage/matchHistory.ts';
+import { DEFAULT_COACH_MODEL_ID, isCoachAndReviewAllowedModelId } from '../storage/mcrModelCatalog.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import { renderHistoryView } from './historyView.ts';
-import { type StartMatchPayload, renderLobbyView } from './lobbyView.ts';
+import { type StartMatchPayload, loadLobbyPrefs, renderLobbyView } from './lobbyView.ts';
 import { renderModelsView } from './modelsView.ts';
 import { PaipuViewerController } from './paipuViewerView.ts';
 import { McrTableViewController } from './tableView.ts';
@@ -29,8 +37,12 @@ export class MahjongPartyApp {
   private activeTableCtrl: McrTableViewController | null = null;
   private activePaipuCtrl: PaipuViewerController | null = null;
   private activePayload: StartMatchPayload | null = null;
-  private lastSavedMatch: SavedMatchRecord | null = null;
+  private activeMatchRecordId: string | null = null;
+  private viewedPaipuRecord: SavedMatchRecord | null = null;
   private paipuReturnTab: AppTab = 'history';
+  private paipuBackLabel = '← 돌아가기';
+  private paipuInitialRoundIdx: number | undefined = undefined;
+  private resumingActiveMatch = false;
   private darkTheme = true;
 
   constructor(root: HTMLElement) {
@@ -41,6 +53,11 @@ export class MahjongPartyApp {
       this.darkTheme = true;
     }
     document.documentElement.dataset.theme = this.darkTheme ? 'dark' : 'light';
+    // Auto-resume an in-progress match if the user reloaded or returned to the tabletop
+    const savedCp = loadActiveMatchCheckpoint();
+    if (savedCp?.inTable) {
+      this.restoreFromCheckpoint(savedCp, false);
+    }
     this.renderShell();
     void this.renderActiveTab();
   }
@@ -48,6 +65,8 @@ export class MahjongPartyApp {
   private renderShell(): void {
     const inFullStage =
       (this.activeTab === 'play' && this.activeSession !== null) || this.activeTab === 'paipu';
+    document.documentElement.classList.toggle('is-in-table', inFullStage);
+    document.body.classList.toggle('is-in-table', inFullStage);
     const logoSrc = this.darkTheme
       ? '/brand/jakyeon-logo-darkmode.png'
       : '/brand/jakyeon-logo-lightmode.png';
@@ -128,30 +147,109 @@ export class MahjongPartyApp {
     void this.renderActiveTab();
   }
 
-  private closeActiveMatch(): void {
+  private persistCheckpoint(engine: McrGameEngine, inTable: boolean): void {
+    if (!this.activePayload) return;
+    if (engine.phase === 'match_end') {
+      clearActiveMatchCheckpoint();
+      return;
+    }
+    saveActiveMatchCheckpoint({
+      version: 1,
+      savedAt: Date.now(),
+      inTable,
+      matchRecordId: this.activeMatchRecordId,
+      matchLength: engine.matchLength,
+      players: this.activePayload.players,
+      prefs: loadLobbyPrefs(),
+      engineState: engine.serializeState(),
+    });
+  }
+
+  private closeActiveMatch(options?: { keepCheckpoint?: boolean }): void {
+    if (options?.keepCheckpoint && this.activeSession instanceof LocalMcrSession) {
+      this.persistCheckpoint(this.activeSession.engine, false);
+    } else if (!options?.keepCheckpoint) {
+      clearActiveMatchCheckpoint();
+    }
     this.activeTableCtrl?.dispose();
     this.activeTableCtrl = null;
     this.activeSession?.dispose();
     this.activeSession = null;
     this.activePayload = null;
+    this.activeMatchRecordId = null;
+    this.resumingActiveMatch = false;
+  }
+
+  private restoreFromCheckpoint(
+    cp: NonNullable<ReturnType<typeof loadActiveMatchCheckpoint>>,
+    shouldRender = true,
+  ): void {
+    this.activeTableCtrl?.dispose();
+    this.activeTableCtrl = null;
+    this.activeSession?.dispose();
+    this.activeSession = null;
+
+    const latestPrefs = loadLobbyPrefs();
+    const rawCoachId = latestPrefs.coachModelId || DEFAULT_COACH_MODEL_ID;
+    const coachModelId =
+      latestPrefs.aiCoachMode !== 'off' && isCoachAndReviewAllowedModelId(rawCoachId)
+        ? rawCoachId
+        : null;
+
+    const restoredEngine = McrGameEngine.fromSerialized(cp.engineState);
+    this.activePayload = { prefs: latestPrefs, players: cp.players };
+    this.activeMatchRecordId = cp.matchRecordId;
+    this.resumingActiveMatch = true;
+    this.activeSession = new LocalMcrSession(
+      {
+        matchLength: restoredEngine.matchLength,
+        players: cp.players,
+        autoFlowerForHuman: latestPrefs.autoFlowerForHuman,
+        aiDelayMs: latestPrefs.aiDelayMs,
+        aiPace: latestPrefs.aiPace,
+        coachModelId,
+        showDealIn: latestPrefs.showDealInBar,
+      },
+      this.aiPool,
+      {
+        initialEngine: restoredEngine,
+        onStateChanged: (eng) => this.persistCheckpoint(eng, this.activeTab === 'play'),
+      },
+    );
+    this.persistCheckpoint(restoredEngine, true);
+    this.activeTab = 'play';
+    if (shouldRender) {
+      this.renderShell();
+      void this.renderActiveTab();
+    }
   }
 
   private startMatch(payload: StartMatchPayload): void {
-    this.closeActiveMatch();
-    this.lastSavedMatch = null;
+    this.closeActiveMatch({ keepCheckpoint: false });
+    this.viewedPaipuRecord = null;
     this.activePayload = payload;
-    this.activeSession = new LocalMcrSession(
+    const rawCoachId = payload.prefs.coachModelId || DEFAULT_COACH_MODEL_ID;
+    const coachModelId =
+      payload.prefs.aiCoachMode !== 'off' && isCoachAndReviewAllowedModelId(rawCoachId)
+        ? rawCoachId
+        : null;
+    const session = new LocalMcrSession(
       {
         matchLength: payload.prefs.matchLength,
         players: payload.players,
         autoFlowerForHuman: payload.prefs.autoFlowerForHuman,
         aiDelayMs: payload.prefs.aiDelayMs,
         aiPace: payload.prefs.aiPace,
-        coachModelId: payload.prefs.aiCoachMode !== 'off' ? (payload.prefs.coachModelId || 'mars-transformer-ppo') : null,
+        coachModelId,
         showDealIn: payload.prefs.showDealInBar,
       },
       this.aiPool,
+      {
+        onStateChanged: (eng) => this.persistCheckpoint(eng, this.activeTab === 'play'),
+      },
     );
+    this.activeSession = session;
+    this.persistCheckpoint(session.engine, true);
     this.activeTab = 'play';
     this.renderShell();
     void this.renderActiveTab();
@@ -161,8 +259,11 @@ export class MahjongPartyApp {
     if (!this.activeSession || !this.activePayload || snap.completedRounds.length === 0) return null;
     const finalScores: [number, number, number, number] = [0, 0, 0, 0];
     for (const st of snap.seats) finalScores[st.playerIdx] = st.score;
+    if (!this.activeMatchRecordId) {
+      this.activeMatchRecordId = `${Date.now()}`;
+    }
     return {
-      id: this.lastSavedMatch?.id ?? `${Date.now()}`,
+      id: this.activeMatchRecordId,
       savedAt: Date.now(),
       matchLength: snap.matchLength,
       players: this.activePayload.players,
@@ -173,18 +274,30 @@ export class MahjongPartyApp {
   }
 
   private async handleMatchCompleted(snap: McrTableSnapshot): Promise<void> {
+    clearActiveMatchCheckpoint();
     const rec = this.buildMatchRecordFromSnap(snap);
     if (!rec) return;
-    this.lastSavedMatch = rec;
     await saveMatchRecord(rec);
   }
 
-  private openPaipuViewer(record: SavedMatchRecord, returnTab: AppTab): void {
-    this.closeActiveMatch();
+  private openPaipuViewer(
+    record: SavedMatchRecord,
+    returnTab: AppTab,
+    options?: { preserveActiveMatch?: boolean; backLabel?: string; initialRoundIdx?: number },
+  ): void {
+    if (options?.preserveActiveMatch) {
+      // Keep activeSession & activePayload intact so returning resumes the exact in-progress match!
+      this.activeTableCtrl?.dispose();
+      this.activeTableCtrl = null;
+    } else {
+      this.closeActiveMatch({ keepCheckpoint: true });
+    }
     this.activePaipuCtrl?.dispose();
     this.activePaipuCtrl = null;
-    this.lastSavedMatch = record;
+    this.viewedPaipuRecord = record;
     this.paipuReturnTab = returnTab;
+    this.paipuBackLabel = options?.backLabel ?? '← 돌아가기';
+    this.paipuInitialRoundIdx = options?.initialRoundIdx;
     this.activeTab = 'paipu';
     this.renderShell();
     void this.renderActiveTab();
@@ -194,18 +307,30 @@ export class MahjongPartyApp {
     const main = this.root.querySelector<HTMLElement>('#mp-main');
     if (!main) return;
 
-    if (this.activeTab === 'paipu' && this.lastSavedMatch) {
+    if (this.activeTab === 'paipu' && this.viewedPaipuRecord) {
       this.activePaipuCtrl?.dispose();
       this.activePaipuCtrl = new PaipuViewerController(
         main,
-        this.lastSavedMatch,
+        this.viewedPaipuRecord,
         this.aiPool,
         () => {
           this.activePaipuCtrl?.dispose();
           this.activePaipuCtrl = null;
           this.activeTab = this.paipuReturnTab;
+          if (this.activeTab === 'play' && this.activeSession && this.activePayload) {
+            this.activePayload = {
+              ...this.activePayload,
+              prefs: loadLobbyPrefs(),
+            };
+            this.resumingActiveMatch = true;
+          }
           this.renderShell();
           void this.renderActiveTab();
+        },
+        null,
+        {
+          backLabel: this.paipuBackLabel,
+          initialRoundIdx: this.paipuInitialRoundIdx,
         },
       );
       return;
@@ -213,13 +338,17 @@ export class MahjongPartyApp {
 
     if (this.activeTab === 'play') {
       if (this.activeSession && this.activePayload) {
+        const isResuming = this.resumingActiveMatch;
+        this.resumingActiveMatch = false;
         this.activeTableCtrl?.dispose();
         this.activeTableCtrl = new McrTableViewController(
           main,
           this.activeSession,
           this.activePayload.prefs,
           () => {
-            this.closeActiveMatch();
+            const isFinished = this.activeSession?.getSnapshot().phase === 'match_end';
+            this.closeActiveMatch({ keepCheckpoint: !isFinished });
+            if (!isFinished) markActiveMatchInTable(false);
             this.renderShell();
             void this.renderActiveTab();
           },
@@ -230,14 +359,23 @@ export class MahjongPartyApp {
             const rec = this.buildMatchRecordFromSnap(snap);
             if (!rec) return;
             await saveMatchRecord(rec);
-            this.openPaipuViewer(rec, 'play');
+            this.openPaipuViewer(rec, 'play', {
+              preserveActiveMatch: true,
+              backLabel: snap.phase === 'match_end' ? '← 결과로 돌아가기' : '← 대국으로 돌아가기',
+              initialRoundIdx: Math.max(0, rec.rounds.length - 1),
+            });
           },
+          { isResuming },
         );
       } else {
         await renderLobbyView(
           main,
           (payload) => this.startMatch(payload),
           () => this.switchTab('models'),
+          () => {
+            const cp = loadActiveMatchCheckpoint();
+            if (cp) this.restoreFromCheckpoint(cp, true);
+          },
         );
       }
       return;

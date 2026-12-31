@@ -5,11 +5,27 @@
  */
 
 import { MATCH_LENGTH_LABELS, type MatchLength, type McrPlayerConfig } from '../mcr/mcrGame.ts';
+import { WIND_CHARS } from '../mcr/tiles.ts';
 import { CHARACTER_VOICES } from '../render/playAudio.ts';
 import { aiPaceToBaseDelayMs } from '../session/localMcrSession.ts';
 import type { AiPaceMode } from '../session/types.ts';
-import { TABLE_PRESETS } from '../storage/mcrModelCatalog.ts';
-import { listVaultModels } from '../storage/mcrModelVault.ts';
+import {
+  clearActiveMatchCheckpoint,
+  loadActiveMatchCheckpoint,
+} from '../storage/activeMatchCheckpoint.ts';
+import {
+  DEFAULT_COACH_MODEL_ID,
+  MCR_MODEL_MAP,
+  TABLE_PRESETS,
+  isCoachAndReviewAllowedModelId,
+  isHeuristicModelId,
+  isNeuralCatalogEntry,
+} from '../storage/mcrModelCatalog.ts';
+import {
+  type StoredModelFileMeta,
+  downloadRemoteModelToVault,
+  listVaultModels,
+} from '../storage/mcrModelVault.ts';
 import {
   bindAppearanceControls,
   loadTableAppearance,
@@ -41,9 +57,26 @@ export interface LobbyMatchPrefs {
   aiCoachMode: LiveAiCoachMode;
   alwaysShowAi?: boolean;
   oneClickDiscard: boolean;
+  oneClickDiscardExplicit?: boolean;
   aiDelayMs: number;
   aiPace: AiPaceMode;
   coachModelId: string | null;
+}
+
+/** Detect coarse-pointer / touch mobile device: PC defaults to 1-click discard, mobile defaults to 2-tap discard. */
+export function isTouchPrimaryDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.matchMedia?.('(pointer: coarse)').matches) return true;
+    if (window.matchMedia?.('(hover: none) and (pointer: coarse)').matches) return true;
+    return navigator.maxTouchPoints > 0 && window.innerWidth <= 900;
+  } catch {
+    return false;
+  }
+}
+
+export function getDefaultOneClickDiscard(): boolean {
+  return !isTouchPrimaryDevice();
 }
 
 const DEFAULT_LOBBY_PREFS: LobbyMatchPrefs = {
@@ -63,16 +96,17 @@ const DEFAULT_LOBBY_PREFS: LobbyMatchPrefs = {
   rightClickPass: true,
   doubleTapPass: true,
   aiCoachMode: 'after', // 기본값: 버린 직후 AI 피드백!
-  oneClickDiscard: false,
+  oneClickDiscard: true, // PC 기본 원클릭, 모바일은 loadLobbyPrefs에서 투탭 자동 적용
   aiDelayMs: 420,
   aiPace: 'normal',
   coachModelId: 'mars-transformer-ppo', // EV·방총·8점·타점 멀티헤드 추천 기본 코치!
 };
 
 export function loadLobbyPrefs(): LobbyMatchPrefs {
+  const defaultOneClick = getDefaultOneClickDiscard();
   try {
     const raw = localStorage.getItem(LOBBY_PREF_KEY);
-    if (!raw) return { ...DEFAULT_LOBBY_PREFS };
+    if (!raw) return { ...DEFAULT_LOBBY_PREFS, oneClickDiscard: defaultOneClick };
     const parsed = JSON.parse(raw) as Partial<LobbyMatchPrefs>;
     const aiCoachMode: LiveAiCoachMode =
       parsed.aiCoachMode === 'always' || parsed.aiCoachMode === 'after' || parsed.aiCoachMode === 'off'
@@ -96,17 +130,25 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
                 ? 'normal'
                 : 'slow'
           : DEFAULT_LOBBY_PREFS.aiPace;
+    const rawCoach = parsed.coachModelId ?? DEFAULT_LOBBY_PREFS.coachModelId;
+    const coachModelId =
+      rawCoach && isCoachAndReviewAllowedModelId(rawCoach) ? rawCoach : DEFAULT_COACH_MODEL_ID;
+    const oneClickDiscard = parsed.oneClickDiscardExplicit
+      ? Boolean(parsed.oneClickDiscard)
+      : defaultOneClick;
     return {
       ...DEFAULT_LOBBY_PREFS,
       ...parsed,
       aiCoachMode,
       aiPace,
       aiDelayMs: aiPaceToBaseDelayMs(aiPace),
+      coachModelId,
+      oneClickDiscard,
       seatModels: parsed.seatModels ?? [...DEFAULT_LOBBY_PREFS.seatModels],
       seatVoices: parsed.seatVoices ?? [...DEFAULT_LOBBY_PREFS.seatVoices],
     };
   } catch {
-    return { ...DEFAULT_LOBBY_PREFS };
+    return { ...DEFAULT_LOBBY_PREFS, oneClickDiscard: defaultOneClick };
   }
 }
 
@@ -122,6 +164,11 @@ function esc(s: unknown): string {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function fmtMb(bytes: number): string {
+  if (bytes <= 0) return '0 MB';
+  return `${(bytes / 1e6).toFixed(1)} MB`;
+}
+
 export interface StartMatchPayload {
   prefs: LobbyMatchPrefs;
   players: McrPlayerConfig[];
@@ -131,18 +178,122 @@ export async function renderLobbyView(
   container: HTMLElement,
   onStartMatch: (payload: StartMatchPayload) => void,
   onGoModels: () => void,
+  onResumeSavedMatch?: () => void,
 ): Promise<void> {
   const prefs = loadLobbyPrefs();
   const appearancePrefs = loadTableAppearance();
   let audioMixerOpen = false;
-  const [statuses, vaultFiles] = await Promise.all([inspectAllModelStatuses(), listVaultModels()]);
-  const customModels = vaultFiles.filter((v) => v.customModelId);
-  const statusMap = new Map<string, ModelStatusInfo>(statuses.map((s) => [s.entry.id, s]));
+  let statuses: ModelStatusInfo[] = [];
+  let vaultFiles: StoredModelFileMeta[] = [];
+  let customModels: StoredModelFileMeta[] = [];
+  let statusMap = new Map<string, ModelStatusInfo>();
+
+  // Mandatory download modal state
+  let downloadModalOpen = false;
+  let downloading = false;
+  let downloadStatusText = '';
+  let downloadProgressPct = 0;
+  let downloadErrorText = '';
+
+  const refreshModelStatuses = async () => {
+    const [nextStatuses, nextVault] = await Promise.all([
+      inspectAllModelStatuses(),
+      listVaultModels(),
+    ]);
+    statuses = nextStatuses;
+    vaultFiles = nextVault;
+    customModels = vaultFiles.filter((v) => v.customModelId);
+    statusMap = new Map<string, ModelStatusInfo>(statuses.map((s) => [s.entry.id, s]));
+  };
+
+  await refreshModelStatuses();
+
+  const getInstalledNeuralIds = (): string[] => {
+    const ids = statuses
+      .filter((s) => s.ready && isNeuralCatalogEntry(s.entry))
+      .map((s) => s.entry.id);
+    for (const cm of customModels) {
+      if (cm.customModelId) ids.push(cm.customModelId);
+    }
+    return ids;
+  };
+
+  const getPreferredInstalledNeuralId = (): string | null => {
+    const readyIds = new Set(getInstalledNeuralIds());
+    for (const pref of [
+      DEFAULT_COACH_MODEL_ID,
+      'kdens-s0',
+      'kdens3-master',
+      'arthals-resnet20',
+      'aug-bc-s0',
+      'fieldclone-def',
+      'mars-transformer-bc',
+    ]) {
+      if (readyIds.has(pref)) return pref;
+    }
+    return getInstalledNeuralIds()[0] ?? null;
+  };
+
+  /**
+   * Collect every deep-learning model that MUST be downloaded before starting this match.
+   * - Never allows uninstalled neural seats to fall back to heuristic bots.
+   * - Never allows heuristic bots for real-time AI coaching.
+   * - When 0 neural models are installed (first-time user), requires downloading at least
+   *   a deep-learning AI model first so new users never accidentally play only basic heuristic bots.
+   */
+  const getMissingRequiredModelIds = (): string[] => {
+    const missing: string[] = [];
+    const pushIfMissing = (id: string | null | undefined) => {
+      if (!id) return;
+      const st = statusMap.get(id);
+      if (st && isNeuralCatalogEntry(st.entry) && !st.ready && !missing.includes(id)) {
+        missing.push(id);
+      }
+    };
+
+    for (const sid of prefs.seatModels) {
+      pushIfMissing(sid);
+    }
+    if (prefs.aiCoachMode !== 'off') {
+      const coachId =
+        prefs.coachModelId && isCoachAndReviewAllowedModelId(prefs.coachModelId)
+          ? prefs.coachModelId
+          : DEFAULT_COACH_MODEL_ID;
+      pushIfMissing(coachId);
+    }
+    if (getInstalledNeuralIds().length === 0 && missing.length === 0) {
+      pushIfMissing(DEFAULT_COACH_MODEL_ID);
+    }
+    return missing;
+  };
 
   const buildModelOptionsHtml = (selectedId: string): string => {
     const parts: string[] = [];
     for (const s of statuses) {
-      const tag = s.ready ? '' : ' · 설치 필요';
+      const tag = s.ready
+        ? isHeuristicModelId(s.entry.id)
+          ? ' · 연습용 기초 봇'
+          : ''
+        : ' · 다운로드 필요';
+      parts.push(
+        `<option value="${esc(s.entry.id)}" ${selectedId === s.entry.id ? 'selected' : ''}>[${esc(s.entry.tier)}] ${esc(s.entry.name)}${tag}</option>`,
+      );
+    }
+    for (const cm of customModels) {
+      const cid = cm.customModelId!;
+      parts.push(
+        `<option value="${esc(cid)}" ${selectedId === cid ? 'selected' : ''}>[커스텀] ${esc(cm.customName || cm.fileName)}</option>`,
+      );
+    }
+    return parts.join('');
+  };
+
+  /** Coach selector ONLY allows deep-learning neural models (blocks beginner/intermediate heuristic bots). */
+  const buildCoachModelOptionsHtml = (selectedId: string): string => {
+    const parts: string[] = [];
+    for (const s of statuses) {
+      if (!isNeuralCatalogEntry(s.entry)) continue;
+      const tag = s.ready ? '' : ' · 다운로드 필요';
       parts.push(
         `<option value="${esc(s.entry.id)}" ${selectedId === s.entry.id ? 'selected' : ''}>[${esc(s.entry.tier)}] ${esc(s.entry.name)}${tag}</option>`,
       );
@@ -161,11 +312,230 @@ export async function renderLobbyView(
       (v) => `<option value="${v.id}" ${selectedVoice === v.id ? 'selected' : ''}>${esc(v.label)}</option>`,
     ).join('');
 
-  const installedNeuralCount = statuses.filter(
-    (s) => s.ready && s.entry.engine !== 'heuristic' && s.entry.engine !== 'botzone_bridge',
-  ).length;
+  const launchMatchNow = () => {
+    // Ensure coachModelId is always a valid neural model if coaching is enabled
+    if (prefs.aiCoachMode !== 'off' && !isCoachAndReviewAllowedModelId(prefs.coachModelId)) {
+      prefs.coachModelId = getPreferredInstalledNeuralId() ?? DEFAULT_COACH_MODEL_ID;
+    }
+    saveLobbyPrefs(prefs);
+    const getModelShort = (id: string) =>
+      statusMap.get(id)?.entry.shortName ??
+      customModels.find((c) => c.customModelId === id)?.customName ??
+      id;
+
+    const players: McrPlayerConfig[] = [
+      {
+        playerIdx: 0,
+        name: prefs.playerName || '나',
+        isHuman: true,
+        voiceId: prefs.humanVoiceId,
+      },
+      {
+        playerIdx: 1,
+        name: getModelShort(prefs.seatModels[0]),
+        isHuman: false,
+        aiModelId: prefs.seatModels[0],
+        voiceId: prefs.seatVoices[0],
+      },
+      {
+        playerIdx: 2,
+        name: getModelShort(prefs.seatModels[1]),
+        isHuman: false,
+        aiModelId: prefs.seatModels[1],
+        voiceId: prefs.seatVoices[1],
+      },
+      {
+        playerIdx: 3,
+        name: getModelShort(prefs.seatModels[2]),
+        isHuman: false,
+        aiModelId: prefs.seatModels[2],
+        voiceId: prefs.seatVoices[2],
+      },
+    ];
+
+    onStartMatch({ prefs: { ...prefs }, players });
+  };
+
+  const updateDownloadProgressDom = () => {
+    const txtEl = container.querySelector<HTMLElement>('#dl-modal-status');
+    const barEl = container.querySelector<HTMLElement>('#dl-modal-bar-fill');
+    if (txtEl) txtEl.textContent = downloadStatusText;
+    if (barEl) barEl.style.width = `${Math.max(2, Math.min(100, downloadProgressPct))}%`;
+  };
+
+  const downloadModelsSequentially = async (
+    modelIds: string[],
+    options?: { assignQuickModelId?: string; autoStartAfter?: boolean },
+  ) => {
+    if (downloading) return;
+    downloading = true;
+    downloadErrorText = '';
+    downloadModalOpen = true;
+    const entries = modelIds
+      .map((id) => MCR_MODEL_MAP.get(id))
+      .filter((e): e is NonNullable<typeof e> => Boolean(e && (e.remoteUrls?.length ?? 0) > 0));
+
+    if (entries.length === 0) {
+      downloading = false;
+      downloadErrorText = '원클릭 다운로드를 지원하지 않는 모델입니다. 모델 보관함에서 파일을 직접 등록해 주세요.';
+      render();
+      return;
+    }
+
+    const totalBytesAll = entries.reduce((sum, e) => sum + Math.max(1, e.sizeBytes), 0);
+    let completedBytesBefore = 0;
+
+    downloadStatusText = `딥러닝 AI 모델 다운로드 준비 중... (0/${entries.length})`;
+    downloadProgressPct = 2;
+    render();
+
+    try {
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        downloadStatusText = `[${i + 1}/${entries.length}] ${entry.name} 연결 중...`;
+        updateDownloadProgressDom();
+
+        await downloadRemoteModelToVault(entry, (loaded, total, fi, fc) => {
+          const modelTotal = Math.max(1, total || entry.sizeBytes);
+          const frac = Math.min(1, loaded / modelTotal);
+          const approxDone = completedBytesBefore + frac * Math.max(1, entry.sizeBytes);
+          downloadProgressPct = Math.min(99, Math.round((approxDone / totalBytesAll) * 100));
+          const fileTag = fc > 1 ? ` (파일 ${fi}/${fc})` : '';
+          downloadStatusText = `[${i + 1}/${entries.length}] ${entry.name}${fileTag} · ${fmtMb(loaded)} / ${fmtMb(modelTotal)} · ${Math.round(frac * 100)}%`;
+          updateDownloadProgressDom();
+        });
+        completedBytesBefore += Math.max(1, entry.sizeBytes);
+      }
+
+      downloadProgressPct = 100;
+      downloadStatusText = '다운로드 완료! 브라우저 보관함에 저장됐어요.';
+      updateDownloadProgressDom();
+      await refreshModelStatuses();
+
+      if (options?.assignQuickModelId) {
+        const qid = options.assignQuickModelId;
+        prefs.seatModels = prefs.seatModels.map((sid) => {
+          const st = statusMap.get(sid);
+          if (!st || !st.ready || isHeuristicModelId(sid)) return qid;
+          return sid;
+        }) as [string, string, string];
+        prefs.coachModelId = qid;
+        saveLobbyPrefs(prefs);
+      }
+
+      downloading = false;
+      downloadModalOpen = false;
+
+      if (options?.autoStartAfter && getMissingRequiredModelIds().length === 0) {
+        launchMatchNow();
+        return;
+      }
+      render();
+    } catch (err) {
+      downloading = false;
+      downloadErrorText = `다운로드에 실패했어요: ${err instanceof Error ? err.message : String(err)}`;
+      render();
+    }
+  };
+
+  const renderDownloadModalHtml = (missingIds: string[], installedNeuralCount: number): string => {
+    if (!downloadModalOpen) return '';
+    const missingEntries = missingIds
+      .map((id) => MCR_MODEL_MAP.get(id))
+      .filter((e): e is NonNullable<typeof e> => Boolean(e));
+    const totalBytes = missingEntries.reduce((s, e) => s + e.sizeBytes, 0);
+    const allDownloadable = missingEntries.length > 0 && missingEntries.every((e) => (e.remoteUrls?.length ?? 0) > 0);
+    const marsEntry = MCR_MODEL_MAP.get(DEFAULT_COACH_MODEL_ID);
+    const marsReady = Boolean(statusMap.get(DEFAULT_COACH_MODEL_ID)?.ready);
+    const showQuickMarsBtn =
+      Boolean(marsEntry) &&
+      !marsReady &&
+      !(missingEntries.length === 1 && missingEntries[0].id === DEFAULT_COACH_MODEL_ID);
+    const fallbackInstalledId = getPreferredInstalledNeuralId();
+    const fallbackInstalledName = fallbackInstalledId
+      ? (statusMap.get(fallbackInstalledId)?.entry.name ??
+        customModels.find((c) => c.customModelId === fallbackInstalledId)?.customName ??
+        fallbackInstalledId)
+      : null;
+
+    return `
+      <div class="mp-modal-overlay" id="dl-modal-overlay" role="dialog" aria-modal="true" aria-label="딥러닝 AI 모델 다운로드 필수 안내">
+        <div class="mp-modal mp-dl-modal">
+          <div class="mp-modal-head">
+            <div>
+              <span class="mp-pill">필수 딥러닝 AI 다운로드</span>
+              <h3 style="margin-top:8px">${installedNeuralCount === 0 ? '첫 대국 전 딥러닝 AI 모델을 내려받아 주세요' : '선택한 딥러닝 AI 모델 다운로드가 필요해요'}</h3>
+            </div>
+            ${downloading ? '' : `<button type="button" class="mp-btn mp-btn-sm" id="dl-modal-close">닫기</button>`}
+          </div>
+
+          <p class="mp-sub" style="line-height:1.55;margin-bottom:14px">
+            실제 고성능 국표마작 AI 대국과 <b>실시간 AI 코칭 · 패보 복기</b>를 위해 딥러닝 모델 다운로드가 필요해요.
+            미설치 모델은 기초 휴리스틱 봇으로 대체되지 않으며, 한 번 내려받으면 브라우저(OPFS)에 영구 저장돼 다음부터 바로 시작할 수 있어요.
+          </p>
+
+          <div class="mp-dl-list">
+            ${missingEntries
+              .map(
+                (e) => `
+              <div class="mp-dl-item">
+                <div>
+                  <span class="mc-tier" style="--accent:${e.accentColor}">${esc(e.tier)}</span>
+                  <b>${esc(e.name)}</b>
+                  <span class="mp-dl-tag">${esc(e.styleTag)}</span>
+                </div>
+                <span class="mp-dl-size">${esc(e.sizeLabel)}</span>
+              </div>`,
+              )
+              .join('')}
+          </div>
+
+          ${
+            downloading
+              ? `<div class="mp-dl-progress-box">
+                  <div class="mp-dl-progress-track">
+                    <div class="mp-dl-progress-fill" id="dl-modal-bar-fill" style="width:${Math.max(2, downloadProgressPct)}%"></div>
+                  </div>
+                  <div class="mp-dl-status" id="dl-modal-status">${esc(downloadStatusText)}</div>
+                </div>`
+              : ''
+          }
+          ${downloadErrorText ? `<div class="mp-dl-error">${esc(downloadErrorText)}</div>` : ''}
+
+          <div class="mp-dl-actions">
+            ${
+              allDownloadable
+                ? `<button type="button" class="mp-btn mp-btn-primary" id="dl-modal-all-btn" ${downloading ? 'disabled' : ''}>
+                    ⬇ 선택한 AI 모두 받고 대국 시작 (${fmtMb(totalBytes)})
+                  </button>`
+                : ''
+            }
+            ${
+              showQuickMarsBtn && marsEntry
+                ? `<button type="button" class="mp-btn" id="dl-modal-quick-btn" ${downloading ? 'disabled' : ''}>
+                    ⚡ 빠르게 시작 · Mars-PPO만 받기 (${esc(marsEntry.sizeLabel)})
+                  </button>`
+                : ''
+            }
+            ${
+              installedNeuralCount > 0 && fallbackInstalledId && fallbackInstalledName
+                ? `<button type="button" class="mp-btn" id="dl-modal-use-installed-btn" ${downloading ? 'disabled' : ''}>
+                    설치된 ${esc(fallbackInstalledName)}로 바꿔서 바로 시작
+                  </button>`
+                : ''
+            }
+            <button type="button" class="mp-btn" id="dl-modal-vault-btn" ${downloading ? 'disabled' : ''}>모델 보관함에서 직접 고르기</button>
+          </div>
+        </div>
+      </div>
+    `;
+  };
 
   const render = () => {
+    const installedNeuralCount = getInstalledNeuralIds().length;
+    const missingIds = getMissingRequiredModelIds();
+    const missingBytes = missingIds.reduce((s, id) => s + (MCR_MODEL_MAP.get(id)?.sizeBytes ?? 0), 0);
+
     const isLight = document.documentElement.dataset.theme === 'light';
     const heroLogoSrc = isLight
       ? '/brand/jakyeon-logo-lightmode.png'
@@ -179,27 +549,65 @@ export async function renderLobbyView(
 
     const missingSeats = prefs.seatModels.filter((id) => {
       const st = statusMap.get(id);
-      return st && !st.ready;
+      return st && isNeuralCatalogEntry(st.entry) && !st.ready;
     });
+    const coachId =
+      prefs.coachModelId && isCoachAndReviewAllowedModelId(prefs.coachModelId)
+        ? prefs.coachModelId
+        : DEFAULT_COACH_MODEL_ID;
+    const coachMissing =
+      prefs.aiCoachMode !== 'off' && Boolean(statusMap.get(coachId) && !statusMap.get(coachId)!.ready);
 
     const installBannerHtml =
       installedNeuralCount === 0
-        ? `<div class="mp-lobby-notice is-warn">
+        ? `<div class="mp-lobby-notice is-warn is-required">
             <div>
-              <strong>딥러닝 AI를 설치하면 훨씬 실전다운 국표마작을 둘 수 있어요</strong>
-              <p>모델 보관함에서 추천 AI를 원클릭으로 내려받거나 <code>npm run prepare:models</code>를 실행해 주세요. 설치 전에는 내장 전술 봇이 대신 대국해요.</p>
+              <strong>처음 시작 전 딥러닝 AI 모델을 먼저 다운로드해 주세요 (필수)</strong>
+              <p>기초 휴리스틱 봇으로 대체되지 않아요. 실제 국표마작 딥러닝 AI 대국과 실시간 코칭·패보 복기를 위해 모델을 한 번 내려받아 주세요. 브라우저에 영구 저장되어 다음부터 바로 시작돼요.</p>
             </div>
-            <button class="mp-btn mp-btn-primary mp-btn-sm" id="lobby-install-ai-btn">AI 설치하러 가기</button>
+            <div class="mp-notice-actions">
+              <button class="mp-btn mp-btn-primary mp-btn-sm" id="lobby-quick-dl-btn">⚡ Mars-PPO 빠르게 받기 (10.6 MB)</button>
+              <button class="mp-btn mp-btn-sm" id="lobby-all-dl-btn">선택 AI 모두 받기 (${fmtMb(missingBytes)})</button>
+              <button class="mp-btn mp-btn-sm" id="lobby-install-ai-btn">모델 보관함</button>
+            </div>
           </div>`
-        : missingSeats.length > 0
+        : missingSeats.length > 0 || coachMissing
           ? `<div class="mp-lobby-notice is-warn">
               <div>
-                <strong>선택한 AI 중 설치가 필요한 모델이 있어요</strong>
-                <p>지금 바로 시작하면 미설치 자리는 내장 전술 봇이 대신 둬요. 모델 보관함에서 설치하거나 준비된 AI로 바꿔 보세요.</p>
+                <strong>선택한 ${missingSeats.length > 0 ? '대국 상대' : ''}${missingSeats.length > 0 && coachMissing ? ' 및 ' : ''}${coachMissing ? '실시간 AI 코치' : ''} 모델 다운로드가 필요해요</strong>
+                <p>미설치 딥러닝 모델은 기초 봇으로 대체되지 않아요. 아래 버튼으로 바로 내려받거나 이미 설치된 딥러닝 AI로 변경해 주세요.</p>
               </div>
-              <button class="mp-btn mp-btn-sm" id="lobby-install-ai-btn">모델 보관함 열기</button>
+              <div class="mp-notice-actions">
+                <button class="mp-btn mp-btn-primary mp-btn-sm" id="lobby-all-dl-btn">미설치 모델 바로 받기 (${fmtMb(missingBytes)})</button>
+                <button class="mp-btn mp-btn-sm" id="lobby-install-ai-btn">모델 보관함</button>
+              </div>
             </div>`
           : '';
+
+    const savedCp = loadActiveMatchCheckpoint();
+    const resumeBannerHtml =
+      savedCp && onResumeSavedMatch
+        ? (() => {
+            const es = savedCp.engineState;
+            const roundKo = `${WIND_CHARS[es.roundWind]}${es.roundNumber}국 (${es.roundIndex + 1}/${es.totalRounds})`;
+            const turnNum = Math.max(
+              1,
+              Math.floor(es.seats.reduce((s, st) => s + st.river.length, 0) / 4) + 1,
+            );
+            const wallRem = Math.max(0, es.wallRight - es.wallLeft + 1);
+            const phaseTxt = es.phase === 'round_end' ? '국 정산 대기 중' : `${turnNum}순 · 남은 패 ${wallRem}장`;
+            return `<div class="mp-lobby-notice is-resume">
+              <div>
+                <strong>진행 중이던 대국을 이어서 둘 수 있어요 · ${esc(MATCH_LENGTH_LABELS[savedCp.matchLength])} ${esc(roundKo)}</strong>
+                <p>${esc(phaseTxt)} · 나갔다 들어와도 정확한 순과 패 상태로 바로 이어집니다.</p>
+              </div>
+              <div class="mp-notice-actions">
+                <button class="mp-btn mp-btn-primary mp-btn-sm" id="lobby-resume-btn">▶ 이어서 대국하기</button>
+                <button class="mp-btn mp-btn-sm" id="lobby-discard-resume-btn">기록 비우기</button>
+              </div>
+            </div>`;
+          })()
+        : '';
 
     const activePresetId =
       TABLE_PRESETS.find(
@@ -208,6 +616,11 @@ export async function renderLobbyView(
           pr.seats[1] === prefs.seatModels[1] &&
           pr.seats[2] === prefs.seatModels[2],
       )?.id ?? '';
+
+    const startBtnLabel =
+      missingIds.length > 0
+        ? `⬇ AI 모델 다운로드 후 시작 · ${esc(MATCH_LENGTH_LABELS[prefs.matchLength])}`
+        : `▶ 대국 시작 · ${esc(MATCH_LENGTH_LABELS[prefs.matchLength])}`;
 
     container.innerHTML = `
       <div class="mp-lobby">
@@ -225,11 +638,12 @@ export async function renderLobbyView(
               <span>내 닉네임</span>
               <input id="lobby-hero-name" class="mp-input mp-hero-nick-input" maxlength="16" placeholder="닉네임 입력" value="${esc(prefs.playerName)}" />
             </label>
-            <button class="mp-btn mp-btn-primary mp-btn-xl" id="lobby-start-btn">▶ 대국 시작 · ${esc(MATCH_LENGTH_LABELS[prefs.matchLength])}</button>
+            <button class="mp-btn mp-btn-primary mp-btn-xl" id="lobby-start-btn">${startBtnLabel}</button>
             <button class="mp-btn" id="lobby-models-btn">모델 보관함 · 딥러닝 AI <b>${installedNeuralCount}</b>종 준비</button>
           </div>
         </div>
 
+        ${resumeBannerHtml}
         ${installBannerHtml}
 
         <div class="mp-lobby-grid">
@@ -269,6 +683,13 @@ export async function renderLobbyView(
                   <button type="button" class="mp-seg-btn ${prefs.aiCoachMode === 'always' ? 'is-active' : ''}" data-ai-mode="always">항상 보기</button>
                 </div>
               </div>
+              <div class="mp-ai-mode-row" style="margin-top:8px">
+                <span class="mp-ai-mode-lbl"><b>타패 방식</b> <small style="color:var(--text-sub);font-weight:500">(기본: PC 원클릭 · 모바일 투탭)</small></span>
+                <div class="mp-seg-group" id="opt-discard-mode-seg">
+                  <button type="button" class="mp-seg-btn ${prefs.oneClickDiscard ? 'is-active' : ''}" data-discard-mode="one">원클릭</button>
+                  <button type="button" class="mp-seg-btn ${!prefs.oneClickDiscard ? 'is-active' : ''}" data-discard-mode="two">투클릭 · 투탭</button>
+                </div>
+              </div>
               <div class="mp-toggle-grid">
                 <label class="mp-toggle">
                   <input type="checkbox" id="opt-auto-sort" ${prefs.autoSort ? 'checked' : ''} />
@@ -306,10 +727,6 @@ export async function renderLobbyView(
                   <input type="checkbox" id="opt-auto-hu" ${prefs.autoHuForHuman ? 'checked' : ''} />
                   <span><b>자동 화료</b> · 최소 8점을 채워 화료 가능할 때 바로 선언해요</span>
                 </label>
-                <label class="mp-toggle">
-                  <input type="checkbox" id="opt-one-click" ${prefs.oneClickDiscard ? 'checked' : ''} />
-                  <span><b>원클릭 타패</b> · 손패를 한 번 누르면 바로 버려요</span>
-                </label>
               </div>
             </div>
 
@@ -334,10 +751,11 @@ export async function renderLobbyView(
             </div>
 
             <div class="mp-form-row" style="margin-top:10px">
-              <label style="grid-column:1 / -1">실시간 AI 코치 모델 (EV·방총·8점 분석: Mars-PPO 추천)
+              <label style="grid-column:1 / -1">실시간 AI 코치 모델 · 딥러닝 AI 전용 (EV·방총·8점 분석: Mars-PPO 추천)
                 <select id="opt-coach-model" class="mp-select" ${prefs.aiCoachMode !== 'off' ? '' : 'disabled'}>
-                  ${buildModelOptionsHtml(prefs.coachModelId || 'mars-transformer-ppo')}
+                  ${buildCoachModelOptionsHtml(coachId)}
                 </select>
+                <span class="mp-sub" style="display:block;margin-top:4px;font-size:11.5px">초급·중급 기초 봇은 실시간 AI 코칭 및 패보 복기에 사용할 수 없어요.</span>
               </label>
             </div>
 
@@ -384,7 +802,7 @@ export async function renderLobbyView(
                         ${
                           info
                             ? `<span class="mc-tier" style="--accent:${info.entry.accentColor}">${esc(info.entry.tier)}</span>
-                               <span class="sp-tag ${info.ready ? 'is-ok' : 'is-warn'}" style="--accent:${info.entry.accentColor}">${info.ready ? esc(info.entry.styleTag) : '설치 필요 · 전술 봇 대체'}</span>`
+                               <span class="sp-tag ${info.ready ? 'is-ok' : 'is-warn'}" style="--accent:${info.entry.accentColor}">${info.ready ? esc(info.entry.styleTag) : '다운로드 필요'}</span>`
                             : ''
                         }
                       </div>
@@ -414,6 +832,7 @@ export async function renderLobbyView(
           <button class="mp-btn" disabled>방 만들기</button>
         </section>
       </div>
+      ${renderDownloadModalHtml(missingIds, installedNeuralCount)}
     `;
 
     container.querySelectorAll<HTMLButtonElement>('.mp-len-pill').forEach((btn) => {
@@ -454,7 +873,9 @@ export async function renderLobbyView(
     container.querySelectorAll<HTMLButtonElement>('[data-ai-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         prefs.aiCoachMode = btn.dataset.aiMode as LiveAiCoachMode;
-        if (prefs.aiCoachMode !== 'off' && !prefs.coachModelId) prefs.coachModelId = 'kdens-s0';
+        if (prefs.aiCoachMode !== 'off' && !isCoachAndReviewAllowedModelId(prefs.coachModelId)) {
+          prefs.coachModelId = getPreferredInstalledNeuralId() ?? DEFAULT_COACH_MODEL_ID;
+        }
         saveLobbyPrefs(prefs);
         render();
       });
@@ -495,9 +916,20 @@ export async function renderLobbyView(
       prefs.autoHuForHuman = (e.target as HTMLInputElement).checked;
       saveLobbyPrefs(prefs);
     });
-    container.querySelector<HTMLInputElement>('#opt-one-click')?.addEventListener('change', (e) => {
-      prefs.oneClickDiscard = (e.target as HTMLInputElement).checked;
-      saveLobbyPrefs(prefs);
+    container.querySelectorAll<HTMLButtonElement>('[data-discard-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        prefs.oneClickDiscard = btn.dataset.discardMode === 'one';
+        prefs.oneClickDiscardExplicit = true;
+        saveLobbyPrefs(prefs);
+        render();
+      });
+    });
+    container.querySelector('#lobby-resume-btn')?.addEventListener('click', () => {
+      onResumeSavedMatch?.();
+    });
+    container.querySelector('#lobby-discard-resume-btn')?.addEventListener('click', () => {
+      clearActiveMatchCheckpoint();
+      render();
     });
     container.querySelectorAll<HTMLButtonElement>('[data-ai-pace]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -509,8 +941,10 @@ export async function renderLobbyView(
       });
     });
     container.querySelector<HTMLSelectElement>('#opt-coach-model')?.addEventListener('change', (e) => {
-      prefs.coachModelId = (e.target as HTMLSelectElement).value || 'kdens-s0';
+      const next = (e.target as HTMLSelectElement).value;
+      prefs.coachModelId = isCoachAndReviewAllowedModelId(next) ? next : DEFAULT_COACH_MODEL_ID;
       saveLobbyPrefs(prefs);
+      render();
     });
 
     container.querySelectorAll<HTMLSelectElement>('.sp-model-sel').forEach((sel) => {
@@ -531,6 +965,18 @@ export async function renderLobbyView(
 
     container.querySelector('#lobby-models-btn')?.addEventListener('click', onGoModels);
     container.querySelector('#lobby-install-ai-btn')?.addEventListener('click', onGoModels);
+    container.querySelector('#lobby-quick-dl-btn')?.addEventListener('click', () => {
+      void downloadModelsSequentially([DEFAULT_COACH_MODEL_ID], {
+        assignQuickModelId: DEFAULT_COACH_MODEL_ID,
+        autoStartAfter: false,
+      });
+    });
+    container.querySelector('#lobby-all-dl-btn')?.addEventListener('click', () => {
+      const ids = getMissingRequiredModelIds();
+      if (ids.length > 0) {
+        void downloadModelsSequentially(ids, { autoStartAfter: false });
+      }
+    });
 
     bindAppearanceControls(container, appearancePrefs, () => render());
     bindAudioMixerEvents(container, {
@@ -541,43 +987,61 @@ export async function renderLobbyView(
     });
 
     container.querySelector('#lobby-start-btn')?.addEventListener('click', () => {
+      const missingNow = getMissingRequiredModelIds();
+      if (missingNow.length > 0) {
+        downloadErrorText = '';
+        downloadModalOpen = true;
+        render();
+        return;
+      }
+      launchMatchNow();
+    });
+
+    // Mandatory Download Modal wiring
+    container.querySelector('#dl-modal-close')?.addEventListener('click', () => {
+      if (downloading) return;
+      downloadModalOpen = false;
+      render();
+    });
+    container.querySelector('#dl-modal-overlay')?.addEventListener('click', (e) => {
+      if (downloading) return;
+      if ((e.target as HTMLElement)?.id === 'dl-modal-overlay') {
+        downloadModalOpen = false;
+        render();
+      }
+    });
+    container.querySelector('#dl-modal-all-btn')?.addEventListener('click', () => {
+      const ids = getMissingRequiredModelIds();
+      void downloadModelsSequentially(ids, { autoStartAfter: true });
+    });
+    container.querySelector('#dl-modal-quick-btn')?.addEventListener('click', () => {
+      void downloadModelsSequentially([DEFAULT_COACH_MODEL_ID], {
+        assignQuickModelId: DEFAULT_COACH_MODEL_ID,
+        autoStartAfter: true,
+      });
+    });
+    container.querySelector('#dl-modal-use-installed-btn')?.addEventListener('click', () => {
+      const fallbackId = getPreferredInstalledNeuralId();
+      if (!fallbackId) return;
+      prefs.seatModels = prefs.seatModels.map((sid) => {
+        const st = statusMap.get(sid);
+        if (st && isNeuralCatalogEntry(st.entry) && !st.ready) return fallbackId;
+        return sid;
+      }) as [string, string, string];
+      if (prefs.aiCoachMode !== 'off') {
+        const cSt = prefs.coachModelId ? statusMap.get(prefs.coachModelId) : undefined;
+        if (!prefs.coachModelId || !isCoachAndReviewAllowedModelId(prefs.coachModelId) || (cSt && !cSt.ready)) {
+          prefs.coachModelId = fallbackId;
+        }
+      }
       saveLobbyPrefs(prefs);
-      const getModelShort = (id: string) =>
-        statusMap.get(id)?.entry.shortName ??
-        customModels.find((c) => c.customModelId === id)?.customName ??
-        id;
-
-      const players: McrPlayerConfig[] = [
-        {
-          playerIdx: 0,
-          name: prefs.playerName || '나',
-          isHuman: true,
-          voiceId: prefs.humanVoiceId,
-        },
-        {
-          playerIdx: 1,
-          name: getModelShort(prefs.seatModels[0]),
-          isHuman: false,
-          aiModelId: prefs.seatModels[0],
-          voiceId: prefs.seatVoices[0],
-        },
-        {
-          playerIdx: 2,
-          name: getModelShort(prefs.seatModels[1]),
-          isHuman: false,
-          aiModelId: prefs.seatModels[1],
-          voiceId: prefs.seatVoices[1],
-        },
-        {
-          playerIdx: 3,
-          name: getModelShort(prefs.seatModels[2]),
-          isHuman: false,
-          aiModelId: prefs.seatModels[2],
-          voiceId: prefs.seatVoices[2],
-        },
-      ];
-
-      onStartMatch({ prefs: { ...prefs }, players });
+      downloadModalOpen = false;
+      launchMatchNow();
+    });
+    container.querySelector('#dl-modal-vault-btn')?.addEventListener('click', () => {
+      if (downloading) return;
+      downloadModalOpen = false;
+      onGoModels();
     });
   };
 

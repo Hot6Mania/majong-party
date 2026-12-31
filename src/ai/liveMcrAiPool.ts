@@ -22,6 +22,8 @@ import {
   MCR_MODEL_MAP,
   type McrAiEngineKind,
   type McrModelCatalogEntry,
+  isCoachAndReviewAllowedModelId,
+  isHeuristicModelId,
 } from '../storage/mcrModelCatalog.ts';
 import {
   listVaultModels,
@@ -426,11 +428,14 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
         };
       }
     } catch (err) {
-      console.warn(`[LiveMcrAiPool] ${modelId} fallback to builtin-tactical:`, err);
+      const name = cat?.name ?? modelId;
+      console.error(`[LiveMcrAiPool] Neural model inference failed for ${modelId}:`, err);
+      throw new Error(
+        `딥러닝 AI 모델(${name})을 불러오지 못했습니다. 모델 보관함에서 설치 상태를 확인해 주세요. (${err instanceof Error ? err.message : String(err)})`,
+      );
     }
 
-    const fb = runHeuristicBot('builtin-tactical', ctx);
-    return { ...fb, engineLabel: `${modelId} · 설치 전 전술 봇 대체` };
+    throw new Error(`지원하지 않는 딥러닝 AI 모델입니다: ${modelId}`);
   }
 
   /** Lazily load Dannibal DealIn-PC-V2 (12.3M-pair calibrated 8-fan Ron deal-in predictor) */
@@ -499,12 +504,17 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
     return out;
   }
 
-  /** Combined live assist & review evaluator: runs coach model + overlays calibrated DealIn-PC-V2! */
+  /** Combined live assist & review evaluator: runs neural coach model + overlays calibrated DealIn-PC-V2! */
   async evaluateForAssist(
     modelId: string | null,
     ctx: AiDecisionContext,
     wantDealIn: boolean,
   ): Promise<AiDecisionOutput | null> {
+    if (modelId && (isHeuristicModelId(modelId) || !isCoachAndReviewAllowedModelId(modelId))) {
+      throw new Error(
+        '초급·중급 휴리스틱 봇으로는 실시간 AI 코칭 및 패보 복기를 실행할 수 없습니다. 딥러닝 AI 모델을 사용해 주세요.',
+      );
+    }
     let out: AiDecisionOutput | null = null;
     if (modelId) {
       out = await this.chooseAction(modelId, ctx);

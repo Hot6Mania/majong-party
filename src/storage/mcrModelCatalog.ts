@@ -56,12 +56,12 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     shortName: '초심자',
     engine: 'heuristic',
     tier: '초급',
-    styleTag: '무설치 · 편안한 입문',
+    styleTag: '연습용 기초 봇 · 코칭/복기 불가',
     sizeLabel: '0 MB',
     sizeBytes: 0,
-    friendlyDesc: '별도 설치 없이 바로 둘 수 있는 입문 상대예요. 텐파이까지 남은 패 수를 줄이며 부담 없는 속도로 진행해요.',
-    techSpec: '내장 규칙 기반 엔진 · 샹텐수 중심 수순 평가 · 무설치 0 MB',
-    description: '별도 설치 없이 바로 둘 수 있는 입문 상대예요. 텐파이까지 남은 패 수를 줄이며 부담 없는 속도로 진행해요.',
+    friendlyDesc: '입문자가 편안하게 연습하고 이겨볼 수 있는 가벼운 규칙 기반 상대예요. 딥러닝 AI가 아니므로 실시간 코칭·패보 복기에는 쓸 수 없어요.',
+    techSpec: '내장 규칙 기반 엔진 · 샹텐수 중심 수순 평가 · 연습 대국 전용 (코칭/복기 불가)',
+    description: '입문자가 편안하게 연습하고 이겨볼 수 있는 가벼운 규칙 기반 상대예요. 딥러닝 AI가 아니므로 실시간 코칭·패보 복기에는 쓸 수 없어요.',
     sourceRepo: '작연 내장 엔진',
     license: 'MIT',
     localFiles: [],
@@ -73,12 +73,12 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     shortName: '전술형',
     engine: 'heuristic',
     tier: '중급',
-    styleTag: '무설치 · 8점 밸런스',
+    styleTag: '연습용 기초 봇 · 코칭/복기 불가',
     sizeLabel: '0 MB',
     sizeBytes: 0,
-    friendlyDesc: '화료 최소 조건인 8점을 안정적으로 만들면서 상대 위험패도 함께 살피는 균형 잡힌 상대예요.',
-    techSpec: '내장 규칙 기반 엔진 · 혼일·단요·삼원·칠대·청룡 기대치와 안전패 균형 평가 · 0 MB',
-    description: '화료 최소 조건인 8점을 안정적으로 만들면서 상대 위험패도 함께 살피는 균형 잡힌 상대예요.',
+    friendlyDesc: '화료 최소 조건인 8점을 중심으로 두는 연습용 규칙 기반 상대예요. 딥러닝 AI가 아니므로 실시간 코칭·패보 복기에는 쓸 수 없어요.',
+    techSpec: '내장 규칙 기반 엔진 · 혼일·단요·삼원·칠대·청룡 기대치와 안전패 균형 평가 · 연습 대국 전용 (코칭/복기 불가)',
+    description: '화료 최소 조건인 8점을 중심으로 두는 연습용 규칙 기반 상대예요. 딥러닝 AI가 아니므로 실시간 코칭·패보 복기에는 쓸 수 없어요.',
     sourceRepo: '작연 내장 엔진',
     license: 'MIT',
     localFiles: [],
@@ -90,12 +90,12 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     shortName: '고득점형',
     engine: 'heuristic',
     tier: '중급',
-    styleTag: '무설치 · 고득점 지향',
+    styleTag: '연습용 기초 봇 · 코칭/복기 불가',
     sizeLabel: '0 MB',
     sizeBytes: 0,
-    friendlyDesc: '청일색·혼일색·팽팽화·칠대 같은 16~88점 큰 역을 적극적으로 노리는 공격형 상대예요.',
-    techSpec: '내장 규칙 기반 엔진 · 고타점 역 가중 휴리스틱 탐색 · 0 MB',
-    description: '청일색·혼일색·팽팽화·칠대 같은 16~88점 큰 역을 적극적으로 노리는 공격형 상대예요.',
+    friendlyDesc: '청일색·혼일색·팽팽화·칠대 같은 큰 역을 노리는 연습용 규칙 기반 상대예요. 딥러닝 AI가 아니므로 실시간 코칭·패보 복기에는 쓸 수 없어요.',
+    techSpec: '내장 규칙 기반 엔진 · 고타점 역 가중 휴리스틱 탐색 · 연습 대국 전용 (코칭/복기 불가)',
+    description: '청일색·혼일색·팽팽화·칠대 같은 큰 역을 노리는 연습용 규칙 기반 상대예요. 딥러닝 AI가 아니므로 실시간 코칭·패보 복기에는 쓸 수 없어요.',
     sourceRepo: '작연 내장 엔진',
     license: 'MIT',
     localFiles: [],
@@ -256,6 +256,27 @@ export const MCR_MODEL_MAP: ReadonlyMap<string, McrModelCatalogEntry> = new Map(
   MCR_MODEL_CATALOG.map((m) => [m.id, m]),
 );
 
+export function isNeuralCatalogEntry(entry: McrModelCatalogEntry): boolean {
+  return entry.engine !== 'heuristic' && entry.engine !== 'botzone_bridge';
+}
+
+export function isHeuristicModelId(modelId: string | null | undefined): boolean {
+  if (!modelId) return false;
+  return MCR_MODEL_MAP.get(modelId)?.engine === 'heuristic';
+}
+
+export function isCoachAndReviewAllowedModelId(modelId: string | null | undefined): boolean {
+  if (!modelId) return false;
+  const cat = MCR_MODEL_MAP.get(modelId);
+  if (!cat) {
+    // Custom uploaded ONNX/NPZ neural models (`custom:...`)
+    return true;
+  }
+  return isNeuralCatalogEntry(cat);
+}
+
+export const DEFAULT_COACH_MODEL_ID = 'mars-transformer-ppo';
+
 export interface TablePreset {
   id: string;
   name: string;
@@ -269,11 +290,11 @@ export interface TablePreset {
 export const TABLE_PRESETS: readonly TablePreset[] = [
   {
     id: 'quick-local',
-    name: '가벼운 연습 탁',
+    name: '입문 연습 탁 (기초 봇)',
     tierLabel: '초급~중급',
     tierColor: '#10b981',
-    desc: '설치 없이 초심자·전술·고득점 봇과 편안하게 연습해요',
-    techDesc: '내장 봇 3종 · 0 MB',
+    desc: '입문자가 쉽게 연습해볼 수 있는 규칙 기반 봇 3종과 대국해요 (코칭·복기는 딥러닝 AI 사용)',
+    techDesc: '연습용 휴리스틱 봇 3종 · 코칭/복기 제외',
     seats: ['builtin-beginner', 'builtin-tactical', 'builtin-aggressive'],
   },
   {

@@ -205,10 +205,26 @@ function renderMelds2D(
   return `<div class="rv-opp-melds">${groups}</div>`;
 }
 
-function renderFlowerPocket2D(st: SeatSnapshot, isSelf: boolean, visRiverLen: number): string {
+function renderFlowerPocket2D(
+  snap: McrTableSnapshot,
+  st: SeatSnapshot,
+  isSelf: boolean,
+  visRiverLen: number,
+): string {
   if (!st.flowers.length) return '';
   const overflowCls = visRiverLen > 18 ? ' is-row3-overflow' : '';
-  const shown = st.flowers.slice(-4).map((f) => renderTileSvg(f, 'fl', 'is-flower')).join('');
+  const isFreshFlower =
+    snap.lastActionLabel?.kind === 'flower' && snap.lastActionLabel.seat === st.seat;
+  const recentSlice = st.flowers.slice(-4);
+  const shown = recentSlice
+    .map((f, idx) =>
+      renderTileSvg(
+        f,
+        'fl',
+        idx === recentSlice.length - 1 && isFreshFlower ? 'is-flower is-last-flower' : 'is-flower',
+      ),
+    )
+    .join('');
   const extra = st.flowers.length > 4 ? `<span class="rv-fl-extra">+${st.flowers.length - 4}</span>` : '';
   return `<div class="mcr-2d-flower-pocket${isSelf ? ' is-self-pocket' : ''}${overflowCls}" title="화패 ${st.flowers.length}장 (+${st.flowers.length}점)">${shown}${extra}</div>`;
 }
@@ -236,7 +252,7 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
     .map(({ abs, deg, dir, isSelf }) => {
       const st = snap.seats[abs];
       const { html: riverHtml, visibleCount } = renderRiver2D(snap, st, opts);
-      const flowerPocketHtml = renderFlowerPocket2D(st, isSelf, visibleCount);
+      const flowerPocketHtml = renderFlowerPocket2D(snap, st, isSelf, visibleCount);
 
       let oppLineHtml = '';
       if (!isSelf) {

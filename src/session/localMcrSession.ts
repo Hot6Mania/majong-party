@@ -12,6 +12,7 @@ import {
   evaluateTenpaiWaits,
 } from '../mcr/tenpaiCalculator.ts';
 import { TileId, isFlowerTile } from '../mcr/tiles.ts';
+import { isCoachAndReviewAllowedModelId } from '../storage/mcrModelCatalog.ts';
 import type {
   AiCandidateHint,
   AiDecisionContext,
@@ -72,20 +73,31 @@ export class LocalMcrSession implements McrGameSession {
   private version = 0;
   private disposed = false;
   private pumpRunning = false;
+  private onStateChanged?: (engine: McrGameEngine) => void;
 
-  constructor(config: McrSessionStartConfig, aiProvider: McrAiDecisionProvider) {
+  constructor(
+    config: McrSessionStartConfig,
+    aiProvider: McrAiDecisionProvider,
+    options?: { initialEngine?: McrGameEngine; onStateChanged?: (engine: McrGameEngine) => void },
+  ) {
     this.aiProvider = aiProvider;
+    this.onStateChanged = options?.onStateChanged;
     this.autoFlowerForHuman = config.autoFlowerForHuman;
     this.aiPace = config.aiPace ?? (config.aiDelayMs <= 40 ? 'instant' : config.aiDelayMs <= 220 ? 'fast' : config.aiDelayMs <= 600 ? 'normal' : 'slow');
     this.aiDelayMs = config.aiPace ? aiPaceToBaseDelayMs(config.aiPace) : config.aiDelayMs;
-    this.coachModelId = config.coachModelId;
+    this.coachModelId =
+      config.coachModelId && isCoachAndReviewAllowedModelId(config.coachModelId)
+        ? config.coachModelId
+        : null;
     this.showDealIn = Boolean(config.showDealIn);
-    this.engine = new McrGameEngine({
-      matchLength: config.matchLength,
-      players: config.players,
-      seed: config.seed,
-      autoFlowerForHuman: config.autoFlowerForHuman,
-    });
+    this.engine =
+      options?.initialEngine ??
+      new McrGameEngine({
+        matchLength: config.matchLength,
+        players: config.players,
+        seed: config.seed,
+        autoFlowerForHuman: config.autoFlowerForHuman,
+      });
 
     // Kick off AI/auto-flower loop asynchronously after initial subscribe window
     queueMicrotask(() => {
@@ -108,12 +120,18 @@ export class LocalMcrSession implements McrGameSession {
     } else if (partial.aiDelayMs !== undefined) {
       this.aiDelayMs = partial.aiDelayMs;
     }
-    if (partial.coachModelId !== undefined && partial.coachModelId !== this.coachModelId) {
-      this.coachModelId = partial.coachModelId;
-      this.coachHints = null;
-      this.coachEval = null;
-      this.coachComputingVersion = -1;
-      needRefreshCoach = true;
+    if (partial.coachModelId !== undefined) {
+      const sanitizedCoach =
+        partial.coachModelId && isCoachAndReviewAllowedModelId(partial.coachModelId)
+          ? partial.coachModelId
+          : null;
+      if (sanitizedCoach !== this.coachModelId) {
+        this.coachModelId = sanitizedCoach;
+        this.coachHints = null;
+        this.coachEval = null;
+        this.coachComputingVersion = -1;
+        needRefreshCoach = true;
+      }
     }
     if (partial.showDealIn !== undefined && partial.showDealIn !== this.showDealIn) {
       this.showDealIn = partial.showDealIn;
@@ -231,6 +249,7 @@ export class LocalMcrSession implements McrGameSession {
 
   private emit(): void {
     this.version++;
+    this.onStateChanged?.(this.engine);
     const snap = this.getSnapshot();
     for (const fn of this.listeners) fn(snap);
   }
@@ -305,7 +324,10 @@ export class LocalMcrSession implements McrGameSession {
   }
 
   private async computeCoachHint(): Promise<void> {
-    const modelId = this.coachModelId;
+    const modelId =
+      this.coachModelId && isCoachAndReviewAllowedModelId(this.coachModelId)
+        ? this.coachModelId
+        : null;
     const wantDealIn = this.showDealIn;
     if (!modelId && !wantDealIn) return;
     const viewerSeat = this.engine.getHumanSeat();
@@ -432,7 +454,19 @@ export class LocalMcrSession implements McrGameSession {
           }
         }
 
-        // If we are in 'claim' or 'robbing_kong' and human still needs to decide, stop pumping
+        // If human just drew a flower tile and auto-flower is ON, loop immediately to replace it!
+        const viewerActsAfter = e.pendingActions.get(viewerSeat);
+        const humanAutoFlowerPending =
+          this.autoFlowerForHuman &&
+          e.phase === 'turn' &&
+          e.currentSeat === viewerSeat &&
+          viewerActsAfter?.length === 1 &&
+          viewerActsAfter[0].type === 'flower';
+        if (humanAutoFlowerPending) {
+          continue;
+        }
+
+        // If human still needs to decide (turn discard or claim/robbing_kong), stop pumping
         if (e.pendingActions.has(viewerSeat)) {
           if ((this.coachModelId || this.showDealIn) && !this.coachHints && !this.coachEval) {
             void this.computeCoachHint();

@@ -194,6 +194,43 @@ export interface McrGameOptions {
   seed?: number;
   /** If true, initial and drawn flowers for human are auto-replaced without clicking Flower button */
   autoFlowerForHuman?: boolean;
+  /** Internal: skip startRound(0) when restoring from serialized snapshot */
+  _skipInitialStart?: boolean;
+}
+
+export interface SerializedMcrGameState {
+  version: 1;
+  matchLength: MatchLength;
+  totalRounds: number;
+  seed: number;
+  players: McrPlayerConfig[];
+  scores: [number, number, number, number];
+  completedRounds: McrRoundHistoryRecord[];
+  roundIndex: number;
+  roundWind: number;
+  roundNumber: number;
+  playerToSeat: [number, number, number, number];
+  seatToPlayer: [number, number, number, number];
+  wall: number[];
+  wallLeft: number;
+  wallRight: number;
+  seats: [McrSeatRuntime, McrSeatRuntime, McrSeatRuntime, McrSeatRuntime];
+  phase: McrRoundPhase;
+  currentSeat: number;
+  lastDiscarder: number | null;
+  lastDiscardedTile: number | null;
+  lastActionLabel: { seat: number; kind: string; tile?: number } | null;
+  isReplacementTurn: boolean;
+  robbingKongSeat: number | null;
+  robbingKongTile: number | null;
+  visibleCounts: number[];
+  pendingActions: Array<[number, McrLegalAction[]]>;
+  claimResponses: Array<[number, McrLegalAction]>;
+  initFlowerSteps: FlowerStep[];
+  recentFlowerStep: FlowerStep | null;
+  roundEvents: BotzoneStepEvent[];
+  eventSeq: number;
+  settlement: McrRoundSettlement | null;
 }
 
 /** Deterministic PRNG (Mulberry32) for reproducible tests & duplicate wall replays */
@@ -310,7 +347,9 @@ export class McrGameEngine {
       { playerIdx: 2, name: '서가 AI', isHuman: false, aiModelId: 'builtin-tactical', voiceId: 'shikoku_metan' },
       { playerIdx: 3, name: '북가 AI', isHuman: false, aiModelId: 'builtin-tactical', voiceId: 'meimei_himari' },
     ];
-    this.startRound(0);
+    if (!opts._skipInitialStart) {
+      this.startRound(0);
+    }
   }
 
   private emptySeat(seat: number, playerIdx: number): McrSeatRuntime {
@@ -1066,6 +1105,112 @@ export class McrGameEngine {
     }
     this.startRound(this.roundIndex + 1);
     return true;
+  }
+
+  /** Serialize full in-progress engine state so a match can be restored on the exact turn/step. */
+  serializeState(): SerializedMcrGameState {
+    return {
+      version: 1,
+      matchLength: this.matchLength,
+      totalRounds: this.totalRounds,
+      seed: this.seed,
+      players: this.players.map((p) => ({ ...p })),
+      scores: [...this.scores] as [number, number, number, number],
+      completedRounds: this.completedRounds.map((r) => ({
+        ...r,
+        seatToPlayer: [...r.seatToPlayer] as [number, number, number, number],
+        events: r.events.map((ev) => ({ ...ev })),
+        initialWall: r.initialWall ? [...r.initialWall] : undefined,
+      })),
+      roundIndex: this.roundIndex,
+      roundWind: this.roundWind,
+      roundNumber: this.roundNumber,
+      playerToSeat: [...this.playerToSeat] as [number, number, number, number],
+      seatToPlayer: [...this.seatToPlayer] as [number, number, number, number],
+      wall: [...this.wall],
+      wallLeft: this.wallLeft,
+      wallRight: this.wallRight,
+      seats: this.seats.map((st) => ({
+        seat: st.seat,
+        playerIdx: st.playerIdx,
+        hand: [...st.hand],
+        drawnTile: st.drawnTile,
+        melds: st.melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
+        flowers: [...st.flowers],
+        river: st.river.map((rv) => ({ ...rv })),
+      })) as [McrSeatRuntime, McrSeatRuntime, McrSeatRuntime, McrSeatRuntime],
+      phase: this.phase,
+      currentSeat: this.currentSeat,
+      lastDiscarder: this.lastDiscarder,
+      lastDiscardedTile: this.lastDiscardedTile,
+      lastActionLabel: this.lastActionLabel ? { ...this.lastActionLabel } : null,
+      isReplacementTurn: this.isReplacementTurn,
+      robbingKongSeat: this.robbingKongSeat,
+      robbingKongTile: this.robbingKongTile,
+      visibleCounts: [...this.visibleCounts],
+      pendingActions: Array.from(this.pendingActions.entries()).map(([seat, acts]) => [
+        seat,
+        acts.map((a) => ({ ...a })),
+      ]),
+      claimResponses: Array.from(this.claimResponses.entries()).map(([seat, act]) => [
+        seat,
+        { ...act },
+      ]),
+      initFlowerSteps: this.initFlowerSteps.map((fs) => ({ ...fs })),
+      recentFlowerStep: this.recentFlowerStep ? { ...this.recentFlowerStep } : null,
+      roundEvents: this.roundEvents.map((ev) => ({ ...ev })),
+      eventSeq: this.eventSeq,
+      settlement: this.settlement ? { ...this.settlement } : null,
+    };
+  }
+
+  static fromSerialized(data: SerializedMcrGameState): McrGameEngine {
+    const eng = new McrGameEngine({
+      matchLength: data.matchLength,
+      players: data.players.map((p) => ({ ...p })),
+      seed: (data.seed ^ ((data.roundIndex + 1) * 0x9e3779b1)) >>> 0,
+      _skipInitialStart: true,
+    });
+    for (let i = 0; i < 4; i++) eng.scores[i] = data.scores[i] ?? 0;
+    eng.completedRounds.push(...data.completedRounds.map((r) => ({ ...r })));
+    eng.roundIndex = data.roundIndex;
+    eng.roundWind = data.roundWind;
+    eng.roundNumber = data.roundNumber;
+    eng.playerToSeat = [...data.playerToSeat] as [number, number, number, number];
+    eng.seatToPlayer = [...data.seatToPlayer] as [number, number, number, number];
+    eng.wall = [...data.wall];
+    eng.wallLeft = data.wallLeft;
+    eng.wallRight = data.wallRight;
+    eng.seats = data.seats.map((st) => ({
+      seat: st.seat,
+      playerIdx: st.playerIdx,
+      hand: [...st.hand],
+      drawnTile: st.drawnTile,
+      melds: st.melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
+      flowers: [...st.flowers],
+      river: st.river.map((rv) => ({ ...rv })),
+    })) as [McrSeatRuntime, McrSeatRuntime, McrSeatRuntime, McrSeatRuntime];
+    eng.phase = data.phase;
+    eng.currentSeat = data.currentSeat;
+    eng.lastDiscarder = data.lastDiscarder;
+    eng.lastDiscardedTile = data.lastDiscardedTile;
+    eng.lastActionLabel = data.lastActionLabel ? { ...data.lastActionLabel } : null;
+    eng.isReplacementTurn = data.isReplacementTurn;
+    eng.robbingKongSeat = data.robbingKongSeat;
+    eng.robbingKongTile = data.robbingKongTile;
+    eng.visibleCounts = [...data.visibleCounts];
+    eng.pendingActions = new Map(
+      data.pendingActions.map(([seat, acts]) => [seat, acts.map((a) => ({ ...a }))]),
+    );
+    eng.claimResponses = new Map(
+      data.claimResponses.map(([seat, act]) => [seat, { ...act }]),
+    );
+    eng.initFlowerSteps = data.initFlowerSteps.map((fs) => ({ ...fs }));
+    eng.recentFlowerStep = data.recentFlowerStep ? { ...data.recentFlowerStep } : null;
+    eng.roundEvents = data.roundEvents.map((ev) => ({ ...ev }));
+    eng.eventSeq = data.eventSeq;
+    eng.settlement = data.settlement ? { ...data.settlement } : null;
+    return eng;
   }
 
   /** Export completed rounds as Botzone-compatible JSON lines for external analysis or replay. */

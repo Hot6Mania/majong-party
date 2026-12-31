@@ -30,7 +30,15 @@ import {
   replayFrameToTableSnapshot,
 } from '../replay/mcrReplay.ts';
 import type { McrAiDecisionProvider } from '../session/types.ts';
+import { loadPaipuCursor, savePaipuCursor } from '../storage/activeMatchCheckpoint.ts';
 import { type SavedMatchRecord, saveMatchRecord } from '../storage/matchHistory.ts';
+import {
+  DEFAULT_COACH_MODEL_ID,
+  MCR_MODEL_MAP,
+  isCoachAndReviewAllowedModelId,
+  isNeuralCatalogEntry,
+} from '../storage/mcrModelCatalog.ts';
+import { downloadRemoteModelToVault, listVaultModels } from '../storage/mcrModelVault.ts';
 import {
   type TableAppearancePrefs,
   getActiveCustomMatItem,
@@ -77,11 +85,13 @@ export class PaipuViewerController {
   private resizeObserver: ResizeObserver | null = null;
   private cleanup2dScaler: (() => void) | null = null;
 
-  private reviewModelId = 'mars-transformer-ppo';
+  private reviewModelId = DEFAULT_COACH_MODEL_ID;
   private availableModels: Array<{ id: string; name: string; ready: boolean }> = [];
   private reviewResult: MatchAiReviewResult | null = null;
   private reviewing = false;
+  private downloadingReviewModel = false;
   private reviewProgressText = '';
+  private backLabel = '← 돌아가기';
   private keyHandler: (e: KeyboardEvent) => void;
 
   constructor(
@@ -90,13 +100,14 @@ export class PaipuViewerController {
     aiProvider: McrAiDecisionProvider,
     onBack: () => void,
     initialReview?: MatchAiReviewResult | null,
+    options?: { backLabel?: string; initialRoundIdx?: number },
   ) {
     this.container = container;
     this.match = match;
     this.aiProvider = aiProvider;
     this.onBack = onBack;
     this.reviewResult = initialReview ?? match.aiReview ?? null;
-
+    this.backLabel = options?.backLabel ?? '← 돌아가기';
     const human = match.players.find((p) => p.isHuman);
     this.focusPlayerIdx = human ? human.playerIdx : 0;
 
@@ -106,6 +117,23 @@ export class PaipuViewerController {
       this.scoresBeforeRound.push([...running] as [number, number, number, number]);
       this.roundFramesCache.push(buildRoundReplayFrames(r));
       for (let p = 0; p < 4; p++) running[p] = r.settlement.scoresAfter[p];
+    }
+
+    // Restore saved cursor (exact round & step/순) when re-opening a match from history!
+    const savedCursor = loadPaipuCursor(match.id);
+    if (options?.initialRoundIdx !== undefined && match.rounds.length > 0) {
+      this.roundIdx = Math.max(0, Math.min(match.rounds.length - 1, options.initialRoundIdx));
+      if (savedCursor && savedCursor.roundIdx === this.roundIdx) {
+        const maxS = Math.max(0, (this.roundFramesCache[this.roundIdx]?.length ?? 1) - 1);
+        this.stepIdx = Math.max(0, Math.min(maxS, savedCursor.stepIdx));
+      }
+    } else if (savedCursor && match.rounds.length > 0) {
+      this.roundIdx = Math.max(0, Math.min(match.rounds.length - 1, savedCursor.roundIdx));
+      const maxS = Math.max(0, (this.roundFramesCache[this.roundIdx]?.length ?? 1) - 1);
+      this.stepIdx = Math.max(0, Math.min(maxS, savedCursor.stepIdx));
+      if (match.players.some((p) => p.playerIdx === savedCursor.focusPlayerIdx)) {
+        this.focusPlayerIdx = savedCursor.focusPlayerIdx;
+      }
     }
 
     this.keyHandler = (e: KeyboardEvent) => {
@@ -135,18 +163,58 @@ export class PaipuViewerController {
   }
 
   private async initModelsAndRender(): Promise<void> {
-    const statuses = await inspectAllModelStatuses();
-    this.availableModels = statuses
-      .filter((s) => s.ready && s.entry.engine !== 'botzone_bridge')
+    const [statuses, vaultFiles] = await Promise.all([
+      inspectAllModelStatuses(),
+      listVaultModels(),
+    ]);
+    // ONLY allow deep-learning neural models & custom neural models for AI review
+    // (beginner/intermediate heuristic bots are strictly blocked).
+    const neuralModels = statuses
+      .filter((s) => s.ready && isNeuralCatalogEntry(s.entry))
       .map((s) => ({ id: s.entry.id, name: s.entry.name, ready: s.ready }));
+    for (const cm of vaultFiles) {
+      if (cm.customModelId) {
+        neuralModels.push({
+          id: cm.customModelId,
+          name: `[커스텀] ${cm.customName || cm.fileName}`,
+          ready: true,
+        });
+      }
+    }
+    this.availableModels = neuralModels;
     const preferred =
+      this.availableModels.find((m) => m.id === DEFAULT_COACH_MODEL_ID) ??
       this.availableModels.find((m) => m.id === 'kdens-s0') ??
       this.availableModels.find((m) => m.id === 'kdens3-master') ??
-      this.availableModels.find((m) => m.id === 'mars-transformer-ppo') ??
       this.availableModels.find((m) => m.id === 'arthals-resnet20') ??
       this.availableModels[0];
-    if (preferred) this.reviewModelId = preferred.id;
+    this.reviewModelId = preferred ? preferred.id : '';
     this.render();
+  }
+
+  private async downloadDefaultReviewModel(): Promise<void> {
+    if (this.downloadingReviewModel) return;
+    const entry = MCR_MODEL_MAP.get(DEFAULT_COACH_MODEL_ID);
+    if (!entry) return;
+    this.downloadingReviewModel = true;
+    this.reviewProgressText = `${entry.name} 연결 중...`;
+    this.render();
+    try {
+      await downloadRemoteModelToVault(entry, (loaded, total) => {
+        const tot = Math.max(1, total || entry.sizeBytes);
+        const pct = Math.min(100, Math.round((loaded * 100) / tot));
+        this.reviewProgressText = `${entry.name} 다운로드 중 · ${(loaded / 1e6).toFixed(1)} / ${(tot / 1e6).toFixed(1)} MB (${pct}%)`;
+        const prog = this.container.querySelector<HTMLElement>('#rv-progress-txt');
+        if (prog) prog.textContent = this.reviewProgressText;
+      });
+      this.reviewProgressText = `${entry.name} 준비 완료!`;
+      this.downloadingReviewModel = false;
+      await this.initModelsAndRender();
+    } catch (err) {
+      this.downloadingReviewModel = false;
+      this.reviewProgressText = `다운로드 실패: ${err instanceof Error ? err.message : String(err)}`;
+      this.render();
+    }
   }
 
   private get curFrames(): ReplayStepFrame[] {
@@ -250,6 +318,16 @@ export class PaipuViewerController {
 
   private async startAiReview(): Promise<void> {
     if (this.reviewing) return;
+    if (
+      this.availableModels.length === 0 ||
+      !this.reviewModelId ||
+      !isCoachAndReviewAllowedModelId(this.reviewModelId)
+    ) {
+      this.reviewProgressText =
+        '초급·중급 기초 봇으로는 복기할 수 없어요. 먼저 딥러닝 AI 모델을 다운로드해 주세요.';
+      this.render();
+      return;
+    }
     this.reviewing = true;
     this.reviewProgressText = '모델 준비 중...';
     this.render();
@@ -499,15 +577,28 @@ export class PaipuViewerController {
 
     if (!this.showReviewDrawer) return '';
 
-    return `
-      <div class="rv-ai-panel">
-        <div class="rv-ai-controls">
+    const hasNeuralModel = this.availableModels.length > 0;
+    const controlsHtml = hasNeuralModel
+      ? `
           <select id="rv-model-sel" class="mp-select rv-sel">${modelOpts}</select>
           <button class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing ? 'disabled' : ''}>
             ${this.reviewing ? 'AI 복기 중...' : rev ? '다시 복기' : 'AI 복기 실행'}
           </button>
           <span id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText)}</span>
           ${summaryHtml}
+        `
+      : `
+          <span class="rv-need-neural-msg">AI 복기는 딥러닝 모델 전용이에요 (초급·중급 기초 봇 복기 불가)</span>
+          <button class="mp-btn mp-btn-sm mp-btn-primary" id="rv-dl-mars-btn" ${this.downloadingReviewModel ? 'disabled' : ''}>
+            ${this.downloadingReviewModel ? 'Mars-PPO 다운로드 중...' : '⬇ Mars-PPO (10.6 MB) 바로 받기'}
+          </button>
+          <span id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText)}</span>
+        `;
+
+    return `
+      <div class="rv-ai-panel">
+        <div class="rv-ai-controls">
+          ${controlsHtml}
         </div>
         ${chartHtml}
         ${stepCardHtml}
@@ -515,7 +606,16 @@ export class PaipuViewerController {
     `;
   }
 
+  private persistCursor(): void {
+    savePaipuCursor(this.match.id, {
+      roundIdx: this.roundIdx,
+      stepIdx: this.stepIdx,
+      focusPlayerIdx: this.focusPlayerIdx,
+    });
+  }
+
   private render(): void {
+    this.persistCursor();
     const round = this.match.rounds[this.roundIdx];
     const frame = this.curFrame;
     if (!round || !frame) {
@@ -625,7 +725,7 @@ export class PaipuViewerController {
       <div class="mcr-play-shell rv-viewer-shell">
         <div class="mcr-hud-bar">
           <div class="hud-left-grp">
-            <button class="mp-btn mp-btn-sm" id="rv-back-btn">← 돌아가기</button>
+            <button class="mp-btn mp-btn-sm" id="rv-back-btn">${esc(this.backLabel)}</button>
             <div class="hud-round-pill">
               <b>패보 복기</b>
               <span>${roundLabelKo} · ${this.stepIdx + 1}/${this.curFrames.length}수</span>
@@ -826,10 +926,16 @@ export class PaipuViewerController {
 
     // AI review controls
     this.container.querySelector<HTMLSelectElement>('#rv-model-sel')?.addEventListener('change', (e) => {
-      this.reviewModelId = (e.target as HTMLSelectElement).value;
+      const next = (e.target as HTMLSelectElement).value;
+      if (isCoachAndReviewAllowedModelId(next)) {
+        this.reviewModelId = next;
+      }
     });
     this.container.querySelector('#rv-run-ai')?.addEventListener('click', () => {
       void this.startAiReview();
+    });
+    this.container.querySelector('#rv-dl-mars-btn')?.addEventListener('click', () => {
+      void this.downloadDefaultReviewModel();
     });
     this.container.querySelector('#rv-prev-blunder')?.addEventListener('click', () => this.jumpBlunder(-1));
     this.container.querySelector('#rv-next-blunder')?.addEventListener('click', () => this.jumpBlunder(1));

@@ -13,7 +13,7 @@
 import { formatActionLabelKo } from '../ai/features/action235.ts';
 import type { McrLegalAction } from '../mcr/mcrGame.ts';
 import { WIND_CHARS, tileNameKo } from '../mcr/tiles.ts';
-import { YAKU_INFO_MAP } from '../mcr/yakuCatalog.ts';
+import { YAKU_INFO_MAP, Yaku } from '../mcr/yakuCatalog.ts';
 import { analyzeHandYakuPotential, evaluateFuroSafety } from '../mcr/yakuPotential.ts';
 import {
   attachBoard2DScaler,
@@ -26,6 +26,12 @@ import { playAudio } from '../render/playAudio.ts';
 import { aiPaceToBaseDelayMs } from '../session/localMcrSession.ts';
 import type { AiCandidateHint, AiPaceMode, McrGameSession, McrTableSnapshot } from '../session/types.ts';
 import {
+  DEFAULT_COACH_MODEL_ID,
+  isCoachAndReviewAllowedModelId,
+  isNeuralCatalogEntry,
+} from '../storage/mcrModelCatalog.ts';
+import { listVaultModels } from '../storage/mcrModelVault.ts';
+import {
   type TableAppearancePrefs,
   bindAppearanceControls,
   getActiveCustomMatItem,
@@ -36,6 +42,7 @@ import {
 import { bindAudioMixerEvents, renderAudioMixerHtml } from './audioMixerUi.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import { type LiveAiCoachMode, type LobbyMatchPrefs, saveLobbyPrefs } from './lobbyView.ts';
+import { inspectAllModelStatuses } from './modelsView.ts';
 import { openYakuGuideModal } from './yakuGuideModal.ts';
 
 interface AfterDiscardFeedback {
@@ -83,6 +90,7 @@ export class McrTableViewController {
   private onOpenPaipu?: (snap: McrTableSnapshot) => void;
 
   private unsub: (() => void) | null = null;
+  private persistent3dCanvas: HTMLCanvasElement | null = null;
   private renderer3d: McrTable3DRenderer | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private cleanup2dScaler: (() => void) | null = null;
@@ -102,9 +110,11 @@ export class McrTableViewController {
   private afterFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   private afterFeedbackSeq = 0;
   private afterPortalHost: HTMLDivElement | null = null;
+  private fxPortalHost: HTMLDivElement | null = null;
   private coachCombo = 0;
   private lastCallPromptVersion = -1;
   private lastDrawWhooshRound = -1;
+  private lastTouchTapAt = 0;
 
   private lastSnap: McrTableSnapshot | null = null;
   private lastVersion = -1;
@@ -112,14 +122,18 @@ export class McrTableViewController {
   private lastActionSeqKey = '';
   private lastAutoActVersion = -1;
   private matchSaved = false;
+  private isResuming = false;
   private callShoutTimer: ReturnType<typeof setTimeout> | null = null;
-  private callShout: {
-    text: string;
-    kind: 'chi' | 'pon' | 'kan' | 'flower' | 'win';
-    pos: 'bottom' | 'right' | 'top' | 'left';
-  } | null = null;
-  private phaseBanner: { kind: 'flower' | 'round_start'; sub?: string } | null = null;
+  private callShoutSeq = 0;
+  private phaseBannerSeq = 0;
   private phaseBannerTimers: ReturnType<typeof setTimeout>[] = [];
+  private settlementDelayTimer: ReturnType<typeof setTimeout> | null = null;
+  private settlementDelayActive = false;
+  private settleRevealedCount = 0;
+  private settleSpeakingIdx = -1;
+  private settleRevealDone = true;
+  private settleRevealRoundKey = '';
+  private settleItemScores: number[] = [];
   private keyHandler: (e: KeyboardEvent) => void;
 
   constructor(
@@ -129,13 +143,18 @@ export class McrTableViewController {
     onExitLobby: () => void,
     onMatchCompleted: (snap: McrTableSnapshot) => void,
     onOpenPaipu?: (snap: McrTableSnapshot) => void,
+    options?: { isResuming?: boolean },
   ) {
     this.container = container;
     this.session = session;
     this.lobbyPrefs = { ...lobbyPrefs };
+    if (!isCoachAndReviewAllowedModelId(this.lobbyPrefs.coachModelId)) {
+      this.lobbyPrefs.coachModelId = DEFAULT_COACH_MODEL_ID;
+    }
     this.onExitLobby = onExitLobby;
     this.onMatchCompleted = onMatchCompleted;
     this.onOpenPaipu = onOpenPaipu;
+    this.isResuming = Boolean(options?.isResuming);
 
     this.keyHandler = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -212,10 +231,23 @@ export class McrTableViewController {
       this.manualHand = [];
       this.afterFeedback = null;
       this.coachCombo = 0;
+      this.settlementDelayActive = false;
+      if (this.settlementDelayTimer) {
+        clearTimeout(this.settlementDelayTimer);
+        this.settlementDelayTimer = null;
+      }
+      playAudio.stopYakuSequence();
       this.syncAfterPortalOverlay();
-      this.playOpeningPhaseSequence(snap);
+      const skipOpeningFx =
+        (prevSnap === null && this.isResuming) ||
+        snap.phase === 'round_end' ||
+        snap.phase === 'match_end';
+      if (!skipOpeningFx) {
+        this.playOpeningPhaseSequence(snap);
+      }
     }
 
+    let triggeredLiveHora = false;
     if (snap.version !== this.lastVersion && snap.lastActionLabel) {
       const key = `${snap.roundIndex}:${snap.version}:${snap.lastActionLabel.seat}:${snap.lastActionLabel.kind}`;
       if (key !== this.lastActionSeqKey && prevSnap) {
@@ -233,32 +265,46 @@ export class McrTableViewController {
           }
         } else if (kind === 'flower') {
           playAudio.playActionVoice(actSeat.voiceId, 'flower');
-          this.renderer3d?.triggerSlamRing(rel, 'flower');
+          const fIdx = Math.max(0, actSeat.flowers.length - 1);
+          const fTile = snap.lastActionLabel.tile ?? actSeat.flowers[fIdx];
+          if (fTile !== undefined) {
+            this.renderer3d?.triggerFlowerFlight(rel, fIdx, fTile);
+          } else {
+            this.renderer3d?.triggerSlamRing(rel, 'flower');
+          }
+          // Sync crisp tile-slam clack ("팍!") right as the flower strikes the felt!
+          setTimeout(() => playAudio.playFlowerSlam(), 145);
           this.triggerCallShout('보화', 'flower', pos);
         } else if (kind === 'chi') {
           playAudio.playActionVoice(actSeat.voiceId, 'chi');
-          this.renderer3d?.triggerSlamRing(rel, 'meld');
+          this.renderer3d?.triggerSlamRing(rel, 'chi');
           this.triggerCallShout('치', 'chi', pos);
         } else if (kind === 'pon') {
           playAudio.playActionVoice(actSeat.voiceId, 'pon');
-          this.renderer3d?.triggerSlamRing(rel, 'meld');
+          this.renderer3d?.triggerSlamRing(rel, 'pon');
           this.triggerCallShout('퐁', 'pon', pos);
         } else if (kind === 'daiminkan' || kind === 'shominkan' || kind === 'ankan') {
           playAudio.playActionVoice(actSeat.voiceId, 'kan');
-          this.renderer3d?.triggerSlamRing(rel, 'meld');
+          this.renderer3d?.triggerSlamRing(rel, 'kan');
           this.triggerCallShout(kind === 'ankan' ? '안깡' : '깡', 'kan', pos);
         } else if (kind === 'tsumo' || kind === 'ron') {
+          triggeredLiveHora = true;
           playAudio.playActionVoice(actSeat.voiceId, 'hu');
           const totalPts = snap.settlement?.totalPointsWithFlowers ?? 8;
           playAudio.playHoraImpact(kind, totalPts >= 16);
           this.renderer3d?.triggerHoraFx(kind, rel);
-          this.triggerCallShout(kind === 'tsumo' ? '쯔모' : '론', 'win', pos);
-          if (snap.settlement?.scoreResult) {
-            const yakus = snap.settlement.scoreResult.yakus.map((y) => y.yaku);
-            setTimeout(() => {
-              void playAudio.playYakuSequence(actSeat.voiceId, yakus);
-            }, 650);
-          }
+          this.triggerCallShout(kind === 'tsumo' ? '쯔모' : '론', 'win', pos, kind);
+          // Let the dramatic Hora pond-ripple & call shout bloom cleanly before opening settlement modal!
+          this.settlementDelayActive = true;
+          if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
+          const settleRoundIdx = snap.roundIndex;
+          this.settlementDelayTimer = setTimeout(() => {
+            this.settlementDelayTimer = null;
+            if (!this.lastSnap || this.lastSnap.roundIndex !== settleRoundIdx) return;
+            this.settlementDelayActive = false;
+            this.render();
+            this.startSettlementYakuReveal(this.lastSnap);
+          }, 840);
         } else if (kind === 'draw') {
           playAudio.playActionVoice(actSeat.voiceId, 'draw');
         }
@@ -266,11 +312,30 @@ export class McrTableViewController {
     }
     if (
       (snap.phase === 'round_end' || snap.phase === 'match_end') &&
+      snap.settlement?.kind === 'hu' &&
+      !triggeredLiveHora &&
+      !this.settlementDelayActive
+    ) {
+      // Resuming onto an already-settled Hu round: reveal all yakus immediately with no delay
+      const totalItems =
+        (snap.settlement.scoreResult?.yakus.length ?? 0) + ((snap.settlement.flowerCount ?? 0) > 0 ? 1 : 0);
+      this.settleRevealRoundKey = `${snap.roundIndex}:${snap.version}`;
+      this.settleRevealedCount = totalItems;
+      this.settleSpeakingIdx = -1;
+      this.settleRevealDone = true;
+    }
+    if (
+      (snap.phase === 'round_end' || snap.phase === 'match_end') &&
       snap.settlement?.kind === 'draw' &&
       this.lastDrawWhooshRound !== snap.roundIndex
     ) {
       this.lastDrawWhooshRound = snap.roundIndex;
-      playAudio.playRyukyokuWhoosh();
+      if (prevSnap !== null) {
+        playAudio.playRyukyokuWhoosh();
+      }
+    }
+    if (prevSnap === null && snap.phase === 'match_end') {
+      this.matchSaved = true;
     }
     this.lastVersion = snap.version;
 
@@ -379,9 +444,32 @@ export class McrTableViewController {
     await this.session.dispatch({ type: 'action', action });
   }
 
+  private positionPortalToStage(host: HTMLElement): void {
+    const stageEl = this.container.querySelector<HTMLElement>('#mcr-stage');
+    if (stageEl) {
+      const r = stageEl.getBoundingClientRect();
+      host.style.left = `${Math.round(r.left)}px`;
+      host.style.top = `${Math.round(r.top)}px`;
+      host.style.width = `${Math.round(r.width)}px`;
+      host.style.height = `${Math.round(r.height)}px`;
+    }
+  }
+
+  private ensureFxPortalHost(): HTMLDivElement {
+    if (!this.fxPortalHost) {
+      const host = document.createElement('div');
+      host.className = 'mcr-fx-portal-host';
+      host.innerHTML = `<div class="mcr-fx-phase-slot" id="mcr-fx-phase-slot"></div><div class="mcr-fx-shout-slot" id="mcr-fx-shout-slot"></div>`;
+      document.body.appendChild(host);
+      this.fxPortalHost = host;
+    }
+    this.positionPortalToStage(this.fxPortalHost);
+    return this.fxPortalHost;
+  }
+
   /**
-   * Persistent independent overlay for `버린 직후` feedback — completely decoupled from
-   * `this.container.innerHTML` so opponent discards never cause "탁탁탁" re-animation flicker!
+   * Persistent independent overlay for `버린 직후` pond-ripple AI feedback — completely decoupled from
+   * `this.container.innerHTML` so opponent discards NEVER cause flicker or re-animation!
    */
   private syncAfterPortalOverlay(): void {
     const fb = this.afterFeedback;
@@ -400,16 +488,16 @@ export class McrTableViewController {
       this.afterPortalHost = host;
     }
 
-    const stageEl = this.container.querySelector<HTMLElement>('#mcr-stage');
-    if (stageEl) {
-      const r = stageEl.getBoundingClientRect();
-      this.afterPortalHost.style.left = `${Math.round(r.left)}px`;
-      this.afterPortalHost.style.top = `${Math.round(r.top)}px`;
-      this.afterPortalHost.style.width = `${Math.round(r.width)}px`;
-      this.afterPortalHost.style.height = `${Math.round(r.height)}px`;
-    }
+    this.positionPortalToStage(this.afterPortalHost);
 
-    const vLabel = fb.verdict === 'match' ? 'AI 일치 ✓' : fb.verdict === 'inacc' ? '소실수' : '악수!';
+    const vLabel =
+      fb.verdict === 'match'
+        ? this.coachCombo >= 2
+          ? `AI 일치 ✓ · ${this.coachCombo}연속`
+          : 'AI 일치 ✓'
+        : fb.verdict === 'inacc'
+          ? '소실수'
+          : '악수!';
     const detailParts: string[] = [
       `내 선택 <b>${esc(fb.actualLabel)}</b> (${Math.round(fb.actualProb * 100)}%)`,
     ];
@@ -423,10 +511,21 @@ export class McrTableViewController {
       detailParts.push(`방총 ${(fb.actualDealIn * 100).toFixed(1)}%`);
     }
 
+    // Pond-ripple concentric water-drop rings (`paipu-review` UI philosophy) for ALL verdicts!
+    const pondRippleHtml = `
+      <div class="mcr-pond-origin is-${fb.verdict}" aria-hidden="true">
+        <span class="mcr-pond-ring r1"></span>
+        <span class="mcr-pond-ring r2"></span>
+        <span class="mcr-pond-ring r3"></span>
+        <span class="mcr-pond-core"></span>
+      </div>
+    `;
+
     this.afterPortalHost.style.display = 'block';
     this.afterPortalHost.innerHTML = `
       <div class="mcr-after-portal" data-fb-seq="${fb.seq}">
-        ${fb.verdict !== 'match' ? `<div class="mcr-after-vignette is-${fb.verdict}"></div>` : ''}
+        <div class="mcr-after-vignette is-${fb.verdict}"></div>
+        ${pondRippleHtml}
         <div class="mcr-after-card is-${fb.verdict}">
           <span class="ac-badge">${vLabel}</span>
           <span class="ac-detail">${detailParts.join(' · ')}</span>
@@ -440,74 +539,188 @@ export class McrTableViewController {
     this.phaseBannerTimers = [];
   }
 
-  /** MCR-Masters-Unity style opening FlowerPhase -> RoundStart choreography */
+  /**
+   * Typography-crafted opening FlowerPhase -> RoundStart choreography mounted in persistent FX portal
+   * so opponent discards NEVER re-trigger or flicker the banner!
+   */
   private playOpeningPhaseSequence(snap: McrTableSnapshot): void {
     this.clearPhaseTimers();
     const steps = snap.initFlowerSteps;
+    const roundHanja = `${WIND_CHARS[snap.roundWind]} ${snap.roundNumber} 局`;
+    const roundKo = `${['동', '남', '서', '북'][snap.roundWind]} ${snap.roundNumber}국 · 개국`;
+
     if (steps.length > 0) {
       const firstSeat = steps[0].seat;
       playAudio.playActionVoice(snap.seats[firstSeat].voiceId, 'flower');
-      this.phaseBanner = { kind: 'flower', sub: `초기 화패 ${steps.length}장 보화` };
-      // Stagger slam rings on each seat that had initial flowers
-      const seenSeats = new Set<number>();
+      this.showPhaseBannerInPortal('flower', '보화', '花牌', `초기 화패 ${steps.length}장 보충`);
+      const seatFlowerCount = new Map<number, number>();
       steps.forEach((st, idx) => {
-        if (!seenSeats.has(st.seat)) {
-          seenSeats.add(st.seat);
-          const rel = ((st.seat - snap.viewerSeat) % 4 + 4) % 4;
-          this.phaseBannerTimers.push(
-            setTimeout(() => this.renderer3d?.triggerSlamRing(rel, 'flower'), 180 + idx * 200),
-          );
-        }
+        const fIdx = seatFlowerCount.get(st.seat) ?? 0;
+        seatFlowerCount.set(st.seat, fIdx + 1);
+        const rel = ((st.seat - snap.viewerSeat) % 4 + 4) % 4;
+        this.phaseBannerTimers.push(
+          setTimeout(() => {
+            this.renderer3d?.triggerFlowerFlight(rel, fIdx, st.flowerTile);
+            setTimeout(() => playAudio.playFlowerSlam(), 145);
+          }, 140 + idx * 170),
+        );
       });
       this.phaseBannerTimers.push(
         setTimeout(() => {
-          this.phaseBanner = { kind: 'round_start', sub: `${WIND_CHARS[snap.roundWind]}${snap.roundNumber}局` };
-          this.updatePhaseBannerInPlace();
-        }, 1250),
+          this.showPhaseBannerInPortal('round_start', roundHanja, '開局', roundKo);
+        }, 1220),
       );
       this.phaseBannerTimers.push(
         setTimeout(() => {
-          this.phaseBanner = null;
-          this.updatePhaseBannerInPlace();
-        }, 2150),
+          this.clearPhaseBannerPortal();
+        }, 2320),
       );
     } else {
-      this.phaseBanner = { kind: 'round_start', sub: `${WIND_CHARS[snap.roundWind]}${snap.roundNumber}局` };
+      this.showPhaseBannerInPortal('round_start', roundHanja, '開局', roundKo);
       this.phaseBannerTimers.push(
         setTimeout(() => {
-          this.phaseBanner = null;
-          this.updatePhaseBannerInPlace();
-        }, 950),
+          this.clearPhaseBannerPortal();
+        }, 1180),
       );
     }
   }
 
-  private updatePhaseBannerInPlace(): void {
-    const el = this.container.querySelector<HTMLElement>('#mcr-phase-banner');
-    if (!el) return;
-    if (!this.phaseBanner) {
-      el.hidden = true;
-      el.innerHTML = '';
-      return;
-    }
-    el.hidden = false;
-    const src = this.phaseBanner.kind === 'flower' ? '/brand/flower-phase.png' : '/brand/round-start.png';
-    el.className = `mcr-phase-banner is-${this.phaseBanner.kind}`;
-    el.innerHTML = `<img src="${src}" alt="${this.phaseBanner.kind}" />${this.phaseBanner.sub ? `<div class="pb-sub">${esc(this.phaseBanner.sub)}</div>` : ''}`;
+  private showPhaseBannerInPortal(
+    kind: 'flower' | 'round_start',
+    mainTitle: string,
+    watermark: string,
+    sub: string,
+  ): void {
+    const host = this.ensureFxPortalHost();
+    const slot = host.querySelector<HTMLElement>('#mcr-fx-phase-slot');
+    if (!slot) return;
+    const seq = ++this.phaseBannerSeq;
+    slot.innerHTML = `
+      <div class="mcr-phase-typo is-${kind}" data-pseq="${seq}">
+        <div class="mcr-phase-pond" aria-hidden="true">
+          <span class="pp-ring r1"></span>
+          <span class="pp-ring r2"></span>
+        </div>
+        <span class="pt-watermark" aria-hidden="true">${esc(watermark)}</span>
+        <div class="pt-rule"></div>
+        <div class="pt-main">${esc(mainTitle)}</div>
+        <div class="pt-sub">${esc(sub)}</div>
+      </div>
+    `;
+  }
+
+  private clearPhaseBannerPortal(): void {
+    const slot = this.fxPortalHost?.querySelector<HTMLElement>('#mcr-fx-phase-slot');
+    if (slot) slot.innerHTML = '';
   }
 
   private triggerCallShout(
     text: string,
     kind: 'chi' | 'pon' | 'kan' | 'flower' | 'win',
     pos: 'bottom' | 'right' | 'top' | 'left',
+    winKind?: 'tsumo' | 'ron',
   ): void {
-    this.callShout = { text, kind, pos };
+    const host = this.ensureFxPortalHost();
+    const slot = host.querySelector<HTMLElement>('#mcr-fx-shout-slot');
+    if (!slot) return;
+    const seq = ++this.callShoutSeq;
+    const isWin = kind === 'win';
+    const rippleCls = isWin ? (winKind === 'ron' ? 'is-ron' : 'is-tsumo') : `is-${kind}`;
+    slot.innerHTML = `
+      <div class="mcr-shout-layer is-pos-${pos}" data-sseq="${seq}">
+        <div class="mcr-stage-ripple ${rippleCls}" aria-hidden="true">
+          <span class="sr-ring r1"></span>
+          <span class="sr-ring r2"></span>
+          <span class="sr-ring r3"></span>
+          ${isWin ? '<span class="sr-ring r4"></span><span class="sr-flash"></span>' : ''}
+        </div>
+        <div class="mcr-call-shout is-kind-${kind}${winKind ? ` is-${winKind}` : ''}">
+          <span>${esc(text)}</span>
+        </div>
+      </div>
+    `;
     if (this.callShoutTimer) clearTimeout(this.callShoutTimer);
     this.callShoutTimer = setTimeout(() => {
-      this.callShout = null;
-      const el = this.container.querySelector<HTMLElement>('#mcr-call-shout');
-      if (el) el.remove();
-    }, kind === 'win' ? 1250 : 900);
+      if (this.callShoutSeq === seq) {
+        const cur = this.fxPortalHost?.querySelector<HTMLElement>('#mcr-fx-shout-slot');
+        if (cur) cur.innerHTML = '';
+      }
+    }, isWin ? 1350 : 940);
+  }
+
+  private startSettlementYakuReveal(snap: McrTableSnapshot): void {
+    const s = snap.settlement;
+    if (!s || s.kind !== 'hu' || !s.scoreResult) return;
+    const winnerSeat = s.winnerSeat !== undefined ? snap.seats[s.winnerSeat] : null;
+    if (!winnerSeat) return;
+
+    const yakus = s.scoreResult.yakus;
+    const hasFlower = (s.flowerCount ?? 0) > 0;
+    const revealYakuIds: Yaku[] = yakus.map((y) => y.yaku);
+    const itemScores: number[] = yakus.map((y) => y.score);
+    if (hasFlower) {
+      revealYakuIds.push(Yaku.FlowerTiles);
+      itemScores.push(s.flowerCount ?? 0);
+    }
+
+    const roundKey = `${snap.roundIndex}:${snap.version}`;
+    this.settleRevealRoundKey = roundKey;
+    this.settleItemScores = itemScores;
+    this.settleRevealedCount = 0;
+    this.settleSpeakingIdx = -1;
+    this.settleRevealDone = false;
+    this.applySettlementRevealDom();
+
+    void playAudio.playYakuRevealSequence(winnerSeat.voiceId, revealYakuIds, {
+      onItemStart: (idx) => {
+        if (this.settleRevealRoundKey !== roundKey || this.settleRevealDone) return;
+        this.settleRevealedCount = Math.max(this.settleRevealedCount, idx + 1);
+        this.settleSpeakingIdx = idx;
+        this.applySettlementRevealDom();
+      },
+      onComplete: () => {
+        if (this.settleRevealRoundKey !== roundKey) return;
+        this.settleRevealedCount = revealYakuIds.length;
+        this.settleSpeakingIdx = -1;
+        this.settleRevealDone = true;
+        this.applySettlementRevealDom(true);
+      },
+    });
+  }
+
+  private finishSettlementRevealImmediately(): void {
+    if (this.settleRevealDone) return;
+    playAudio.stopYakuSequence();
+    this.settleRevealedCount = this.settleItemScores.length;
+    this.settleSpeakingIdx = -1;
+    this.settleRevealDone = true;
+    this.applySettlementRevealDom(true);
+  }
+
+  private applySettlementRevealDom(finalPop = false): void {
+    const grid = this.container.querySelector<HTMLElement>('#settle-yaku-grid');
+    if (!grid) return;
+    const rows = grid.querySelectorAll<HTMLElement>('.settle-yaku-row');
+    let running = 0;
+    rows.forEach((row, idx) => {
+      const revealed = this.settleRevealDone || idx < this.settleRevealedCount;
+      const speaking = !this.settleRevealDone && idx === this.settleSpeakingIdx;
+      row.classList.toggle('is-hidden', !revealed);
+      row.classList.toggle('is-revealed', revealed);
+      row.classList.toggle('is-speaking', speaking);
+      if (revealed) running += this.settleItemScores[idx] ?? Number(row.dataset.pts ?? 0);
+    });
+    const totalEl = this.container.querySelector<HTMLElement>('#settle-running-pts');
+    if (totalEl) {
+      const finalPts = Number(totalEl.dataset.finalPts ?? running);
+      totalEl.textContent = String(this.settleRevealDone ? finalPts : running);
+      const wrap = totalEl.closest<HTMLElement>('.sw-total');
+      if (wrap) {
+        wrap.classList.toggle('is-final-pop', finalPop || this.settleRevealDone);
+      }
+    }
+    const skipBtn = this.container.querySelector<HTMLElement>('#settle-skip-reveal');
+    if (skipBtn) skipBtn.hidden = this.settleRevealDone;
   }
 
   private renderTenpaiTooltipHtml(snap: McrTableSnapshot): string {
@@ -764,13 +977,16 @@ export class McrTableViewController {
   private renderSettlementModalHtml(snap: McrTableSnapshot): string {
     const s = snap.settlement;
     if (!s || (snap.phase !== 'round_end' && snap.phase !== 'match_end')) return '';
+    if (this.settlementDelayActive) return '';
 
     const isMatchEnd = snap.phase === 'match_end';
     const winnerSeat = s.winnerSeat !== undefined ? snap.seats[s.winnerSeat] : null;
     const loserSeat = s.loserSeat !== undefined ? snap.seats[s.loserSeat] : null;
 
     let bodyHtml = '';
-    if (s.kind === 'hu' && winnerSeat && s.scoreResult) {
+    const isHu = s.kind === 'hu' && winnerSeat && s.scoreResult;
+    const huTone = isHu ? (s.isTsumo ? 'is-tsumo' : 'is-ron') : '';
+    if (isHu && winnerSeat && s.scoreResult) {
       const winTiles = s.revealedHands[s.winnerSeat!]
         .map((t) => renderTileSvg(t, 'ml', t === s.winningTile ? 'is-win-tile' : ''))
         .join('');
@@ -782,20 +998,35 @@ export class McrTableViewController {
         .join('');
 
       const yakusHtml = s.scoreResult.yakus
-        .map((y) => {
+        .map((y, idx) => {
           const info = YAKU_INFO_MAP.get(y.yaku);
+          const revealed = this.settleRevealDone || idx < this.settleRevealedCount;
+          const speaking = !this.settleRevealDone && idx === this.settleSpeakingIdx;
+          const cls = [revealed ? 'is-revealed' : 'is-hidden', speaking ? 'is-speaking' : '']
+            .filter(Boolean)
+            .join(' ');
           return `
-            <div class="settle-yaku-row">
-              <span><strong>${esc(info?.nameKo ?? String(y.yaku))}</strong> <small>${esc(info?.nameZh ?? '')}</small>${y.count > 1 ? ` ×${y.count}` : ''}</span>
+            <div class="settle-yaku-row ${cls}" data-yidx="${idx}" data-pts="${y.score}">
+              <span class="sy-name"><span class="sy-dot" aria-hidden="true"></span><strong>${esc(info?.nameKo ?? String(y.yaku))}</strong> <small>${esc(info?.nameZh ?? '')}</small>${y.count > 1 ? ` ×${y.count}` : ''}</span>
               <span class="sy-pts">${y.score}점</span>
             </div>`;
         })
         .join('');
 
+      const flowerIdx = s.scoreResult.yakus.length;
+      const flowerRevealed = this.settleRevealDone || flowerIdx < this.settleRevealedCount;
+      const flowerSpeaking = !this.settleRevealDone && flowerIdx === this.settleSpeakingIdx;
+      const flowerCls = [
+        'is-flower',
+        flowerRevealed ? 'is-revealed' : 'is-hidden',
+        flowerSpeaking ? 'is-speaking' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
       const flowerRow =
         (s.flowerCount ?? 0) > 0
-          ? `<div class="settle-yaku-row is-flower">
-              <span><strong>화패</strong> <img class="mcr-flower-ico" src="/brand/flower-icon-red.png" alt="화패" /> ×${s.flowerCount}</span>
+          ? `<div class="settle-yaku-row ${flowerCls}" data-yidx="${flowerIdx}" data-pts="${s.flowerCount}">
+              <span class="sy-name"><span class="sy-dot" aria-hidden="true"></span><strong>화패</strong> <small>花牌</small> <img class="mcr-flower-ico" src="/brand/flower-icon-red.png" alt="화패" /> ×${s.flowerCount}</span>
               <span class="sy-pts">+${s.flowerCount}점</span>
             </div>`
           : '';
@@ -806,17 +1037,35 @@ export class McrTableViewController {
           ? '쯔모 화료'
           : `론 화료 · 방총 ${esc(loserSeat?.name)}`;
 
+      const initPts = this.settleRevealDone
+        ? (s.totalPointsWithFlowers ?? 0)
+        : this.settleItemScores.slice(0, this.settleRevealedCount).reduce((a, b) => a + b, 0);
+
       bodyHtml = `
-        <div class="settle-winner-banner">
-          <div class="sw-title">${WIND_CHARS[winnerSeat.seat]}가 <b>${esc(winnerSeat.name)}</b> · ${winTypeText}</div>
-          <div class="sw-total">${s.totalPointsWithFlowers}<span>점</span></div>
+        <div class="settle-winner-banner ${huTone}">
+          <div class="settle-pond-ripples ${huTone}" aria-hidden="true">
+            <span class="sp-ring r1"></span>
+            <span class="sp-ring r2"></span>
+            <span class="sp-ring r3"></span>
+          </div>
+          <div class="sw-title">
+            <span class="sw-kind-chip ${huTone}">${s.isTsumo ? '쯔모' : '론'}</span>
+            <span>${WIND_CHARS[winnerSeat.seat]}가 <b>${esc(winnerSeat.name)}</b> · ${winTypeText}</span>
+          </div>
+          <div class="sw-total ${this.settleRevealDone ? 'is-final-pop' : ''}">
+            <b id="settle-running-pts" data-final-pts="${s.totalPointsWithFlowers ?? 0}">${initPts}</b><span>점</span>
+          </div>
         </div>
         <div class="settle-hand-row">
           <div class="settle-tiles">${winTiles}</div>
           ${winMelds ? `<div class="settle-melds">${winMelds}</div>` : ''}
           ${winFlowers ? `<div class="settle-flowers">${winFlowers}</div>` : ''}
         </div>
-        <div class="settle-yaku-grid">
+        <div class="settle-yaku-head">
+          <span class="sy-caption">성립 역</span>
+          <button type="button" class="mp-link-btn sy-skip-btn" id="settle-skip-reveal" ${this.settleRevealDone ? 'hidden' : ''}>모두 바로 보기</button>
+        </div>
+        <div class="settle-yaku-grid" id="settle-yaku-grid" title="클릭하면 모든 역을 바로 표시해요">
           ${yakusHtml}
           ${flowerRow}
         </div>
@@ -851,7 +1100,7 @@ export class McrTableViewController {
 
     return `
       <div class="mp-modal-overlay settle-overlay">
-        <div class="mp-modal settle-modal">
+        <div class="mp-modal settle-modal ${huTone}">
           <div class="mp-modal-head">
             <h3>${isMatchEnd ? '대국 종료 · 최종 순위' : `${WIND_CHARS[snap.roundWind]}${snap.roundNumber}局 결과 · ${snap.roundIndex + 1}/${snap.totalRounds}국`}</h3>
           </div>
@@ -958,6 +1207,15 @@ export class McrTableViewController {
     const themePopoverHtml = this.showThemePopover
       ? `<div class="mcr-theme-pop">
           ${renderAppearanceControlsHtml(this.appearancePrefs)}
+          <div class="tp-sec-title" style="margin-top:10px">타패 방식 · 조작</div>
+          <div class="mp-seg-group tp-pace-seg">
+            <button type="button" class="mp-seg-btn ${this.lobbyPrefs.oneClickDiscard ? 'is-active' : ''}" data-pop-discard-mode="one">원클릭 타패</button>
+            <button type="button" class="mp-seg-btn ${!this.lobbyPrefs.oneClickDiscard ? 'is-active' : ''}" data-pop-discard-mode="two">투클릭 · 투탭</button>
+          </div>
+          <div class="tp-opt-list" style="margin-top:6px">
+            <label class="mp-toggle"><input type="checkbox" id="pop-right-click" ${this.lobbyPrefs.rightClickPass ? 'checked' : ''} /><span>우클릭 쯔모기리 · 패스</span></label>
+            <label class="mp-toggle"><input type="checkbox" id="pop-double-tap" ${this.lobbyPrefs.doubleTapPass ? 'checked' : ''} /><span>빈 곳 더블탭 쯔모기리 · 패스</span></label>
+          </div>
           <div class="tp-sec-title" style="margin-top:10px">AI 타패 속도</div>
           <div class="mp-seg-group tp-pace-seg">
             ${(
@@ -1079,26 +1337,12 @@ export class McrTableViewController {
         <div class="mcr-stage pr-play-stage ${is3d ? 'is-3d is-tilt-3d' : 'is-2d'}" id="mcr-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
           ${
             is3d
-              ? `<canvas id="mcr-3d-canvas" class="mcr-3d-canvas"></canvas>${oppHudHtml}`
+              ? `<div class="mcr-3d-mount" id="mcr-3d-mount"></div>${oppHudHtml}`
               : renderMcrBoard2DHtml(snap, {
                   showTsumogiri: this.lobbyPrefs.showTsumogiri,
                   highlightTileId: this.lobbyPrefs.showTenpaiAssist ? this.hoveredTileId : null,
                   outerStyleAttr: stageLook.outerStyleAttr,
                 })
-          }
-
-          <div class="mcr-phase-banner ${this.phaseBanner ? `is-${this.phaseBanner.kind}` : ''}" id="mcr-phase-banner" ${this.phaseBanner ? '' : 'hidden'}>
-            ${
-              this.phaseBanner
-                ? `<img src="${this.phaseBanner.kind === 'flower' ? '/brand/flower-phase.png' : '/brand/round-start.png'}" alt="${this.phaseBanner.kind}" />${this.phaseBanner.sub ? `<div class="pb-sub">${esc(this.phaseBanner.sub)}</div>` : ''}`
-                : ''
-            }
-          </div>
-
-          ${
-            this.callShout
-              ? `<div class="mcr-call-shout is-kind-${this.callShout.kind} is-pos-${this.callShout.pos}" id="mcr-call-shout"><span>${esc(this.callShout.text)}</span></div>`
-              : ''
           }
 
           ${this.renderLeftAutoDockHtml()}
@@ -1141,12 +1385,36 @@ export class McrTableViewController {
       </div>
     `;
 
-    this.cleanup3d();
     const activeImg = getActiveCustomMatItem(this.appearancePrefs);
     if (is3d) {
-      const canvas = this.container.querySelector<HTMLCanvasElement>('#mcr-3d-canvas');
-      if (canvas) {
-        this.renderer3d = new McrTable3DRenderer(canvas);
+      if (this.cleanup2dScaler) {
+        this.cleanup2dScaler();
+        this.cleanup2dScaler = null;
+      }
+      const mount = this.container.querySelector<HTMLElement>('#mcr-3d-mount');
+      if (mount) {
+        // Keep 3D canvas & McrTable3DRenderer ALIVE across renders so discard flights,
+        // meld pond-ripples, and Hora shockwaves animate smoothly at 60 FPS!
+        if (!this.persistent3dCanvas || !this.renderer3d) {
+          const cv = document.createElement('canvas');
+          cv.id = 'mcr-3d-canvas';
+          cv.className = 'mcr-3d-canvas';
+          this.persistent3dCanvas = cv;
+          this.renderer3d = new McrTable3DRenderer(cv);
+          this.resizeObserver?.disconnect();
+          this.resizeObserver = new ResizeObserver(() => {
+            if (this.lastSnap) {
+              this.renderer3d?.render(this.lastSnap);
+              this.position3DPlates();
+              if (this.fxPortalHost) this.positionPortalToStage(this.fxPortalHost);
+              if (this.afterPortalHost && this.afterFeedback) {
+                this.positionPortalToStage(this.afterPortalHost);
+              }
+            }
+          });
+          this.resizeObserver.observe(cv);
+        }
+        mount.replaceWith(this.persistent3dCanvas);
         this.renderer3d.setThemes(
           this.appearancePrefs.matTheme,
           this.appearancePrefs.backTheme,
@@ -1163,34 +1431,81 @@ export class McrTableViewController {
         });
         this.renderer3d.render(snap);
         this.position3DPlates();
-        this.resizeObserver = new ResizeObserver(() => {
-          if (this.lastSnap) {
-            this.renderer3d?.render(this.lastSnap);
-            this.position3DPlates();
-          }
-        });
-        this.resizeObserver.observe(canvas);
       }
     } else {
+      this.cleanup3dOnly();
+      if (this.cleanup2dScaler) {
+        this.cleanup2dScaler();
+        this.cleanup2dScaler = null;
+      }
       this.cleanup2dScaler = attachBoard2DScaler(this.container);
     }
 
+    if (this.fxPortalHost) this.positionPortalToStage(this.fxPortalHost);
+    if (this.afterPortalHost && this.afterFeedback) {
+      this.positionPortalToStage(this.afterPortalHost);
+    }
+
     this.bindEvents(snap, canDiscard);
+  }
+
+  private async resolveReadyNeuralCoachId(preferred: string | null): Promise<string | null> {
+    const [statuses, vaultFiles] = await Promise.all([
+      inspectAllModelStatuses(),
+      listVaultModels(),
+    ]);
+    const readyIds = new Set<string>(
+      statuses.filter((s) => s.ready && isNeuralCatalogEntry(s.entry)).map((s) => s.entry.id),
+    );
+    for (const cm of vaultFiles) {
+      if (cm.customModelId) readyIds.add(cm.customModelId);
+    }
+    if (preferred && isCoachAndReviewAllowedModelId(preferred) && readyIds.has(preferred)) {
+      return preferred;
+    }
+    for (const id of [
+      DEFAULT_COACH_MODEL_ID,
+      'kdens-s0',
+      'kdens3-master',
+      'arthals-resnet20',
+      'aug-bc-s0',
+      'fieldclone-def',
+      'mars-transformer-bc',
+    ]) {
+      if (readyIds.has(id)) return id;
+    }
+    return readyIds.values().next().value ?? null;
   }
 
   private cycleAiCoachMode(): void {
     const order: LiveAiCoachMode[] = ['off', 'after', 'always'];
     const curIdx = order.indexOf(this.lobbyPrefs.aiCoachMode);
     const next = order[(curIdx + 1) % order.length];
-    this.lobbyPrefs.aiCoachMode = next;
-    if (next !== 'off' && !this.lobbyPrefs.coachModelId) {
-      this.lobbyPrefs.coachModelId = 'mars-transformer-ppo';
+    if (next === 'off') {
+      this.lobbyPrefs.aiCoachMode = 'off';
+      saveLobbyPrefs(this.lobbyPrefs);
+      this.session.setOptions({ coachModelId: null });
+      this.render();
+      return;
     }
-    saveLobbyPrefs(this.lobbyPrefs);
-    this.session.setOptions({
-      coachModelId: next !== 'off' ? (this.lobbyPrefs.coachModelId || 'mars-transformer-ppo') : null,
+
+    void this.resolveReadyNeuralCoachId(this.lobbyPrefs.coachModelId).then((readyCoachId) => {
+      if (!readyCoachId) {
+        this.lobbyPrefs.aiCoachMode = 'off';
+        saveLobbyPrefs(this.lobbyPrefs);
+        this.session.setOptions({ coachModelId: null });
+        window.alert(
+          '실시간 AI 코칭은 딥러닝 AI 모델이 필요해요 (초급·중급 기초 봇 사용 불가). 모델 보관함에서 딥러닝 AI를 먼저 다운로드해 주세요.',
+        );
+        this.render();
+        return;
+      }
+      this.lobbyPrefs.aiCoachMode = next;
+      this.lobbyPrefs.coachModelId = readyCoachId;
+      saveLobbyPrefs(this.lobbyPrefs);
+      this.session.setOptions({ coachModelId: readyCoachId });
+      this.render();
     });
-    this.render();
   }
 
   private triggerQuickPassOrTsumogiri(snap: McrTableSnapshot): void {
@@ -1211,7 +1526,10 @@ export class McrTableViewController {
   }
 
   private bindEvents(snap: McrTableSnapshot, canDiscard: boolean): void {
-    this.container.querySelector('#tb-exit')?.addEventListener('click', () => this.onExitLobby());
+    this.container.querySelector('#tb-exit')?.addEventListener('click', () => {
+      playAudio.stopYakuSequence();
+      this.onExitLobby();
+    });
 
     this.container.querySelector('#tb-toggle-3d')?.addEventListener('click', () => {
       this.appearancePrefs.mode = this.appearancePrefs.mode === '3d' ? '2d' : '3d';
@@ -1225,6 +1543,23 @@ export class McrTableViewController {
     });
 
     bindAppearanceControls(this.container, this.appearancePrefs, () => this.render());
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-pop-discard-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.lobbyPrefs.oneClickDiscard = btn.dataset.popDiscardMode === 'one';
+        this.lobbyPrefs.oneClickDiscardExplicit = true;
+        saveLobbyPrefs(this.lobbyPrefs);
+        this.render();
+      });
+    });
+    this.container.querySelector<HTMLInputElement>('#pop-right-click')?.addEventListener('change', (e) => {
+      this.lobbyPrefs.rightClickPass = (e.target as HTMLInputElement).checked;
+      saveLobbyPrefs(this.lobbyPrefs);
+    });
+    this.container.querySelector<HTMLInputElement>('#pop-double-tap')?.addEventListener('change', (e) => {
+      this.lobbyPrefs.doubleTapPass = (e.target as HTMLInputElement).checked;
+      saveLobbyPrefs(this.lobbyPrefs);
+    });
 
     this.container.querySelectorAll<HTMLButtonElement>('[data-pop-pace]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1298,19 +1633,45 @@ export class McrTableViewController {
       this.render();
     });
 
-    // Right-click & Double-tap tsumogiri/pass on empty stage
-    const stageEl = this.container.querySelector<HTMLElement>('#mcr-stage');
-    if (stageEl) {
-      stageEl.addEventListener('contextmenu', (e) => {
+    // Right-click (anywhere on tabletop) & Double-click / Mobile double-tap tsumogiri/pass
+    const shellEl = this.container.querySelector<HTMLElement>('.mcr-play-shell');
+    if (shellEl) {
+      shellEl.addEventListener('contextmenu', (e) => {
         if (!this.lobbyPrefs.rightClickPass) return;
+        const target = e.target as HTMLElement;
+        if (target.closest('input, textarea, select, .mcr-theme-pop, .mp-modal')) return;
         e.preventDefault();
         this.triggerQuickPassOrTsumogiri(snap);
       });
+    }
+    const stageEl = this.container.querySelector<HTMLElement>('#mcr-stage');
+    if (stageEl) {
+      // Prevent accidental browser text highlighting when double-clicking stage
+      stageEl.addEventListener('mousedown', (e) => {
+        if (e.detail >= 2) e.preventDefault();
+      });
       stageEl.addEventListener('dblclick', (e) => {
         if (!this.lobbyPrefs.doubleTapPass) return;
-        if ((e.target as HTMLElement).closest('button')) return;
+        if ((e.target as HTMLElement).closest('button, .mcr-theme-pop')) return;
+        e.preventDefault();
         this.triggerQuickPassOrTsumogiri(snap);
       });
+      stageEl.addEventListener(
+        'touchend',
+        (e) => {
+          if (!this.lobbyPrefs.doubleTapPass) return;
+          if ((e.target as HTMLElement).closest('button, .mcr-theme-pop')) return;
+          const now = Date.now();
+          if (now - this.lastTouchTapAt <= 320) {
+            this.lastTouchTapAt = 0;
+            e.preventDefault();
+            this.triggerQuickPassOrTsumogiri(snap);
+          } else {
+            this.lastTouchTapAt = now;
+          }
+        },
+        { passive: false },
+      );
     }
 
     // Exact 6-option left convenience slide-out dock
@@ -1465,14 +1826,23 @@ export class McrTableViewController {
       });
     });
 
-    // Settlement modal buttons
+    // Settlement modal buttons & click-to-skip sequential yaku reveal
+    this.container.querySelector('#settle-skip-reveal')?.addEventListener('click', () => {
+      this.finishSettlementRevealImmediately();
+    });
+    this.container.querySelector('#settle-yaku-grid')?.addEventListener('click', () => {
+      this.finishSettlementRevealImmediately();
+    });
     this.container.querySelector('#settle-next-btn')?.addEventListener('click', () => {
+      playAudio.stopYakuSequence();
       void this.session.dispatch({ type: 'next_round' });
     });
     this.container.querySelector('#settle-paipu-btn')?.addEventListener('click', () => {
+      playAudio.stopYakuSequence();
       if (this.lastSnap && this.onOpenPaipu) this.onOpenPaipu(this.lastSnap);
     });
     this.container.querySelector('#settle-exit-btn')?.addEventListener('click', () => {
+      playAudio.stopYakuSequence();
       this.onExitLobby();
     });
   }
@@ -1495,11 +1865,7 @@ export class McrTableViewController {
     if (html) stage.insertAdjacentHTML('beforeend', html);
   }
 
-  private cleanup3d(): void {
-    if (this.cleanup2dScaler) {
-      this.cleanup2dScaler();
-      this.cleanup2dScaler = null;
-    }
+  private cleanup3dOnly(): void {
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
@@ -1508,14 +1874,27 @@ export class McrTableViewController {
       this.renderer3d.dispose();
       this.renderer3d = null;
     }
+    this.persistent3dCanvas = null;
+  }
+
+  private cleanup3d(): void {
+    if (this.cleanup2dScaler) {
+      this.cleanup2dScaler();
+      this.cleanup2dScaler = null;
+    }
+    this.cleanup3dOnly();
   }
 
   dispose(): void {
     window.removeEventListener('keydown', this.keyHandler);
+    playAudio.stopYakuSequence();
     if (this.callShoutTimer) clearTimeout(this.callShoutTimer);
     if (this.afterFeedbackTimer) clearTimeout(this.afterFeedbackTimer);
+    if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
     this.afterPortalHost?.remove();
     this.afterPortalHost = null;
+    this.fxPortalHost?.remove();
+    this.fxPortalHost = null;
     this.clearPhaseTimers();
     if (this.unsub) {
       this.unsub();

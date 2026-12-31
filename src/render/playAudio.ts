@@ -14,7 +14,7 @@
  *        - 역 이름 음성 읽기 (`playYakuCallouts`)
  */
 
-import { YAKU_INFO_MAP, type Yaku } from '../mcr/yakuCatalog.ts';
+import { YAKU_INFO_MAP, Yaku } from '../mcr/yakuCatalog.ts';
 
 export const CHARACTER_VOICES = [
   { id: 'zundamon', label: '즌다몬' },
@@ -94,6 +94,8 @@ class McrAudioManager {
   private audioCtx: AudioContext | null = null;
   private bufferCache = new Map<string, AudioBuffer>();
   private loadingUrls = new Map<string, Promise<AudioBuffer | null>>();
+  private yakuSeqToken = 0;
+  private activeYakuSource: AudioBufferSourceNode | null = null;
 
   constructor() {
     this.loadPrefs();
@@ -375,6 +377,44 @@ class McrAudioManager {
     const vol = this.effectiveSfx() * this.channels.tileVolume;
     if (vol <= 0.001) return;
     this.playSynthClick(880, 0.025, vol * 0.14);
+  }
+
+  /** Punchy tactile tile-slam ("팍!") SFX synced with Flower Replacement impact */
+  playFlowerSlam(): void {
+    if (!this.channels.tileEnabled) return;
+    const vol = this.effectiveSfx() * this.channels.tileVolume;
+    if (vol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = vol;
+    master.connect(ctx.destination);
+
+    // Crisp ceramic slam + deep felt impact punch
+    this.playClackAt(ctx, master, now, 1.06, 1.32, {
+      bpFreq: 3180,
+      bodyFreq: 1320,
+      subFreq: 210,
+      noiseDecay: 0.0075,
+    });
+    const thud = ctx.createOscillator();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(165, now);
+    thud.frequency.exponentialRampToValueAtTime(48, now + 0.095);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.45, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.105);
+    thud.connect(tg);
+    tg.connect(master);
+    thud.start(now);
+    thud.stop(now + 0.115);
+
+    // Also layer the recorded discard clack slightly louder for authentic tile body
+    void this.fetchBuffer('/audio/discard.wav').then((buf) => {
+      if (buf) this.playBuffer(buf, vol * 0.92);
+    });
   }
 
   /** Two-note chime ("띠링") on Chi/Pon/Kan prompt, shimmering chord on Ron prompt (paipu-review exact) */
@@ -661,21 +701,112 @@ class McrAudioManager {
     });
   }
 
-  /** Sequential MCR Yaku callout voices on Hu settlement (top 4 yakus so it feels punchy) */
-  async playYakuSequence(voiceId: string, yakus: Yaku[]): Promise<void> {
-    const vol = this.effectiveVoice();
-    if (vol <= 0.001 || !this.channels.playYakuCallouts) return;
-    const safeChar = CHARACTER_VOICES.some((c) => c.id === voiceId) ? voiceId : 'zundamon';
-    const top = yakus.slice(0, 4);
-    for (const y of top) {
-      const info = YAKU_INFO_MAP.get(y);
-      if (!info?.voiceIdx) continue;
-      const buf = await this.fetchBuffer(`/audio/voices/${safeChar}/${info.voiceIdx}.wav`);
-      if (buf && this.effectiveVoice() > 0.001) {
-        const dur = this.playBuffer(buf, this.effectiveVoice());
-        await new Promise((r) => setTimeout(r, Math.max(400, Math.min(1800, dur * 1000 + 80))));
+  /** Cancel any ongoing sequential yaku voice callout */
+  stopYakuSequence(): void {
+    this.yakuSeqToken++;
+    if (this.activeYakuSource) {
+      try {
+        this.activeYakuSource.stop();
+      } catch {
+        // ignore
       }
+      this.activeYakuSource = null;
     }
+  }
+
+  /** Resolve a yaku voice buffer; FlowerTiles falls back to each character's own `000.wav` ("화빠이!/보화!") when `086.wav` is absent. */
+  private async fetchYakuVoiceBuffer(safeChar: string, yaku: Yaku): Promise<AudioBuffer | null> {
+    const info = YAKU_INFO_MAP.get(yaku);
+    if (info?.voiceIdx) {
+      const primary = await this.fetchBuffer(`/audio/voices/${safeChar}/${info.voiceIdx}.wav`);
+      if (primary) return primary;
+    }
+    if (yaku === Yaku.FlowerTiles) {
+      return await this.fetchBuffer(`/audio/voices/${safeChar}/000.wav`);
+    }
+    return null;
+  }
+
+  private playYakuBufferTracked(buf: AudioBuffer, volume: number): number {
+    const ctx = this.ensureContext();
+    if (!ctx || volume <= 0.001) return 0;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = ctx.createGain();
+    gain.gain.value = Math.max(0, Math.min(1.4, volume));
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    this.activeYakuSource = src;
+    src.onended = () => {
+      if (this.activeYakuSource === src) this.activeYakuSource = null;
+    };
+    src.start(0);
+    return buf.duration;
+  }
+
+  /**
+   * Synchronized sequential MCR Yaku (+ FlowerTiles) callout & visual reveal.
+   * Calls `onItemStart(index)` right as each yaku begins speaking (or on crisp visual cadence when muted),
+   * and `onComplete()` once every item has appeared.
+   */
+  async playYakuRevealSequence(
+    voiceId: string,
+    yakus: Yaku[],
+    opts?: {
+      onItemStart?: (index: number, yaku: Yaku) => void;
+      onComplete?: () => void;
+    },
+  ): Promise<void> {
+    const token = ++this.yakuSeqToken;
+    if (this.activeYakuSource) {
+      try {
+        this.activeYakuSource.stop();
+      } catch {
+        // ignore
+      }
+      this.activeYakuSource = null;
+    }
+    const safeChar = CHARACTER_VOICES.some((c) => c.id === voiceId) ? voiceId : 'zundamon';
+
+    // Pre-warm first two voice buffers so item 0 plays with zero lag
+    const canSpeak = this.effectiveVoice() > 0.001 && this.channels.playYakuCallouts;
+    if (canSpeak && yakus.length > 0) {
+      void this.fetchYakuVoiceBuffer(safeChar, yakus[0]);
+      if (yakus.length > 1) void this.fetchYakuVoiceBuffer(safeChar, yakus[1]);
+    }
+
+    for (let i = 0; i < yakus.length; i++) {
+      if (this.yakuSeqToken !== token) return;
+      const y = yakus[i];
+      if (canSpeak && i + 1 < yakus.length) {
+        void this.fetchYakuVoiceBuffer(safeChar, yakus[i + 1]);
+      }
+
+      opts?.onItemStart?.(i, y);
+
+      let waitMs = 240;
+      const vol = this.effectiveVoice();
+      if (vol > 0.001 && this.channels.playYakuCallouts) {
+        const buf = await this.fetchYakuVoiceBuffer(safeChar, y);
+        if (this.yakuSeqToken !== token) return;
+        if (buf) {
+          const dur = this.playYakuBufferTracked(buf, vol);
+          waitMs = Math.max(360, Math.min(1380, Math.round(dur * 1000) + 75));
+        } else {
+          waitMs = 300;
+        }
+      }
+
+      await new Promise((r) => setTimeout(r, waitMs));
+      if (this.yakuSeqToken !== token) return;
+    }
+
+    opts?.onComplete?.();
+  }
+
+  /** Sequential MCR Yaku callout voices on Hu settlement */
+  async playYakuSequence(voiceId: string, yakus: Yaku[]): Promise<void> {
+    await this.playYakuRevealSequence(voiceId, yakus);
   }
 
   private playSynthClick(freq: number, durSec: number, vol: number): void {

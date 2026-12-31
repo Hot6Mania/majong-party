@@ -1008,18 +1008,64 @@ select {
 /* =========================================================
    LIVE PLAY TABLETOP (paipu-review 2D/3D style for MCR)
    ========================================================= */
+html.is-in-table,
+body.is-in-table {
+  overflow: hidden !important;
+  height: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  overscroll-behavior: none;
+}
+
+.mp-app.is-in-table {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.mp-app.is-in-table .mp-main {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
 .mcr-play-shell {
+  position: fixed;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: 100%;
   overflow: hidden;
   background: #10201a;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+.mcr-play-shell *,
+.mcr-play-shell *::before,
+.mcr-play-shell *::after {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.mcr-play-shell input,
+.mcr-play-shell textarea,
+.mcr-play-shell select {
+  user-select: auto;
+  -webkit-user-select: auto;
 }
 
 .mcr-hud-bar {
   position: relative;
   z-index: 30;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1608,11 +1654,11 @@ select {
   align-items: center;
 }
 
-/* paipu-review Left Slide-Out Convenience & Assist Toolbar */
+/* paipu-review Left Slide-Out Convenience & Assist Toolbar (positioned cleanly above AI Coach bar!) */
 .mcr-3d-left-dock {
   position: absolute;
   left: 0;
-  bottom: 14px;
+  bottom: 70px;
   z-index: 26;
   display: flex;
   flex-direction: column;
@@ -1758,13 +1804,51 @@ select {
   width: 100%;
   max-width: 760px;
   height: 100%;
-  min-height: 240px;
-  border-radius: 12px;
-  border: 1.5px solid var(--pr-2d-board-border, rgba(160, 140, 108, 0.35));
+  min-height: 220px;
+  border-radius: 14px;
+  border: 2px solid var(--pr-2d-board-border, rgba(160, 140, 108, 0.42));
   background: radial-gradient(circle at 50% 45%, #faf6ec 0%, #f0e6d3 68%, #e1d3b9 100%);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24), inset 0 0 28px rgba(48, 34, 16, 0.08);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 1px rgba(255, 245, 224, 0.14),
+    inset 0 0 36px rgba(20, 14, 8, 0.18);
   overflow: hidden;
   user-select: none;
+}
+
+/* Tactile baize/felt weave micro-texture + recessed inner play-zone guide line on 2D tabletop */
+.rv-board-outer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(0, 0, 0, 0.022) 0px,
+      rgba(0, 0, 0, 0.022) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
+.rv-board-outer::after {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 248, 232, 0.09);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+  z-index: 0;
 }
 
 /* Built-in 2D mat themes (yield cleanly when custom color or custom image is active) */
@@ -2557,14 +2641,17 @@ select {
 
 /* Self Hand Dock (Centered hand + prominently visible Self Flower Strip right above hand!) */
 .mcr-self-dock {
+  flex-shrink: 0;
   z-index: 28;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 6px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  gap: 5px;
+  padding: 5px 10px calc(8px + env(safe-area-inset-bottom, 0px));
   background: rgba(15, 17, 22, 0.94);
   border-top: 1px solid rgba(255, 255, 255, 0.12);
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .self-top-strip {
@@ -4284,4 +4371,637 @@ select {
   background: rgba(239, 68, 68, 0.2);
   border-color: rgba(239, 68, 68, 0.5);
   color: #fca5a5;
+}
+
+/* Mandatory Neural AI Download Notice & Modal */
+.mp-lobby-notice.is-required {
+  border-color: rgba(99, 102, 241, 0.52);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 14%, var(--bg-elev)),
+    color-mix(in srgb, #f59e0b 10%, var(--bg-elev))
+  );
+}
+
+.mp-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.mp-dl-modal {
+  max-width: 560px;
+}
+
+.mp-dl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.mp-dl-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.mp-dl-item > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mp-dl-tag {
+  font-size: 11.5px;
+  color: var(--text-sub);
+}
+
+.mp-dl-size {
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--accent-strong);
+  white-space: nowrap;
+}
+
+.mp-dl-progress-box {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+
+.mp-dl-progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.mp-dl-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), #22c55e);
+  transition: width 0.16s ease;
+}
+
+.mp-dl-status {
+  font-size: 12.5px;
+  color: var(--text-sub);
+}
+
+.mp-dl-error {
+  margin: 10px 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+  font-size: 12.5px;
+}
+
+.mp-dl-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.rv-need-neural-msg {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #fbbf24;
+}
+
+/* Lobby Resume Saved Match Notice */
+.mp-lobby-notice.is-resume {
+  border-color: rgba(34, 197, 94, 0.48);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #16a34a 15%, var(--bg-elev)),
+    color-mix(in srgb, var(--accent) 10%, var(--bg-elev))
+  );
+}
+
+/* 2D Discard Tile Crisp Landing Animation */
+@keyframes mcr2dTileLand {
+  0% {
+    opacity: 0.45;
+    transform: translateY(14px) scale(1.16);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-1px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.rv-river-row .mj-tile.rv.is-last-discard {
+  animation: mcr2dTileLand 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 2D Flower Replacement Juicy Slam ("팍!" impact into flower pocket) */
+@keyframes mcr2dFlowerSlam {
+  0% {
+    opacity: 0.35;
+    transform: translate(-10px, 24px) scale(1.48) rotate(-8deg);
+    filter: brightness(1.35);
+    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.55);
+  }
+  58% {
+    opacity: 1;
+    transform: translate(0, -2px) scale(0.92) rotate(0deg);
+    filter: brightness(1.2);
+    box-shadow: 0 0 0 4px rgba(244, 114, 182, 0.8), 0 0 18px rgba(254, 240, 138, 0.85);
+  }
+  78% {
+    transform: translate(0, 1px) scale(1.04);
+    box-shadow: 0 0 0 8px rgba(244, 114, 182, 0.32), 0 0 14px rgba(244, 114, 182, 0.45);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+    filter: brightness(1);
+    box-shadow: none;
+  }
+}
+
+.mcr-2d-flower-pocket .mj-tile.fl.is-last-flower {
+  animation: mcr2dFlowerSlam 0.34s cubic-bezier(0.16, 0.92, 0.3, 1) both;
+}
+
+/* Persistent Stage FX Portal (Typography Phase Banners + Call Shouts + Pond Ripples) */
+.mcr-fx-portal-host {
+  position: fixed;
+  pointer-events: none;
+  z-index: 56;
+  overflow: hidden;
+}
+
+.mcr-fx-phase-slot,
+.mcr-fx-shout-slot {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Calligraphic Typography Opening Phase Banners (Flower Phase & Round Start) */
+@keyframes mcrPhaseTypoLife {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.86); filter: blur(4px); }
+  16%  { opacity: 1; transform: translate(-50%, -50%) scale(1.01); filter: blur(0); }
+  80%  { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: blur(0); }
+  100% { opacity: 0; transform: translate(-50%, -54%) scale(1.05); filter: blur(2px); }
+}
+
+@keyframes mcrBrushRuleExpand {
+  0%   { transform: scaleX(0); opacity: 0; }
+  30%  { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1.08); opacity: 0.72; }
+}
+
+@keyframes mcrPondRingExpand {
+  0%   { transform: translate(-50%, -50%) scale(0.18); opacity: 0.86; border-width: 2.5px; }
+  100% { transform: translate(-50%, -50%) scale(2.8); opacity: 0; border-width: 0.8px; }
+}
+
+.mcr-phase-typo {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 16px 36px;
+  animation: mcrPhaseTypoLife 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mcr-phase-typo.is-flower {
+  animation-duration: 1.2s;
+  --pt-accent: #f472b6;
+  --pt-gold: #fbcfe8;
+  --pt-ring: rgba(244, 114, 182, 0.62);
+}
+
+.mcr-phase-typo.is-round_start {
+  animation-duration: 1.15s;
+  --pt-accent: #fbbf24;
+  --pt-gold: #fef3c7;
+  --pt-ring: rgba(251, 191, 36, 0.62);
+}
+
+.mcr-phase-pond {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 140px;
+  height: 140px;
+  pointer-events: none;
+}
+
+.mcr-phase-pond .pp-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  border: 2px solid var(--pt-ring, rgba(251, 191, 36, 0.55));
+  animation: mcrPondRingExpand 0.95s cubic-bezier(0.16, 0.84, 0.32, 1) forwards;
+}
+
+.mcr-phase-pond .pp-ring.r2 {
+  animation-delay: 0.14s;
+  opacity: 0;
+}
+
+.mcr-phase-typo .pt-watermark {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  font-family: 'Noto Serif KR', 'Songti SC', Georgia, serif;
+  font-size: clamp(4.8rem, 10vw, 7.6rem);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: color-mix(in srgb, var(--pt-accent) 22%, transparent);
+  white-space: nowrap;
+  z-index: 0;
+  filter: blur(0.4px);
+}
+
+.mcr-phase-typo .pt-rule {
+  width: clamp(180px, 34vw, 310px);
+  height: 2px;
+  margin-bottom: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, var(--pt-accent) 30%, #ffffff 50%, var(--pt-accent) 70%, transparent 100%);
+  box-shadow: 0 0 14px var(--pt-ring);
+  animation: mcrBrushRuleExpand 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  z-index: 1;
+}
+
+.mcr-phase-typo .pt-main {
+  position: relative;
+  z-index: 1;
+  font-family: 'Noto Serif KR', 'Pretendard', Georgia, serif;
+  font-size: clamp(2.4rem, 5.4vw, 3.8rem);
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
+  color: var(--pt-gold);
+  -webkit-text-stroke: 1.5px rgba(15, 20, 32, 0.85);
+  paint-order: stroke fill;
+  text-shadow:
+    0 4px 0 rgba(12, 16, 26, 0.7),
+    0 10px 26px rgba(0, 0, 0, 0.65),
+    0 0 24px var(--pt-ring);
+  white-space: nowrap;
+}
+
+.mcr-phase-typo .pt-sub {
+  position: relative;
+  z-index: 1;
+  margin-top: 8px;
+  padding: 4px 16px;
+  border-radius: 999px;
+  background: rgba(12, 16, 26, 0.78);
+  border: 1px solid color-mix(in srgb, var(--pt-accent) 52%, transparent);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+}
+
+/* Persistent Call Shout Layer + Concentric Pond-Ripple Burst (2D & 3D) */
+.mcr-shout-layer {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.mcr-shout-layer.is-pos-bottom { left: 50%; top: 64%; }
+.mcr-shout-layer.is-pos-top    { left: 50%; top: 22%; }
+.mcr-shout-layer.is-pos-left   { left: 26%; top: 45%; }
+.mcr-shout-layer.is-pos-right  { left: 74%; top: 45%; }
+
+.mcr-shout-layer .mcr-call-shout {
+  position: relative;
+  left: auto;
+  top: auto;
+}
+
+.mcr-stage-ripple {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.mcr-stage-ripple .sr-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  border: 2.6px solid var(--sr-col, rgba(251, 191, 36, 0.78));
+  box-shadow: 0 0 14px var(--sr-col, rgba(251, 191, 36, 0.45));
+  opacity: 0;
+  animation: mcrPondRingExpand 0.78s cubic-bezier(0.16, 0.84, 0.32, 1) forwards;
+}
+
+.mcr-stage-ripple .sr-ring.r2 { animation-delay: 0.09s; width: 84px; height: 84px; }
+.mcr-stage-ripple .sr-ring.r3 { animation-delay: 0.18s; width: 72px; height: 72px; }
+.mcr-stage-ripple .sr-ring.r4 { animation-delay: 0.27s; width: 112px; height: 112px; animation-duration: 1.05s; }
+
+.mcr-stage-ripple.is-chi    { --sr-col: rgba(52, 211, 153, 0.82); }
+.mcr-stage-ripple.is-pon    { --sr-col: rgba(96, 165, 250, 0.85); }
+.mcr-stage-ripple.is-kan    { --sr-col: rgba(192, 132, 252, 0.85); }
+.mcr-stage-ripple.is-flower { --sr-col: rgba(244, 114, 182, 0.85); }
+.mcr-stage-ripple.is-tsumo  { --sr-col: rgba(56, 189, 248, 0.92); }
+.mcr-stage-ripple.is-ron    { --sr-col: rgba(239, 68, 68, 0.95); }
+
+.mcr-stage-ripple.is-tsumo .sr-ring,
+.mcr-stage-ripple.is-ron .sr-ring {
+  width: 140px;
+  height: 140px;
+  animation-duration: 1.1s;
+}
+
+@keyframes mcrHoraFlash {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+  22%  { opacity: 0.72; transform: translate(-50%, -50%) scale(1.1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.1); }
+}
+
+.mcr-stage-ripple .sr-flash {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--sr-col) 0%, transparent 68%);
+  animation: mcrHoraFlash 0.85s ease-out forwards;
+}
+
+/* Pond-Ripple Concentric Water-Drop AI Feedback (일치 / 소실수 / 악수) */
+.mcr-after-vignette.is-match {
+  background: radial-gradient(circle at 50% 86%, rgba(34, 197, 94, 0.16) 0%, transparent 52%);
+  animation: mcrAfterFade 1.15s ease-out forwards;
+}
+
+.mcr-pond-origin {
+  position: absolute;
+  left: 50%;
+  bottom: 58px;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.mcr-pond-origin.is-match   { --pond-col: rgba(52, 211, 153, 0.78); --pond-glow: rgba(16, 185, 129, 0.35); }
+.mcr-pond-origin.is-inacc   { --pond-col: rgba(250, 204, 21, 0.82); --pond-glow: rgba(245, 158, 11, 0.36); }
+.mcr-pond-origin.is-blunder { --pond-col: rgba(248, 113, 113, 0.88); --pond-glow: rgba(239, 68, 68, 0.42); }
+
+@keyframes mcrAiPondWave {
+  0%   { transform: translate(-50%, -50%) scale(0.15); opacity: 0.9; border-width: 2.8px; }
+  70%  { opacity: 0.38; }
+  100% { transform: translate(-50%, -50%) scale(3.4); opacity: 0; border-width: 0.8px; }
+}
+
+.mcr-pond-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  border: 2.4px solid var(--pond-col);
+  box-shadow: 0 0 14px var(--pond-glow), inset 0 0 10px var(--pond-glow);
+  opacity: 0;
+  animation: mcrAiPondWave 0.92s cubic-bezier(0.16, 0.84, 0.32, 1) forwards;
+}
+
+.mcr-pond-ring.r2 { animation-delay: 0.13s; width: 92px; height: 92px; }
+.mcr-pond-ring.r3 { animation-delay: 0.26s; width: 74px; height: 74px; }
+
+.mcr-pond-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--pond-glow) 0%, transparent 72%);
+  animation: mcrHoraFlash 0.65s ease-out forwards;
+}
+
+/* Settlement Modal: Pond-Ripple Water Backdrop + Sequential Yaku Reveal */
+.settle-modal {
+  position: relative;
+  overflow: hidden;
+}
+
+.settle-modal.is-tsumo {
+  border-color: rgba(56, 189, 248, 0.42);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62), 0 0 38px rgba(56, 189, 248, 0.14);
+}
+
+.settle-modal.is-ron {
+  border-color: rgba(248, 113, 113, 0.46);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62), 0 0 38px rgba(239, 68, 68, 0.16);
+}
+
+.settle-winner-banner {
+  position: relative;
+  overflow: hidden;
+}
+
+.settle-winner-banner.is-tsumo {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.34), rgba(217, 119, 6, 0.24));
+  border-color: rgba(125, 211, 252, 0.48);
+}
+
+.settle-winner-banner.is-ron {
+  background: linear-gradient(135deg, rgba(185, 28, 28, 0.34), rgba(217, 119, 6, 0.26));
+  border-color: rgba(251, 146, 60, 0.52);
+}
+
+.settle-pond-ripples {
+  position: absolute;
+  right: 46px;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.settle-pond-ripples .sp-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  border: 1.8px solid rgba(253, 224, 71, 0.42);
+  opacity: 0;
+  animation: mcrPondRingExpand 2.4s cubic-bezier(0.16, 0.84, 0.32, 1) infinite;
+}
+
+.settle-pond-ripples.is-tsumo .sp-ring { border-color: rgba(125, 211, 252, 0.46); }
+.settle-pond-ripples.is-ron .sp-ring   { border-color: rgba(251, 146, 60, 0.5); }
+.settle-pond-ripples .sp-ring.r2 { animation-delay: 0.78s; }
+.settle-pond-ripples .sp-ring.r3 { animation-delay: 1.56s; }
+
+.sw-title {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sw-kind-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.sw-kind-chip.is-tsumo { background: rgba(56, 189, 248, 0.25); color: #bae6fd; border: 1px solid rgba(125, 211, 252, 0.55); }
+.sw-kind-chip.is-ron   { background: rgba(239, 68, 68, 0.28); color: #fecaca; border: 1px solid rgba(248, 113, 113, 0.55); }
+
+.sw-total {
+  position: relative;
+  z-index: 1;
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mcrTotalPop {
+  0%   { transform: scale(1); }
+  45%  { transform: scale(1.18); text-shadow: 0 0 22px rgba(253, 224, 71, 0.85); }
+  100% { transform: scale(1); }
+}
+
+.sw-total.is-final-pop {
+  animation: mcrTotalPop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.settle-yaku-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.sy-caption {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-sub);
+}
+
+.sy-skip-btn {
+  font-size: 11.5px;
+  color: var(--accent-strong);
+  cursor: pointer;
+}
+
+.settle-yaku-grid {
+  cursor: pointer;
+}
+
+.settle-yaku-row {
+  position: relative;
+  transition: opacity 0.24s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+  border: 1px solid transparent;
+}
+
+.settle-yaku-row.is-hidden {
+  opacity: 0;
+  transform: translateY(8px) scale(0.96);
+  pointer-events: none;
+}
+
+.settle-yaku-row.is-revealed {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.settle-yaku-row.is-speaking {
+  border-color: rgba(251, 191, 36, 0.78);
+  background: color-mix(in srgb, #f59e0b 16%, var(--bg-panel));
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.32), 0 6px 18px rgba(245, 158, 11, 0.2);
+}
+
+.settle-yaku-row .sy-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settle-yaku-row .sy-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.45);
+  flex-shrink: 0;
+}
+
+.settle-yaku-row.is-speaking .sy-dot {
+  background: #fbbf24;
+  box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.28);
+}
+
+.settle-yaku-row.is-flower.is-speaking {
+  border-color: rgba(244, 114, 182, 0.85);
+  background: color-mix(in srgb, #ec4899 16%, var(--bg-panel));
+  box-shadow: 0 0 0 1px rgba(244, 114, 182, 0.34), 0 6px 18px rgba(236, 72, 153, 0.22);
+}
+
+.settle-yaku-row.is-flower.is-speaking .sy-dot {
+  background: #f472b6;
+  box-shadow: 0 0 0 4px rgba(244, 114, 182, 0.3);
+}
+
+/* Keep self hand neatly fitted inside narrow viewports with zero page scroll */
+.self-hand-row {
+  max-width: 100%;
+}
+
+.self-hand-strip {
+  max-width: 100%;
+}
+
+@media (max-width: 720px) {
+  .mcr-3d-left-dock {
+    bottom: 62px;
+  }
+  .mcr-coach-bar {
+    font-size: 11px;
+    padding: 4px 8px;
+    gap: 5px;
+  }
 }

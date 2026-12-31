@@ -53,7 +53,7 @@ export async function inspectAllModelStatuses(): Promise<ModelStatusInfo[]> {
   for (const entry of MCR_MODEL_CATALOG) {
     const publicFileSizes = new Map<string, number>();
     if (entry.engine === 'heuristic') {
-      results.push({ entry, ready: true, sourceLabel: '기본 내장 · 바로 사용', publicFileSizes });
+      results.push({ entry, ready: true, sourceLabel: '연습 대국 전용 · 코칭/복기 불가', publicFileSizes });
       continue;
     }
     if (entry.engine === 'botzone_bridge') {
@@ -116,8 +116,8 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
   const customModels = vaultFiles.filter((v) => v.customModelId);
   const bridgeUrl = getBotzoneBridgeUrl();
 
-  const kdensS0Status = statuses.find((s) => s.entry.id === 'kdens-s0');
-  const needsStarterDownload = kdensS0Status && !kdensS0Status.ready;
+  const marsPpoStatus = statuses.find((s) => s.entry.id === 'mars-transformer-ppo');
+  const needsStarterDownload = readyNeuralCount === 0 || Boolean(marsPpoStatus && !marsPpoStatus.ready);
   let pendingUploadFile: File | null = null;
 
   container.innerHTML = `
@@ -134,21 +134,21 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
         </div>
       </div>
 
-      <div class="mp-guide-banner ${needsStarterDownload ? 'is-warn' : 'is-ok'}">
+      <div class="mp-guide-banner ${readyNeuralCount === 0 ? 'is-warn' : 'is-ok'}">
         <div class="gb-copy">
           ${
-            needsStarterDownload
-              ? `<strong>아직 딥러닝 AI가 설치되지 않았어요</strong>
-                 <p>아래 버튼으로 추천 AI인 <b>KDens-S0</b>를 바로 내려받거나, 터미널에서 한 줄 명령어로 전체 AI를 설치할 수 있어요.</p>`
-              : `<strong>딥러닝 AI ${readyNeuralCount}종이 모두 준비돼 있어요</strong>
-                 <p>초급·중급·고급·최상급 AI 중 원하는 상대를 로비에서 골라 바로 대국하고, 대국 뒤 AI 복기에도 쓸 수 있어요.</p>`
+            readyNeuralCount === 0
+              ? `<strong>먼저 딥러닝 AI 모델을 다운로드해 주세요 (대국 · 코칭 · 복기 필수)</strong>
+                 <p>실제 국표마작 AI 대국과 실시간 코칭·패보 복기는 딥러닝 모델이 필요해요. 가볍고 강력한 <b>Mars Transformer PPO (10.6 MB)</b>부터 바로 내려받아 시작해 보세요.</p>`
+              : `<strong>딥러닝 AI ${readyNeuralCount}종이 준비돼 있어요</strong>
+                 <p>로비에서 원하는 딥러닝 AI를 골라 바로 대국하고, 실시간 코칭 및 대국 뒤 AI 복기에도 쓸 수 있어요. (초급·중급 기초 봇은 연습 대국 전용이며 코칭·복기에는 제외돼요.)</p>`
           }
           <div class="gb-tech">일괄 준비 명령어: <code>npm run prepare:models</code> · 지원 형식: <code>.onnx</code> · <code>.npz</code></div>
         </div>
         <div class="gb-actions">
           ${
             needsStarterDownload
-              ? `<button class="mp-btn mp-btn-primary" id="gb-quick-dl" data-id="kdens-s0">추천 AI 바로 받기 · 26.5 MB</button>`
+              ? `<button class="mp-btn mp-btn-primary" id="gb-quick-dl" data-id="mars-transformer-ppo">Mars-PPO 바로 받기 · 10.6 MB</button>`
               : ''
           }
           <button class="mp-btn" id="gb-copy-cli">설치 명령어 복사</button>
@@ -183,7 +183,7 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
                   canDownload
                     ? `<button class="mp-btn mp-btn-primary mp-btn-sm mc-dl-btn" data-id="${esc(entry.id)}">바로 다운로드</button>`
                     : ready
-                      ? `<span class="mc-ready-tag">✓ 바로 대국 가능</span>`
+                      ? `<span class="mc-ready-tag">${entry.engine === 'heuristic' ? '연습 대국 전용' : '✓ 바로 대국 가능'}</span>`
                       : `<button class="mp-btn mp-btn-sm mc-jump-upload">파일 직접 등록</button>`
                 }
               </div>
