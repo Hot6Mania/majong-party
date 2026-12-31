@@ -11,7 +11,7 @@ import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import type { Duplex } from 'node:stream';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-const MAX_PAYLOAD_BYTES = 16 * 1024; // 16 KB DoS cap
+const MAX_PAYLOAD_BYTES = 64 * 1024; // 64 KB DoS cap
 
 export interface ManagedWsSocket {
   readonly id: string;
@@ -217,6 +217,7 @@ class Rfc6455Socket implements ManagedWsSocket {
         continue;
       }
       if (opcode === 0x1 || opcode === 0x0) {
+        this.isAlive = true;
         this.fragChunks.push(payload);
         const totalBytes = this.fragChunks.reduce((s, c) => s + c.length, 0);
         if (totalBytes > MAX_PAYLOAD_BYTES) {

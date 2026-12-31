@@ -22,6 +22,11 @@ import {
 } from '../online/onlineClient.ts';
 import { PondRippleCanvas } from '../online/pondRippleCanvas.ts';
 import { downloadRemoteModelToVault } from '../storage/mcrModelVault.ts';
+import {
+  type DateTimeRangePickerHandle,
+  bindDateTimeRangePicker,
+  renderDateTimeRangePickerHtml,
+} from './dateTimeRangePicker.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import type {
   FriendRoomView,
@@ -108,6 +113,7 @@ export class OnlineLobbyController {
   private outerContainer: HTMLElement;
   private container: HTMLElement;
   private rippleCanvas: PondRippleCanvas | null = null;
+  private tcRangePicker: DateTimeRangePickerHandle | null = null;
   private cb: OnlineLobbyCallbacks;
   private unsubState: (() => void) | null = null;
   private unsubMsg: (() => void) | null = null;
@@ -931,23 +937,34 @@ export class OnlineLobbyController {
               this.tournaments.length === 0
                 ? '<div class="mp-empty-box">개설된 대회가 아직 없어요. 우측 상단의 <b>새 대회 개설하기</b>로 첫 대회를 열어 보세요.</div>'
                 : this.tournaments
-                    .map(
-                      (t) => `<div class="os-card">
+                    .map((t) => {
+                      const statusPill =
+                        t.status === 'upcoming'
+                          ? '<span class="mp-pill">시작 예정</span>'
+                          : t.status === 'ended'
+                            ? '<span class="mp-pill">종료</span>'
+                            : '<span class="mp-pill is-ok">진행 중</span>';
+                      const timerTxt =
+                        t.timeBaseSec > 0 || t.timeBankSec > 0
+                          ? `${t.timeBaseSec}+${t.timeBankSec}초`
+                          : '무제한';
+                      return `<div class="os-card">
                         <div class="os-top">
                           <strong>${esc(t.title)}</strong>
-                          <span class="mp-pill">${MATCH_LENGTH_LABELS[t.matchLength]} · 코드 ${esc(t.joinCode)}</span>
+                          <span class="mp-pill">${MATCH_LENGTH_LABELS[t.matchLength]} · ${timerTxt} · 코드 ${esc(t.joinCode)}</span>
                         </div>
-                        <div class="mp-sub">주최 ${esc(t.hostNickname)} · 참가자 ${t.participantCount}명 · 대기 ${t.queuedCount}명</div>
+                        <div class="mp-sub">주최 ${esc(t.hostNickname)} · 참가자 ${t.participantCount}명 · 대기 ${t.queuedCount}명 ${statusPill}</div>
+                        <div class="mp-sub">일정: ${fmtDate(t.startsAt)} ~ ${fmtDate(t.endsAt)}</div>
                         <div class="os-foot">
                           <button type="button" class="mp-btn mp-btn-xs" data-t-standings="${esc(t.id)}">순위표 보기</button>
                           ${
                             t.joined
-                              ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-t-queue="${esc(t.id)}">대회 매칭 시작</button>`
-                              : `<button type="button" class="mp-btn mp-btn-sm" data-t-join-id="${esc(t.joinCode)}">참가 신청</button>`
+                              ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-t-queue="${esc(t.id)}" ${t.status !== 'open' ? 'disabled' : ''}>${t.status === 'upcoming' ? '시작 대기 중' : t.status === 'ended' ? '대회 종료' : '대회 매칭 시작'}</button>`
+                              : `<button type="button" class="mp-btn mp-btn-sm" data-t-join-id="${esc(t.joinCode)}" ${t.status === 'ended' ? 'disabled' : ''}>참가 신청</button>`
                           }
                         </div>
-                      </div>`,
-                    )
+                      </div>`;
+                    })
                     .join('')
             }
           </div>
@@ -985,28 +1002,59 @@ export class OnlineLobbyController {
     }
 
     if (this.scene === 'tournament_create') {
+      const nowMs = Date.now();
+      const defaultEndMs = nowMs + 7 * 24 * 3600_000;
+      const lenOptions: Array<[MatchLength, string]> = [
+        ['full', '일장전 (16국)'],
+        ['half', '반장전 (8국)'],
+        ['east', '동풍전 (4국)'],
+        ['one_round', '일국전 (1국)'],
+      ];
+      const timeOptions: Array<[string, string]> = [
+        ['3:5', '3+5초'],
+        ['5:10', '5+10초'],
+        ['5:20', '5+20초 (단위전 표준)'],
+        ['10:20', '10+20초'],
+        ['20:0', '20+0초'],
+        ['60:0', '60+0초'],
+        ['0:60', '0+60초'],
+      ];
       return `
-        <div class="ol-scene-card is-narrow">
+        <div class="ol-scene-card ol-tc-scene">
           <div class="ol-scene-title-row">
             <h3>새 대회 개설</h3>
-            <span class="mp-pill">5+20초 · 7분 딜레이 관전</span>
+            <span class="mp-pill">국표마작(MCR) · 커스텀 대회</span>
           </div>
-          <div class="mp-form-stack">
-            <label>대회 제목 (2~40자)
-              <input id="ol-tc-title" class="mp-input" maxlength="40" placeholder="예: 시즌 0 주말 국표 마작 대회" />
-            </label>
-            <label>대회 설명 (선택)
-              <textarea id="ol-tc-desc" class="mp-textarea" rows="3" maxlength="250" placeholder="대회 안내나 규칙 메모를 적어 주세요."></textarea>
-            </label>
-            <div class="mp-form-row">
-              <label>대국 길이
-                <select id="ol-tc-len" class="mp-select">
-                  <option value="full" selected>일장전 (16국)</option>
-                  <option value="half">반장전 (8국)</option>
-                  <option value="east">동풍전 (4국)</option>
-                </select>
+
+          <section class="ol-tc-section">
+            <h4 class="ol-tc-sec-title">대회 정보</h4>
+            <div class="mp-form-stack">
+              <label>대회 이름 (최대 40자)
+                <input id="ol-tc-title" class="mp-input" maxlength="40" placeholder="예: 시즌 0 주말 국표 마작 대회" />
               </label>
-              <label>순위 집계 방식
+              <label>대회 설명 (선택)
+                <textarea id="ol-tc-desc" class="mp-textarea" rows="2" maxlength="250" placeholder="대회 안내나 규칙 메모를 적어 주세요."></textarea>
+              </label>
+              ${renderDateTimeRangePickerHtml({
+                idPrefix: 'ol-tc-dr',
+                initialStartsAt: nowMs,
+                initialEndsAt: defaultEndMs,
+              })}
+              <div class="ol-tc-toggle-row">
+                <div class="ott-copy">
+                  <b>대회 리스트에 공개</b>
+                  <small>끄면 6자리 대회 코드를 아는 참가자만 입장할 수 있는 비공개 대회로 열립니다.</small>
+                </div>
+                <label class="mta-sw-pill"><input type="checkbox" id="ol-tc-public" checked /><i></i></label>
+              </div>
+              <div class="ol-tc-toggle-row">
+                <div class="ott-copy">
+                  <b>자동 매칭</b>
+                  <small>켜면 참가자들이 대회 매칭 대기열로 자동 편성돼 바로 대국을 시작할 수 있어요.</small>
+                </div>
+                <label class="mta-sw-pill"><input type="checkbox" id="ol-tc-automatch" checked /><i></i></label>
+              </div>
+              <label>순위 방식
                 <select id="ol-tc-rule" class="mp-select">
                   <option value="mcr_official" selected>국표 공식 4·2·1·0 순위점 합계 (추천)</option>
                   <option value="mcr_best_3_consec">연속 3전 공식 4·2·1·0 합계</option>
@@ -1014,21 +1062,96 @@ export class OnlineLobbyController {
                   <option value="best_3_consec">연속 3전 원점수 최고 합계</option>
                   <option value="best_5_consec">연속 5전 원점수 최고 합계</option>
                   <option value="total">전체 누적 원점수</option>
+                  <option value="none">없음 (순위 미집계)</option>
                 </select>
               </label>
             </div>
-            <label>진행 기간
-              <select id="ol-tc-hours" class="mp-select">
-                <option value="6">6시간</option>
-                <option value="24">24시간 (1일)</option>
-                <option value="72">3일</option>
-                <option value="168" selected>7일 (1주)</option>
-              </select>
-            </label>
-          </div>
-          <div class="ol-scene-actions" style="margin-top:16px">
-            <button type="button" class="mp-btn" data-go-scene="tournament">← 대회 목록</button>
-            <button type="button" class="mp-btn mp-btn-primary" id="ol-tc-submit">대회 개설 완료</button>
+          </section>
+
+          <section class="ol-tc-section">
+            <h4 class="ol-tc-sec-title">대회 규칙</h4>
+            <div class="mp-form-stack">
+              <div class="ol-tc-tile-field">
+                <span class="otc-lbl">대국 수 (대국 길이)</span>
+                <input type="hidden" id="ol-tc-len" value="full" />
+                <div class="ol-tc-tile-grid" data-tile-target="#ol-tc-len">
+                  ${lenOptions
+                    .map(
+                      ([val, lbl]) =>
+                        `<button type="button" class="ol-tc-tile-btn ${val === 'full' ? 'is-active' : ''}" data-tile-val="${val}">${lbl}</button>`,
+                    )
+                    .join('')}
+                </div>
+              </div>
+
+              <div class="ol-tc-tile-field">
+                <span class="otc-lbl">장고 시간 (시간제)</span>
+                <input type="hidden" id="ol-tc-time" value="5:20" />
+                <div class="ol-tc-tile-grid is-time" data-tile-target="#ol-tc-time">
+                  ${timeOptions
+                    .map(
+                      ([val, lbl]) =>
+                        `<button type="button" class="ol-tc-tile-btn ${val === '5:20' ? 'is-active' : ''}" data-tile-val="${val}">${lbl}</button>`,
+                    )
+                    .join('')}
+                </div>
+              </div>
+
+              <div class="mp-form-row">
+                <label>관전 딜레이
+                  <select id="ol-tc-delay" class="mp-select">
+                    <option value="420" selected>7분 딜레이</option>
+                    <option value="600">10분 딜레이</option>
+                    <option value="180">3분 딜레이</option>
+                    <option value="0">실시간</option>
+                  </select>
+                </label>
+                <div class="ol-tc-toggle-row is-compact">
+                  <div class="ott-copy">
+                    <b>스탬프</b>
+                    <small>대국 중 이모티콘 스탬프 허용</small>
+                  </div>
+                  <label class="mta-sw-pill"><input type="checkbox" id="ol-tc-stamps" checked /><i></i></label>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="ol-tc-section">
+            <div class="ol-tc-toggle-row is-head">
+              <div class="ott-copy">
+                <b>설정 더 보기</b>
+                <small>참가자 등급 제한 · 참가자별 최대 대국 수 제한</small>
+              </div>
+              <label class="mta-sw-pill"><input type="checkbox" id="ol-tc-more-toggle" /><i></i></label>
+            </div>
+            <div class="ol-tc-more-body hidden" id="ol-tc-more-body">
+              <div class="ol-tc-tier-range">
+                <span class="otc-lbl">참가자 등급 제한</span>
+                <div class="otc-tier-row">
+                  <select id="ol-tc-min-tier" class="mp-select">
+                    ${TIER_LADDER.map((t) => `<option value="${t.code}" ${t.code === 'bronze_3' ? 'selected' : ''}>${esc(t.labelKo)}</option>`).join('')}
+                  </select>
+                  <span class="otc-dash">—</span>
+                  <select id="ol-tc-max-tier" class="mp-select">
+                    ${TIER_LADDER.map((t) => `<option value="${t.code}" ${t.code === 'grandmaster' ? 'selected' : ''}>${esc(t.labelKo)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+              <label>대국 수 제한 <small class="mp-sub">(0 입력 시 무제한)</small>
+                <input id="ol-tc-max-games" type="number" min="0" max="200" step="1" value="0" class="mp-input" style="max-width:160px" />
+              </label>
+            </div>
+          </section>
+
+          <label class="ol-tc-pledge">
+            <input type="checkbox" id="ol-tc-pledge" />
+            <span>해당 대회를 도박 및 불법적인 행위에 이용하지 않음을 약속합니다.</span>
+          </label>
+
+          <div class="ol-scene-actions" style="margin-top:8px">
+            <button type="button" class="mp-btn" data-go-scene="tournament">취소 · 대회 목록</button>
+            <button type="button" class="mp-btn mp-btn-primary mp-btn-lg" id="ol-tc-submit" disabled>대회 개설 완료</button>
           </div>
         </div>
       `;
@@ -1063,9 +1186,13 @@ export class OnlineLobbyController {
                   </label>
                   <label>시간제
                     <select id="ol-fr-time" class="mp-select">
+                      <option value="3:5">3+5초</option>
+                      <option value="5:10">5+10초</option>
                       <option value="5:20" selected>5+20초 (단위전 표준)</option>
-                      <option value="10:30">10+30초 (여유)</option>
-                      <option value="3:10">3+10초 (스피드)</option>
+                      <option value="10:20">10+20초</option>
+                      <option value="20:0">20+0초</option>
+                      <option value="60:0">60+0초</option>
+                      <option value="0:60">0+60초</option>
                       <option value="0:0">무제한</option>
                     </select>
                   </label>
@@ -1079,10 +1206,16 @@ export class OnlineLobbyController {
                       <option value="0">실시간 (딜레이 없음)</option>
                     </select>
                   </label>
-                  <label class="mp-toggle" style="align-self:end">
-                    <input type="checkbox" id="ol-fr-public" checked />
-                    <span>공개 방 목록에 표시</span>
-                  </label>
+                  <div style="display:flex;flex-direction:column;gap:6px;justify-content:flex-end">
+                    <label class="mp-toggle">
+                      <input type="checkbox" id="ol-fr-shuffle" checked />
+                      <span>자리 랜덤 섞기 (기본)</span>
+                    </label>
+                    <label class="mp-toggle">
+                      <input type="checkbox" id="ol-fr-public" checked />
+                      <span>공개 방 목록에 표시</span>
+                    </label>
+                  </div>
                 </div>
                 <button type="button" class="mp-btn mp-btn-primary" id="ol-fr-create-btn">우인전 방 만들기</button>
               </div>
@@ -1102,7 +1235,7 @@ export class OnlineLobbyController {
                             <span class="mp-pill">${MATCH_LENGTH_LABELS[rm.matchLength]} · ${occupied}/4명</span>
                           </div>
                           <div class="os-foot">
-                            <small>코드 <code>${esc(rm.roomCode)}</code> · ${rm.timeBaseSec > 0 ? `${rm.timeBaseSec}+${rm.timeBankSec}초` : '무제한'}</small>
+                            <small>코드 <code>${esc(rm.roomCode)}</code> · ${rm.timeBaseSec > 0 || rm.timeBankSec > 0 ? `${rm.timeBaseSec}+${rm.timeBankSec}초` : '무제한'}</small>
                             <button type="button" class="mp-btn mp-btn-primary mp-btn-xs" data-fr-quick-join="${esc(rm.roomCode)}">입장</button>
                           </div>
                         </div>`;
@@ -1119,61 +1252,119 @@ export class OnlineLobbyController {
       const rm = this.currentFriendRoom;
       const isHost = rm.hostUserId === user.id;
       const mySeat = rm.seats.find((s) => s.kind === 'human' && s.userId === user.id);
+      const seatLabels = ['1번 자리', '2번 자리', '3번 자리', '4번 자리'];
+      const timerDisp =
+        rm.timeBaseSec > 0 || rm.timeBankSec > 0
+          ? `${rm.timeBaseSec}+${rm.timeBankSec}초`
+          : '무제한';
+      const delayDisp =
+        rm.spectateDelaySec > 0 ? `${Math.round(rm.spectateDelaySec / 60)}분 딜레이` : '실시간';
+      const occupiedCount = rm.seats.filter((s) => s.kind !== 'empty').length;
+
       return `
-        <div class="ol-scene-card">
-          <div class="ol-scene-title-row">
-            <div>
-              <h3>${esc(rm.title)} · 방 코드 <code>${esc(rm.roomCode)}</code></h3>
-              <small class="mp-sub">${MATCH_LENGTH_LABELS[rm.matchLength]} · ${rm.timeBaseSec > 0 ? `${rm.timeBaseSec}+${rm.timeBankSec}초` : '무제한'} · 관전 딜레이 ${Math.round(rm.spectateDelaySec / 60)}분</small>
-            </div>
-            <button type="button" class="mp-btn mp-btn-sm" id="ol-fr-copy-link">${renderRippleIcon('copy', 14)} 초대 링크 복사</button>
-          </div>
+        <div class="ol-scene-card ol-fr-room-scene">
+          <div class="ofr-stage-grid">
+            <section class="ofr-seats-col">
+              <div class="ofr-col-head">
+                <div>
+                  <h3 class="ofr-room-title">${esc(rm.title)}</h3>
+                  <small class="mp-sub">참가 좌석 <b>${occupiedCount} / 4</b> · ${rm.shuffleSeats ? '시작 시 자리 랜덤 배정' : '현재 좌석 순서 유지'}</small>
+                </div>
+                <span class="mp-pill ${occupiedCount === 4 ? 'is-ok' : ''}">${occupiedCount === 4 ? '4인 준비 가능' : `${4 - occupiedCount}석 빈자리`}</span>
+              </div>
 
-          <div class="ol-fr-seats">
-            ${rm.seats
-              .map((s) => {
-                if (s.kind === 'empty') {
-                  return `<div class="ol-fr-seat is-empty">
-                    <span>좌석 ${s.slot + 1} · 빈자리</span>
-                    ${
-                      isHost
-                        ? `<div class="of-actions">
-                            <button type="button" class="mp-btn mp-btn-primary mp-btn-xs" data-fr-add-ai="${s.slot}" data-ai-mid="kdens-s0" ${this.rankedReadiness.readyIds.length === 0 ? 'disabled title="모델 보관함에 고급 이상 딥러닝 AI 설치 필요"' : 'title="로컬 공개키 암호화 분산 연산으로 고급 딥러닝 AI 투입"'}>+ 고급 AI</button>
-                            <button type="button" class="mp-btn mp-btn-xs" data-fr-add-ai="${s.slot}" data-ai-mid="builtin-tactical">+ 연습 봇</button>
-                          </div>`
-                        : ''
+              <div class="ofr-seat-stack">
+                ${rm.seats
+                  .map((s) => {
+                    const numBadge = `<div class="ofr-seat-num"><span>${s.slot + 1}</span><small>${seatLabels[s.slot]}</small></div>`;
+                    if (s.kind === 'empty') {
+                      return `<div class="ofr-seat-card is-empty">
+                        ${numBadge}
+                        <div class="ofr-seat-main">
+                          <strong class="ofr-empty-lbl">빈 자리</strong>
+                          <small class="mp-sub">친구 초대 코드로 입장하거나 AI를 채울 수 있어요</small>
+                        </div>
+                        ${
+                          isHost
+                            ? `<div class="ofr-seat-actions">
+                                <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-fr-add-ai="${s.slot}" data-ai-mid="kdens-s0" ${this.rankedReadiness.readyIds.length === 0 ? 'disabled title="모델 보관함에 고급 이상 딥러닝 AI 설치 필요"' : 'title="로컬 공개키 암호화 분산 연산으로 고급 딥러닝 AI 투입"'}>+ 고급 AI</button>
+                                <button type="button" class="mp-btn mp-btn-sm" data-fr-add-ai="${s.slot}" data-ai-mid="builtin-tactical">+ 연습 봇</button>
+                              </div>`
+                            : `<span class="mp-pill">대기 중</span>`
+                        }
+                      </div>`;
                     }
-                  </div>`;
-                }
-                if (s.kind === 'ai') {
-                  return `<div class="ol-fr-seat is-ai">
-                    <div><strong>${esc(s.nickname)}</strong> <span class="mp-pill">AI</span></div>
-                    ${isHost ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-rem-ai="${s.slot}">비우기</button>` : '<span class="mp-pill is-ok">준비 완료</span>'}
-                  </div>`;
-                }
-                return `<div class="ol-fr-seat is-human">
-                  <div>
-                    <strong>${esc(s.nickname)}</strong>
-                    ${s.userId === rm.hostUserId ? '<span class="mp-pill">방장</span>' : ''}
-                    <small>${s.tierCode ? getTierByCode(s.tierCode).shortKo : ''} ${s.rating ?? 1500}R</small>
-                  </div>
-                  <div class="of-actions">
-                    <span class="mp-pill ${s.ready ? 'is-ok' : ''}">${s.ready ? '준비 완료' : '대기 중'}</span>
-                    ${isHost && s.userId !== user.id ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-kick="${s.slot}">내보내기</button>` : ''}
-                  </div>
-                </div>`;
-              })
-              .join('')}
-          </div>
+                    if (s.kind === 'ai') {
+                      return `<div class="ofr-seat-card is-ai">
+                        ${numBadge}
+                        <div class="ofr-seat-emblem is-ai-mark">AI</div>
+                        <div class="ofr-seat-main">
+                          <div class="ofr-name-line">
+                            <strong>${esc(s.nickname)}</strong>
+                            <span class="mp-pill">AI 대국자</span>
+                          </div>
+                          <small class="mp-sub">자동 준비 완료</small>
+                        </div>
+                        <div class="ofr-seat-actions">
+                          ${isHost ? `<button type="button" class="mp-btn mp-btn-sm" data-fr-rem-ai="${s.slot}">비우기</button>` : '<span class="mp-pill is-ok">준비 완료</span>'}
+                        </div>
+                      </div>`;
+                    }
+                    const tierInfo = s.tierCode ? getTierByCode(s.tierCode) : null;
+                    return `<div class="ofr-seat-card is-human ${s.userId === user.id ? 'is-self' : ''}">
+                      ${numBadge}
+                      <div class="ofr-seat-emblem">${renderTierEmblemSvg(s.tierCode, 44)}</div>
+                      <div class="ofr-seat-main">
+                        <div class="ofr-name-line">
+                          <strong>${esc(s.nickname)}</strong>
+                          ${s.userId === rm.hostUserId ? '<span class="mp-pill is-host">방장</span>' : ''}
+                          ${s.userId === user.id ? '<span class="mp-pill">나</span>' : ''}
+                        </div>
+                        <small class="mp-sub">${tierInfo ? `${esc(tierInfo.labelKo)} · ` : ''}${s.rating ?? 1500} R</small>
+                      </div>
+                      <div class="ofr-seat-actions">
+                        <span class="ofr-ready-badge ${s.ready ? 'is-ok' : ''}">${s.ready ? '준비 완료' : '대기 중'}</span>
+                        ${isHost && s.userId !== user.id ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-kick="${s.slot}">내보내기</button>` : ''}
+                      </div>
+                    </div>`;
+                  })
+                  .join('')}
+              </div>
+            </section>
 
-          <div class="ol-scene-actions">
-            <button type="button" class="mp-btn" data-go-scene="friends">${renderRippleIcon('friends', 15)} 친구 초대</button>
-            <button type="button" class="mp-btn" id="ol-fr-leave">방 나가기</button>
-            ${
-              isHost
-                ? `<button type="button" class="mp-btn mp-btn-primary" id="ol-fr-start">대국 시작</button>`
-                : `<button type="button" class="mp-btn mp-btn-primary" id="ol-fr-ready">${mySeat?.ready ? '준비 취소' : '준비 완료'}</button>`
-            }
+            <aside class="ofr-side-col">
+              <div class="ofr-code-hero">
+                <span class="ofr-code-kicker">방 코드 · ROOM CODE</span>
+                <div class="ofr-code-display" id="ol-fr-code-text" title="클릭해 방 코드 복사">${esc(rm.roomCode)}</div>
+                <div class="ofr-code-btns">
+                  <button type="button" class="mp-btn mp-btn-sm" id="ol-fr-copy-code">${renderRippleIcon('copy', 14)} 코드 복사</button>
+                  <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="ol-fr-copy-link">${renderRippleIcon('copy', 14)} 초대 링크</button>
+                </div>
+              </div>
+
+              <div class="ofr-rules-panel">
+                <div class="ofr-rules-head">대국 규칙</div>
+                <dl class="ofr-rules-dl">
+                  <div><dt>대국 길이</dt><dd>${MATCH_LENGTH_LABELS[rm.matchLength]}</dd></div>
+                  <div><dt>시간제</dt><dd>${timerDisp}</dd></div>
+                  <div><dt>관전 설정</dt><dd>${rm.allowSpectators ? delayDisp : '관전 비허용'}</dd></div>
+                  <div><dt>공개 여부</dt><dd>${rm.isPublic ? '공개 방' : '코드 전용 비공개'}</dd></div>
+                  <div><dt>자리 배정</dt><dd>${rm.shuffleSeats ? '시작 시 랜덤 섞기' : '좌석 번호 고정'}</dd></div>
+                </dl>
+              </div>
+
+              <div class="ofr-side-actions">
+                ${
+                  isHost
+                    ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-xl ofr-start-btn" id="ol-fr-start">대국 시작</button>`
+                    : `<button type="button" class="mp-btn mp-btn-primary mp-btn-xl ofr-start-btn" id="ol-fr-ready">${mySeat?.ready ? '준비 취소' : '준비 완료'}</button>`
+                }
+                <div class="ofr-sub-actions">
+                  <button type="button" class="mp-btn" data-go-scene="friends">${renderRippleIcon('friends', 15)} 친구 초대</button>
+                  <button type="button" class="mp-btn" id="ol-fr-leave">방 나가기</button>
+                </div>
+              </div>
+            </aside>
           </div>
         </div>
       `;
@@ -1853,13 +2044,84 @@ export class OnlineLobbyController {
         this.showToast(r.error || '참가 실패');
       }
     });
+    this.tcRangePicker?.dispose();
+    this.tcRangePicker = null;
+    if (this.scene === 'tournament_create') {
+      this.tcRangePicker = bindDateTimeRangePicker(this.container, { idPrefix: 'ol-tc-dr' });
+      // Tile-group selectors (대국 길이 & 장고 시간)
+      this.container.querySelectorAll<HTMLElement>('[data-tile-target]').forEach((grp) => {
+        const targetSel = grp.dataset.tileTarget!;
+        const hiddenInput = this.container.querySelector<HTMLInputElement>(targetSel);
+        grp.querySelectorAll<HTMLButtonElement>('[data-tile-val]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            grp.querySelectorAll('.ol-tc-tile-btn.is-active').forEach((b) => b.classList.remove('is-active'));
+            btn.classList.add('is-active');
+            if (hiddenInput) hiddenInput.value = btn.dataset.tileVal || '';
+          });
+        });
+      });
+      // 설정 더 보기 toggle
+      const moreToggle = this.container.querySelector<HTMLInputElement>('#ol-tc-more-toggle');
+      const moreBody = this.container.querySelector<HTMLElement>('#ol-tc-more-body');
+      moreToggle?.addEventListener('change', () => {
+        moreBody?.classList.toggle('hidden', !moreToggle.checked);
+      });
+      // 도박·불법행위 금지 동의 체크박스 -> 생성 버튼 활성화
+      const pledgeChk = this.container.querySelector<HTMLInputElement>('#ol-tc-pledge');
+      const submitBtn = this.container.querySelector<HTMLButtonElement>('#ol-tc-submit');
+      pledgeChk?.addEventListener('change', () => {
+        if (submitBtn) submitBtn.disabled = !pledgeChk.checked;
+      });
+    }
     this.container.querySelector('#ol-tc-submit')?.addEventListener('click', async () => {
+      const pledgeChk = this.container.querySelector<HTMLInputElement>('#ol-tc-pledge');
+      if (pledgeChk && !pledgeChk.checked) {
+        this.showToast('도박 및 불법행위 금지 약속에 동의해 주세요.');
+        return;
+      }
       const title = this.container.querySelector<HTMLInputElement>('#ol-tc-title')!.value.trim();
       const description = this.container.querySelector<HTMLTextAreaElement>('#ol-tc-desc')?.value.trim() || '';
-      const matchLength = this.container.querySelector<HTMLSelectElement>('#ol-tc-len')!.value as MatchLength;
+      const matchLength = (this.container.querySelector<HTMLInputElement>('#ol-tc-len')?.value || 'full') as MatchLength;
+      const [tbStr, tbkStr] = (
+        this.container.querySelector<HTMLInputElement>('#ol-tc-time')?.value || '5:20'
+      ).split(':');
       const scoringRule = this.container.querySelector<HTMLSelectElement>('#ol-tc-rule')!.value as any;
-      const durationHours = Number(this.container.querySelector<HTMLSelectElement>('#ol-tc-hours')!.value) || 168;
-      const r = await onlineClient.createTournament({ title, description, matchLength, scoringRule, durationHours });
+      const isPublic = this.container.querySelector<HTMLInputElement>('#ol-tc-public')?.checked !== false;
+      const autoMatch = this.container.querySelector<HTMLInputElement>('#ol-tc-automatch')?.checked !== false;
+      const allowStamps = this.container.querySelector<HTMLInputElement>('#ol-tc-stamps')?.checked !== false;
+      const spectateDelaySec = Number(this.container.querySelector<HTMLSelectElement>('#ol-tc-delay')?.value ?? 420);
+      const minTierCode = this.container.querySelector<HTMLSelectElement>('#ol-tc-min-tier')?.value || 'bronze_3';
+      const maxTierCode = this.container.querySelector<HTMLSelectElement>('#ol-tc-max-tier')?.value || 'grandmaster';
+      const maxGamesPerPlayer = Math.max(
+        0,
+        Math.min(200, Number(this.container.querySelector<HTMLInputElement>('#ol-tc-max-games')?.value || 0)),
+      );
+      const range = this.tcRangePicker?.getRange();
+      if (!range || !Number.isFinite(range.startsAt) || !Number.isFinite(range.endsAt)) {
+        this.showToast('시작 일시와 종료 일시를 정확히 선택해 주세요.');
+        return;
+      }
+      if (range.endsAt - range.startsAt < 15 * 60_000) {
+        this.showToast('종료 일시는 시작 일시보다 최소 15분 이상 뒤여야 해요.');
+        return;
+      }
+      const r = await onlineClient.createTournament({
+        title,
+        description,
+        matchLength,
+        timeBaseSec: Number(tbStr),
+        timeBankSec: Number(tbkStr),
+        scoringRule,
+        isPublic,
+        autoMatch,
+        allowStamps,
+        spectateDelaySec,
+        minTierCode,
+        maxTierCode,
+        maxGamesPerPlayer,
+        startsAt: range.startsAt,
+        endsAt: range.endsAt,
+      });
       if (r.ok) {
         this.tournaments = await onlineClient.listTournaments();
         this.scene = 'tournament';
@@ -1903,6 +2165,7 @@ export class OnlineLobbyController {
       const [bStr, bkStr] = this.container.querySelector<HTMLSelectElement>('#ol-fr-time')!.value.split(':');
       const spectateDelaySec = Number(this.container.querySelector<HTMLSelectElement>('#ol-fr-delay')!.value);
       const isPublic = this.container.querySelector<HTMLInputElement>('#ol-fr-public')!.checked;
+      const shuffleSeats = this.container.querySelector<HTMLInputElement>('#ol-fr-shuffle')?.checked !== false;
       const r = await onlineClient.createFriendRoom({
         title,
         matchLength,
@@ -1910,6 +2173,7 @@ export class OnlineLobbyController {
         timeBankSec: Number(bkStr),
         spectateDelaySec,
         isPublic,
+        shuffleSeats,
       });
       if (r.ok && r.room) {
         this.currentFriendRoom = r.room;
@@ -1938,6 +2202,17 @@ export class OnlineLobbyController {
     this.container.querySelectorAll<HTMLButtonElement>('[data-fr-quick-join]').forEach((b) => {
       b.addEventListener('click', () => void joinByCode(b.dataset.frQuickJoin!));
     });
+    const copyRoomCodeOnly = async () => {
+      if (!this.currentFriendRoom) return;
+      try {
+        await navigator.clipboard.writeText(this.currentFriendRoom.roomCode);
+        this.showToast(`방 코드 복사됨: ${this.currentFriendRoom.roomCode}`);
+      } catch {
+        this.showToast(`방 코드: ${this.currentFriendRoom.roomCode}`);
+      }
+    };
+    this.container.querySelector('#ol-fr-copy-code')?.addEventListener('click', () => void copyRoomCodeOnly());
+    this.container.querySelector('#ol-fr-code-text')?.addEventListener('click', () => void copyRoomCodeOnly());
     this.container.querySelector('#ol-fr-copy-link')?.addEventListener('click', async () => {
       if (!this.currentFriendRoom) return;
       const url = `${window.location.origin}/online/room/${this.currentFriendRoom.roomCode}`;
@@ -2151,6 +2426,8 @@ export class OnlineLobbyController {
   dispose(): void {
     this.unsubState?.();
     this.unsubMsg?.();
+    this.tcRangePicker?.dispose();
+    this.tcRangePicker = null;
     this.rippleCanvas?.dispose();
     this.rippleCanvas = null;
     if (this.clockTimer) clearInterval(this.clockTimer);

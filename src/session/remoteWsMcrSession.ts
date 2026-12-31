@@ -150,6 +150,9 @@ export class RemoteWsMcrSession implements McrGameSession {
       summaryLine: `${params.mode}/${params.matchLength}`,
     });
     diagLog.info('online:match_attach', `matchId=${this.matchId} mode=${params.mode}`);
+    if (this.client.getState().wsState === 'disconnected') {
+      this.client.connect();
+    }
     this.client.sendWs({ type: 'match_resume', matchId: this.matchId });
   }
 

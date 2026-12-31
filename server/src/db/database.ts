@@ -51,6 +51,13 @@ export class OnlineDatabase {
     safeAlter('ALTER TABLE tournament_entries ADD COLUMN best_mp REAL NOT NULL DEFAULT 0');
     safeAlter('ALTER TABLE tournament_entries ADD COLUMN total_mp REAL NOT NULL DEFAULT 0');
     safeAlter("ALTER TABLE tournament_entries ADD COLUMN recent_mps_json TEXT NOT NULL DEFAULT '[]'");
+    safeAlter('ALTER TABLE tournaments ADD COLUMN is_public INTEGER NOT NULL DEFAULT 1');
+    safeAlter('ALTER TABLE tournaments ADD COLUMN auto_match INTEGER NOT NULL DEFAULT 1');
+    safeAlter('ALTER TABLE tournaments ADD COLUMN allow_stamps INTEGER NOT NULL DEFAULT 1');
+    safeAlter('ALTER TABLE tournaments ADD COLUMN spectate_delay_sec INTEGER NOT NULL DEFAULT 420');
+    safeAlter("ALTER TABLE tournaments ADD COLUMN min_tier_code TEXT NOT NULL DEFAULT 'bronze_3'");
+    safeAlter("ALTER TABLE tournaments ADD COLUMN max_tier_code TEXT NOT NULL DEFAULT 'grandmaster'");
+    safeAlter('ALTER TABLE tournaments ADD COLUMN max_games_per_player INTEGER NOT NULL DEFAULT 0');
     // Ensure Season 0 ('S0' · 프리시즌) exists as active season
     this.db
       .prepare(`

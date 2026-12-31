@@ -140,6 +140,7 @@ export class McrTableViewController {
   private seatReportCategory: 'stall' | 'cheat' | 'nickname' | 'abandon' | 'other' = 'stall';
   private seatReportStatus = '';
   private lastShownStampSeq = 0;
+  private showStampDrawer = false;
   private activeStampOverlay: { seat: number; stampId: string } | null = null;
   private activeStampTimer: ReturnType<typeof setTimeout> | null = null;
   private touchScrubIdx: number | null = null;
@@ -558,7 +559,7 @@ export class McrTableViewController {
       this.onMatchCompleted(snap);
     }
 
-    // Online safe emote stamp popup
+    // Online character emote stamp popup (MCR-Masters DOTween OutBack -> hold -> InBack)
     if (snap.recentStamp && snap.recentStamp.seq !== this.lastShownStampSeq) {
       this.lastShownStampSeq = snap.recentStamp.seq;
       this.activeStampOverlay = { seat: snap.recentStamp.seat, stampId: snap.recentStamp.stampId };
@@ -567,7 +568,7 @@ export class McrTableViewController {
         this.activeStampOverlay = null;
         this.activeStampTimer = null;
         this.render();
-      }, 2800);
+      }, 2100);
     }
 
     this.render();
@@ -1851,11 +1852,11 @@ export class McrTableViewController {
               : '우인전';
       const stampsHtml = !snap.isSpectator
         ? `<div class="rp-quick-card">
-            <div class="rp-sec-title">간편 스탬프</div>
-            <div class="rp-stamp-grid">
+            <div class="rp-sec-title">캐릭터 스탬프</div>
+            <div class="rp-stamp-img-grid">
               ${ONLINE_STAMPS.map(
                 (st) =>
-                  `<button type="button" class="mp-btn mp-btn-sm rp-stamp-btn" data-send-stamp="${st.id}" title="${esc(st.label)}">${renderRippleIcon(st.icon, 14)} <span>${esc(st.label)}</span></button>`,
+                  `<button type="button" class="rp-stamp-img-btn" data-send-stamp="${st.id}" title="${esc(st.label)}"><img src="${st.img}" alt="${esc(st.label)}" loading="lazy" draggable="false" /></button>`,
               ).join('')}
             </div>
           </div>`
@@ -2130,19 +2131,53 @@ export class McrTableViewController {
       }
     }
 
-    // 4. Floating stamp speech bubble
+    // 4. Floating Character Stamp Popup (from MCR-Masters CharacterEmoji)
     if (this.activeStampOverlay) {
       const stampDef = ONLINE_STAMPS.find((s) => s.id === this.activeStampOverlay!.stampId);
       if (stampDef) {
         const rel = ((this.activeStampOverlay.seat - snap.viewerSeat) % 4 + 4) % 4;
         const posCls = rel === 0 ? 'pos-self' : rel === 1 ? 'pos-right' : rel === 2 ? 'pos-top' : 'pos-left';
         parts.push(`
-          <div class="mcr-stamp-bubble ${posCls}">
-            <span class="sb-ico">${renderRippleIcon(stampDef.icon, 15)}</span>
-            <span class="sb-txt">${esc(stampDef.label)}</span>
+          <div class="mcr-stamp-bubble is-img ${posCls}">
+            <img src="${stampDef.img}" alt="${esc(stampDef.label)}" class="sb-img" draggable="false" />
           </div>
         `);
       }
+    }
+
+    // 4b. MCR-Masters-Unity Right-Edge Slide-Out Stamp HUD (symmetric to left 정·화·후·보 dock!)
+    if (!snap.isSpectator && snap.phase !== 'match_end') {
+      parts.push(`
+        <div class="mcr-stamp-hud ${this.showStampDrawer ? 'is-open' : ''}" id="mcr-stamp-hud">
+          <button type="button" class="msh-open-tab" id="mcr-stamp-fab" title="캐릭터 스탬프 열기" aria-label="스탬프 열기" aria-expanded="${this.showStampDrawer ? 'true' : 'false'}">
+            <span class="msh-open-inner">
+              <svg class="msh-smiley-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                <circle cx="24" cy="24" r="16.5" stroke="currentColor" stroke-width="3.2"/>
+                <circle cx="18.2" cy="19.5" r="2.6" fill="currentColor"/>
+                <circle cx="29.8" cy="19.5" r="2.6" fill="currentColor"/>
+                <path d="M15.8 26.2C17.2 31.8 30.8 31.8 32.2 26.2Z" fill="currentColor"/>
+              </svg>
+            </span>
+          </button>
+          <div class="msh-panel-wrap" id="mcr-stamp-drawer" aria-hidden="${this.showStampDrawer ? 'false' : 'true'}">
+            <button type="button" class="msh-close-handle" id="mcr-stamp-close" title="스탬프 접기" aria-label="스탬프 접기">
+              <svg viewBox="0 0 16 24" width="13" height="20" fill="currentColor" aria-hidden="true">
+                <polygon points="3,3 14,12 3,21"/>
+              </svg>
+            </button>
+            <div class="msh-panel-body">
+              <div class="msh-panel-inner">
+                <div class="msh-scroll-grid">
+                  ${ONLINE_STAMPS.map(
+                    (st) =>
+                      `<button type="button" class="msh-stamp-btn" data-send-stamp="${st.id}" title="${esc(st.label)}"><img src="${st.img}" alt="${esc(st.label)}" draggable="false" /></button>`,
+                  ).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `);
     }
 
     // 5. Inspected opponent seat popover (Tier / Rating / Add Friend / Expandable Inline Report)
@@ -2215,8 +2250,8 @@ export class McrTableViewController {
       return '';
     }
     const tt = snap.turnTimer;
-    if (tt.baseTotalMs <= 0 || tt.deadlineAt <= 0) return '';
-    // Strictly show ONLY when it is the local player's own turn/claim — never show opponents' 5+20!
+    if ((tt.baseTotalMs <= 0 && tt.bankTotalMs <= 0) || tt.deadlineAt <= 0) return '';
+    // Strictly show ONLY when it is the local player's own turn/claim — never show opponents' timer!
     if (!tt.activeSeats.includes(snap.viewerSeat)) return '';
     return `
       <div class="mcr-hand-timer-typo" id="mcr-online-timer" aria-live="off">
@@ -2228,16 +2263,64 @@ export class McrTableViewController {
     `;
   }
 
+  private renderOnlinePingChipHtml(snap: McrTableSnapshot): string {
+    if (snap.sessionKind !== 'remote_ws') return '';
+    const st = onlineClient.getState();
+    const ms = st.pingMs;
+    const tone =
+      st.wsState !== 'connected'
+        ? 'is-warn'
+        : ms === null
+          ? ''
+          : ms <= 80
+            ? 'is-good'
+            : ms <= 180
+              ? 'is-mid'
+              : 'is-bad';
+    const label =
+      st.wsState !== 'connected' ? '재연결' : ms !== null ? `${ms}ms` : '…';
+    return `
+      <div class="mcr-online-ping-chip ${tone}" id="mcr-online-ping" title="서버 응답 지연 시간 (Ping)">
+        <span class="mop-dot" id="mcr-ping-dot"></span>
+        <span class="mop-val" id="mcr-ping-val">${label}</span>
+      </div>
+    `;
+  }
+
   private refreshOnlineTimerDom(): void {
     const snap = this.lastSnap;
-    if (!snap || snap.sessionKind !== 'remote_ws' || !snap.turnTimer) return;
+    if (!snap || snap.sessionKind !== 'remote_ws') return;
+
+    // Live bottom-right Ping badge update (in-place, zero re-render flicker)
+    const pingWrap = this.container.querySelector<HTMLElement>('#mcr-online-ping');
+    const pingVal = this.container.querySelector<HTMLElement>('#mcr-ping-val');
+    if (pingWrap && pingVal) {
+      const st = onlineClient.getState();
+      const ms = st.pingMs;
+      pingWrap.classList.remove('is-good', 'is-mid', 'is-bad', 'is-warn');
+      if (st.wsState !== 'connected') {
+        pingWrap.classList.add('is-warn');
+        pingVal.textContent = '재연결';
+      } else if (ms !== null) {
+        pingWrap.classList.add(ms <= 80 ? 'is-good' : ms <= 180 ? 'is-mid' : 'is-bad');
+        pingVal.textContent = `${ms}ms`;
+      } else {
+        pingVal.textContent = '…';
+      }
+    }
+
+    if (!snap.turnTimer) return;
     const wrap = this.container.querySelector<HTMLElement>('#mcr-online-timer');
     const baseEl = this.container.querySelector<HTMLElement>('#ot-base-sec');
     const bankEl = this.container.querySelector<HTMLElement>('#ot-bank-sec');
     if (!wrap || !baseEl || !bankEl) return;
 
     const tt = snap.turnTimer;
-    if (tt.baseTotalMs <= 0 || tt.deadlineAt <= 0 || !tt.activeSeats.includes(snap.viewerSeat)) {
+    if (
+      (tt.baseTotalMs <= 0 && tt.bankTotalMs <= 0) ||
+      tt.deadlineAt <= 0 ||
+      !tt.activeSeats.includes(snap.viewerSeat)
+    ) {
       wrap.style.display = 'none';
       return;
     }
@@ -2501,12 +2584,13 @@ export class McrTableViewController {
 
               ${this.renderTenpaiTooltipHtml(snap)}
               ${this.renderActionDockHtml(snap)}
+              ${this.renderMyHandTimerHtml(snap)}
+              ${this.renderOnlinePingChipHtml(snap)}
               ${this.renderCoachBarHtml(snap)}
               ${this.renderAfterDiscardPortalHtml()}
             </div>
 
             <div class="mcr-self-dock ${hasDealInRow ? 'has-dealin' : ''} ${aiMode === 'always' ? 'has-ai-bars' : ''}">
-              ${this.renderMyHandTimerHtml(snap)}
               ${this.renderYakuRoadmapHtml(snap)}
               <div class="self-hand-row">
                 ${
@@ -3157,9 +3241,35 @@ export class McrTableViewController {
     this.container.querySelector('#btn-cancel-afk')?.addEventListener('click', () => {
       void this.session.dispatch({ type: 'cancel_afk' });
     });
+    this.container.querySelector('#mcr-stamp-fab')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.showStampDrawer = true;
+      const hud = this.container.querySelector<HTMLElement>('#mcr-stamp-hud');
+      if (hud) {
+        hud.classList.add('is-open');
+        hud.querySelector('#mcr-stamp-fab')?.setAttribute('aria-expanded', 'true');
+        hud.querySelector('#mcr-stamp-drawer')?.setAttribute('aria-hidden', 'false');
+      } else {
+        this.render();
+      }
+    });
+    this.container.querySelector('#mcr-stamp-close')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.showStampDrawer = false;
+      const hud = this.container.querySelector<HTMLElement>('#mcr-stamp-hud');
+      if (hud) {
+        hud.classList.remove('is-open');
+        hud.querySelector('#mcr-stamp-fab')?.setAttribute('aria-expanded', 'false');
+        hud.querySelector('#mcr-stamp-drawer')?.setAttribute('aria-hidden', 'true');
+      } else {
+        this.render();
+      }
+    });
     this.container.querySelectorAll<HTMLButtonElement>('[data-send-stamp]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        void this.session.dispatch({ type: 'send_stamp', stampId: btn.dataset.sendStamp! });
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const sid = btn.dataset.sendStamp!;
+        void this.session.dispatch({ type: 'send_stamp', stampId: sid });
       });
     });
     this.container.querySelectorAll<HTMLElement>('[data-inspect-seat]').forEach((el) => {

@@ -22,12 +22,17 @@ import type {
 import type { TierCode } from './tierMeta.ts';
 
 export const ONLINE_STAMPS = [
-  { id: 'hello', label: '잘 부탁드립니다', icon: 'stamp_hello' },
-  { id: 'nice', label: '좋은 수입니다', icon: 'stamp_nice' },
-  { id: 'thanks', label: '감사합니다', icon: 'stamp_thanks' },
-  { id: 'sweat', label: '아찔하네요', icon: 'stamp_sweat' },
-  { id: 'think', label: '잠시 장고 중', icon: 'stamp_think' },
-  { id: 'gg', label: '수고하셨습니다', icon: 'stamp_gg' },
+  { id: 'c0_e1', label: '반짝 화이팅', img: '/stamps/c0_e1.png' },
+  { id: 'c0_e2', label: '흐엉 울상', img: '/stamps/c0_e2.png' },
+  { id: 'c0_e3', label: '멘붕 웃음', img: '/stamps/c0_e3.png' },
+  { id: 'c0_e4', label: '장고 고민', img: '/stamps/c0_e4.png' },
+  { id: 'c1_e1', label: '쉿 윙크', img: '/stamps/c1_e1.png' },
+  { id: 'c1_e2', label: '부들부들', img: '/stamps/c1_e2.png' },
+  { id: 'c1_e3', label: '승부 눈빛', img: '/stamps/c1_e3.png' },
+  { id: 'c1_e4', label: '어쩔 수 없지', img: '/stamps/c1_e4.png' },
+  { id: 'c2_e1', label: '흐물흐물', img: '/stamps/c2_e1.png' },
+  { id: 'c2_e2', label: '구름 퐁당', img: '/stamps/c2_e2.png' },
+  { id: 'c2_e3', label: '똥패', img: '/stamps/c2_e3.png' },
 ] as const;
 
 export type OnlineStampId = (typeof ONLINE_STAMPS)[number]['id'];
@@ -140,7 +145,8 @@ export type TournamentScoringRule =
   | 'mcr_best_5_consec'
   | 'total'
   | 'best_3_consec'
-  | 'best_5_consec';
+  | 'best_5_consec'
+  | 'none';
 
 export interface TournamentSummary {
   id: string;
@@ -152,11 +158,19 @@ export interface TournamentSummary {
   timeBaseSec: number;
   timeBankSec: number;
   scoringRule: TournamentScoringRule;
+  isPublic: boolean;
+  autoMatch: boolean;
+  allowStamps: boolean;
+  spectateDelaySec: number;
+  minTierCode: string;
+  maxTierCode: string;
+  maxGamesPerPlayer: number;
   startsAt: number;
   endsAt: number;
   status: 'upcoming' | 'open' | 'ended';
   participantCount: number;
   joined: boolean;
+  myGamesPlayed?: number;
   queuedCount: number;
 }
 

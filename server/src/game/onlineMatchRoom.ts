@@ -787,9 +787,9 @@ export class OnlineMatchRoom {
       return;
     }
 
-    // 4. ONLINE (or RECONNECTING during 8s grace): authoritative 5+20s timer
-    if (this.timing.timeBaseSec <= 0) {
-      // Unlimited timer (custom friend room)
+    // 4. ONLINE (or RECONNECTING during 8s grace): authoritative timer (`5+20`, `0+60`, etc.)
+    if (this.timing.timeBaseSec <= 0 && this.timing.timeBankSec <= 0) {
+      // Truly unlimited timer (custom friend room `0:0`)
       this.seatDeadlines.set(absSeat, 0);
       return;
     }

@@ -78,6 +78,7 @@ export interface OnlineClientState {
   playingCount: number;
   queueCounts: Record<MatchLength, number>;
   clockOffsetMs: number;
+  pingMs: number | null;
 }
 
 type MsgListener = (msg: ServerWsMessage) => void;
@@ -102,6 +103,7 @@ export class OnlineClient {
     playingCount: 0,
     queueCounts: { one_round: 0, east: 0, half: 0, full: 0 },
     clockOffsetMs: 0,
+    pingMs: null,
   };
 
   constructor() {
@@ -231,7 +233,7 @@ export class OnlineClient {
         if (this.pingTimer) clearInterval(this.pingTimer);
         this.pingTimer = setInterval(() => {
           this.sendWs({ type: 'ping', clientTs: Date.now() });
-        }, 12_000);
+        }, 5_000);
       });
 
       ws.addEventListener('message', (ev) => {
@@ -242,7 +244,9 @@ export class OnlineClient {
           return;
         }
         if (msg.type === 'pong') {
-          this.updateClockOffset(msg.serverNow);
+          const rtt = Math.max(1, Math.min(9999, Math.round(Date.now() - msg.clientTs)));
+          this.state.pingMs = rtt;
+          this.updateClockOffset(msg.serverNow + Math.round(rtt / 2));
           return;
         }
         if (msg.type === 'auth_ok') {
@@ -252,6 +256,7 @@ export class OnlineClient {
           this.state.user = msg.user;
           this.state.onlineCount = msg.onlineCount;
           this.state.playingCount = msg.playingCount;
+          this.sendWs({ type: 'ping', clientTs: Date.now() });
           diagLog.info('online:ws_auth', `user=${msg.user.nickname}#${msg.user.nicknameTag} rating=${msg.user.rating}R`);
           this.emitState();
         } else if (msg.type === 'auth_error') {
@@ -292,6 +297,7 @@ export class OnlineClient {
         }
         diagLog.warn('online:ws_close', `code=${ev.code} reconnect=${this.shouldMaintainConnection}`);
         this.state.connected = false;
+        this.state.pingMs = null;
         this.state.wsState = this.shouldMaintainConnection ? 'reconnecting' : 'disconnected';
         this.emitState();
 
@@ -571,7 +577,16 @@ export class OnlineClient {
     timeBaseSec?: number;
     timeBankSec?: number;
     scoringRule?: TournamentSummary['scoringRule'];
+    isPublic?: boolean;
+    autoMatch?: boolean;
+    allowStamps?: boolean;
+    spectateDelaySec?: number;
+    minTierCode?: string;
+    maxTierCode?: string;
+    maxGamesPerPlayer?: number;
     durationHours?: number;
+    startsAt?: number;
+    endsAt?: number;
   }): Promise<{ ok: boolean; tournament?: TournamentSummary; error?: string }> {
     return this.apiRequest('/api/tournaments', { method: 'POST', body });
   }

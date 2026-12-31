@@ -125,7 +125,8 @@ export class OnlinePartyServer {
   >();
 
   private socketsById = new Map<string, AuthedSocketState>();
-  private userToSocket = new Map<string, ManagedWsSocket>();
+  /** Multi-tab safe socket registry: opening a 2nd tab (e.g. spectate/lobby) never kicks the active game tab! */
+  private userToSockets = new Map<string, Set<ManagedWsSocket>>();
   private aiWorkers = new Map<string, { publicKeySpki: string; installedNeuralModels: string[] }>();
   private pendingAiJobs = new Map<
     string,
@@ -195,15 +196,16 @@ export class OnlinePartyServer {
       {
         sendToUser: (uid, msg) => this.sendToUser(uid, msg),
         onStartMatch: (req) => {
+          const tInfo = req.tournamentId ? this.tournaments.getTournamentSummary(req.tournamentId) : null;
           this.launchMatchedGame({
             mode: req.mode,
             tournamentId: req.tournamentId,
             matchLength: req.matchLength,
             humans: req.humans,
             aiCount: req.aiCount,
-            timeBaseSec: 5,
-            timeBankSec: 20,
-            spectateDelaySec: 420, // Strict 7-minute delay for Ranked & Tournament!
+            timeBaseSec: tInfo ? tInfo.timeBaseSec : 5,
+            timeBankSec: tInfo ? tInfo.timeBankSec : 20,
+            spectateDelaySec: tInfo ? tInfo.spectateDelaySec : 420,
           });
         },
         isUserInActiveMatch: (uid) => this.userToActiveMatch.has(uid),
@@ -310,7 +312,7 @@ export class OnlinePartyServer {
   } {
     const activeMatchId = this.userToActiveMatch.get(userId) ?? null;
     if (activeMatchId) return { status: 'in_match', activeMatchId };
-    if (!this.userToSocket.has(userId)) return { status: 'offline' };
+    if (!this.userToSockets.has(userId)) return { status: 'offline' };
     if (this.matchmaker.isUserQueued(userId)) return { status: 'queue' };
     const roomCode = this.friendRooms.getRoomCodeForUser(userId);
     if (roomCode) return { status: 'friend_room', friendRoomCode: roomCode };
@@ -331,22 +333,25 @@ export class OnlinePartyServer {
   }
 
   sendToUser(userId: string, msg: ServerWsMessage): void {
-    const ws = this.userToSocket.get(userId);
-    if (!ws) return;
-    ws.send(JSON.stringify(msg));
+    const sockets = this.userToSockets.get(userId);
+    if (!sockets || sockets.size === 0) return;
+    const serialized = JSON.stringify(msg);
+    for (const ws of sockets) {
+      ws.send(serialized);
+    }
   }
 
   private broadcastLobbyStats(): void {
     const payload: ServerWsMessage = {
       type: 'lobby_stats',
-      onlineCount: this.userToSocket.size,
+      onlineCount: this.userToSockets.size,
       playingCount: this.userToActiveMatch.size,
       queueCounts: this.matchmaker.getQueueCounts(),
     };
     const serialized = JSON.stringify(payload);
-    for (const [uid, ws] of this.userToSocket.entries()) {
+    for (const [uid, sockets] of this.userToSockets.entries()) {
       if (!this.userToActiveMatch.has(uid)) {
-        ws.send(serialized);
+        for (const ws of sockets) ws.send(serialized);
       }
     }
   }
@@ -506,7 +511,7 @@ export class OnlinePartyServer {
           matchLength: params.matchLength,
         });
         // If user happens to be disconnected right at launch, immediately mark disconnected
-        if (!this.userToSocket.has(p.userId)) {
+        if (!this.userToSockets.has(p.userId)) {
           void room.handlePlayerConnectionChange(p.userId, false);
         }
         this.notifyFriendsPresence(p.userId);
@@ -530,7 +535,7 @@ export class OnlinePartyServer {
   }): Promise<McrLegalAction | null> {
     const eligible = params.candidateUserIds.filter((uid) => {
       const w = this.aiWorkers.get(uid);
-      return Boolean(w && w.publicKeySpki && w.installedNeuralModels.length > 0 && this.userToSocket.has(uid));
+      return Boolean(w && w.publicKeySpki && w.installedNeuralModels.length > 0 && this.userToSockets.has(uid));
     });
     if (eligible.length === 0) return null;
 
@@ -740,19 +745,27 @@ export class OnlinePartyServer {
           clearTimeout(state.authTimer);
           state.authTimer = null;
         }
-        // Replace any older socket for the same account cleanly
-        const prevWs = this.userToSocket.get(res.user.id);
-        if (prevWs && prevWs.id !== ws.id) {
-          prevWs.close(4009, 'Replaced by newer session');
-        }
         state.userId = res.user.id;
-        this.userToSocket.set(res.user.id, ws);
+        let sockSet = this.userToSockets.get(res.user.id);
+        if (!sockSet) {
+          sockSet = new Set();
+          this.userToSockets.set(res.user.id, sockSet);
+        }
+        // Cap per-user concurrent sockets (max 5 tabs) by trimming oldest only if exceeded
+        if (sockSet.size >= 5) {
+          const oldest = sockSet.values().next().value;
+          if (oldest && oldest.id !== ws.id) {
+            sockSet.delete(oldest);
+            oldest.close(4009, 'Too many concurrent tabs');
+          }
+        }
+        sockSet.add(ws);
         ws.send(
           JSON.stringify({
             type: 'auth_ok',
             user: res.user,
             serverNow: Date.now(),
-            onlineCount: this.userToSocket.size,
+            onlineCount: this.userToSockets.size,
             playingCount: this.userToActiveMatch.size,
             serverPublicKeySpki: this.aiCrypto.publicKeySpkiBase64,
           } satisfies ServerWsMessage),
@@ -780,10 +793,15 @@ export class OnlinePartyServer {
       if (state.authTimer) clearTimeout(state.authTimer);
       this.socketsById.delete(ws.id);
       if (!state.userId) return;
-      const currentWs = this.userToSocket.get(state.userId);
-      if (currentWs?.id !== ws.id) return;
-
-      this.userToSocket.delete(state.userId);
+      const sockSet = this.userToSockets.get(state.userId);
+      if (sockSet) {
+        sockSet.delete(ws);
+        if (sockSet.size > 0) {
+          // User still has another live tab/session open — do NOT trigger disconnect!
+          return;
+        }
+        this.userToSockets.delete(state.userId);
+      }
       this.aiWorkers.delete(state.userId);
       // Fail over any in-flight AI compute jobs assigned to this disconnected worker immediately
       for (const [jid, job] of this.pendingAiJobs.entries()) {
@@ -854,12 +872,12 @@ export class OnlinePartyServer {
         if (!user) return;
         let lengths = msg.lengths;
         if (msg.tournamentId) {
-          const t = this.tournaments.getTournamentSummary(msg.tournamentId, userId);
-          if (!t || !t.joined || t.status !== 'open') {
-            this.sendToUser(userId, { type: 'error', code: 'TOURNAMENT_INVALID', message: '참가 신청된 진행 중 대회가 아니에요.' });
+          const check = this.tournaments.canUserQueue(msg.tournamentId, userId, user.tierCode);
+          if (!check.ok) {
+            this.sendToUser(userId, { type: 'error', code: 'TOURNAMENT_INVALID', message: check.error });
             return;
           }
-          lengths = [t.matchLength];
+          lengths = [check.tournament.matchLength];
         }
         const res = this.matchmaker.enqueue(user, lengths, msg.tournamentId ?? null);
         if (!res.ok) {
@@ -1038,7 +1056,7 @@ export class OnlinePartyServer {
           ok: true,
           service: 'mahjong-party-online',
           season: CURRENT_SEASON,
-          onlineCount: this.userToSocket.size,
+          onlineCount: this.userToSockets.size,
           activeMatchCount: this.activeMatches.size,
           queueCounts: this.matchmaker.getQueueCounts(),
           uptimeSec: Math.floor((Date.now() - this.startedAt) / 1000),
@@ -1571,7 +1589,7 @@ export class OnlinePartyServer {
       st.ws.terminate();
     }
     this.socketsById.clear();
-    this.userToSocket.clear();
+    this.userToSockets.clear();
     await new Promise<void>((resolve) => this.httpServer.close(() => resolve()));
     this.db.close();
   }

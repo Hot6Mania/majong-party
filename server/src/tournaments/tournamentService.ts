@@ -9,6 +9,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import type { MatchLength } from '../../../src/mcr/mcrGame.ts';
 import type { TournamentScoringRule, TournamentSummary } from '../../../src/online/protocol.ts';
 import type { TierCode } from '../../../src/online/tierMeta.ts';
+import { getTierByCode } from '../../../src/online/tierMeta.ts';
 import type { OnlineDatabase } from '../db/database.ts';
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -20,7 +21,16 @@ export interface CreateTournamentInput {
   timeBaseSec?: number;
   timeBankSec?: number;
   scoringRule?: TournamentScoringRule;
+  isPublic?: boolean;
+  autoMatch?: boolean;
+  allowStamps?: boolean;
+  spectateDelaySec?: number;
+  minTierCode?: string;
+  maxTierCode?: string;
+  maxGamesPerPlayer?: number;
   durationHours?: number;
+  startsAt?: number;
+  endsAt?: number;
 }
 
 export interface TournamentStandingRow {
@@ -43,6 +53,7 @@ const VALID_SCORING_RULES: ReadonlySet<TournamentScoringRule> = new Set([
   'total',
   'best_3_consec',
   'best_5_consec',
+  'none',
 ]);
 
 function isMcrMpRule(rule: string): boolean {
@@ -131,18 +142,51 @@ export class TournamentService {
     const id = randomUUID();
     const joinCode = this.generateJoinCode();
     const now = Date.now();
-    const durHrs = Math.max(1, Math.min(24 * 30, Number(input.durationHours) || 24 * 7));
-    const endsAt = now + durHrs * 3600_000;
+    let startsAt = now;
+    let endsAt = now + Math.max(1, Math.min(24 * 30, Number(input.durationHours) || 24 * 7)) * 3600_000;
+    if (typeof input.startsAt === 'number' && Number.isFinite(input.startsAt) && input.startsAt > 0) {
+      startsAt = Math.round(input.startsAt);
+    }
+    if (typeof input.endsAt === 'number' && Number.isFinite(input.endsAt) && input.endsAt > 0) {
+      endsAt = Math.round(input.endsAt);
+      if (endsAt - startsAt < 15 * 60_000) {
+        return { ok: false, error: '종료 일시는 시작 일시보다 최소 15분 이상 뒤여야 해요.' };
+      }
+      if (endsAt - startsAt > 90 * 24 * 3600_000) {
+        return { ok: false, error: '대회 기간은 최대 90일까지 설정할 수 있어요.' };
+      }
+      if (endsAt <= now + 5 * 60_000) {
+        return { ok: false, error: '종료 일시는 현재 시각 이후로 설정해 주세요.' };
+      }
+    }
     const matchLength: MatchLength =
-      input.matchLength === 'east' || input.matchLength === 'half' || input.matchLength === 'full'
+      input.matchLength === 'one_round' ||
+      input.matchLength === 'east' ||
+      input.matchLength === 'half' ||
+      input.matchLength === 'full'
         ? input.matchLength
         : 'full';
-    const timeBaseSec = Math.max(3, Math.min(30, Math.floor(Number(input.timeBaseSec) || 5)));
-    const timeBankSec = Math.max(5, Math.min(60, Math.floor(Number(input.timeBankSec) || 20)));
+    const timeBaseSec = Math.max(0, Math.min(60, Math.floor(Number(input.timeBaseSec ?? 5))));
+    const timeBankSec = Math.max(0, Math.min(120, Math.floor(Number(input.timeBankSec ?? 20))));
     const scoringRule: TournamentScoringRule =
       input.scoringRule && VALID_SCORING_RULES.has(input.scoringRule)
         ? input.scoringRule
         : 'mcr_official';
+    const isPublic = input.isPublic !== false ? 1 : 0;
+    const autoMatch = input.autoMatch !== false ? 1 : 0;
+    const allowStamps = input.allowStamps !== false ? 1 : 0;
+    const spectateDelaySec =
+      input.spectateDelaySec === 0 ||
+      input.spectateDelaySec === 180 ||
+      input.spectateDelaySec === 420 ||
+      input.spectateDelaySec === 600
+        ? input.spectateDelaySec
+        : 420;
+    const minTier = getTierByCode(input.minTierCode || 'bronze_3');
+    const maxTier = getTierByCode(input.maxTierCode || 'grandmaster');
+    const orderedMin = minTier.index <= maxTier.index ? minTier.code : maxTier.code;
+    const orderedMax = minTier.index <= maxTier.index ? maxTier.code : minTier.code;
+    const maxGamesPerPlayer = Math.max(0, Math.min(200, Math.floor(Number(input.maxGamesPerPlayer) || 0)));
 
     this.store.transaction(() => {
       this.store.db
@@ -150,8 +194,10 @@ export class TournamentService {
           INSERT INTO tournaments (
             id, join_code, title, description, host_user_id,
             match_length, time_base_sec, time_bank_sec, scoring_rule,
+            is_public, auto_match, allow_stamps, spectate_delay_sec,
+            min_tier_code, max_tier_code, max_games_per_player,
             starts_at, ends_at, status, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
         `)
         .run(
           id,
@@ -163,7 +209,14 @@ export class TournamentService {
           timeBaseSec,
           timeBankSec,
           scoringRule,
-          now,
+          isPublic,
+          autoMatch,
+          allowStamps,
+          spectateDelaySec,
+          orderedMin,
+          orderedMax,
+          maxGamesPerPlayer,
+          startsAt,
           endsAt,
           now,
         );
@@ -179,16 +232,73 @@ export class TournamentService {
   joinByCode(userId: string, joinCode: string): { ok: true; tournament: TournamentSummary } | { ok: false; error: string } {
     const code = String(joinCode || '').trim().toUpperCase();
     const row = this.store.db
-      .prepare('SELECT id, ends_at, status FROM tournaments WHERE UPPER(join_code) = ? OR id = ?')
-      .get(code, joinCode) as { id: string; ends_at: number; status: string } | undefined;
+      .prepare(
+        'SELECT id, ends_at, status, min_tier_code, max_tier_code FROM tournaments WHERE UPPER(join_code) = ? OR id = ?',
+      )
+      .get(code, joinCode) as
+      | { id: string; ends_at: number; status: string; min_tier_code?: string; max_tier_code?: string }
+      | undefined;
     if (!row) return { ok: false, error: '해당 대회 코드를 찾을 수 없어요.' };
     if (row.status === 'ended' || row.ends_at < Date.now()) {
       return { ok: false, error: '이미 종료된 대회예요.' };
+    }
+    const userRow = this.store.db.prepare('SELECT tier_code FROM users WHERE id = ?').get(userId) as
+      | { tier_code: string }
+      | undefined;
+    if (userRow) {
+      const uTier = getTierByCode(userRow.tier_code);
+      const minT = getTierByCode(row.min_tier_code || 'bronze_3');
+      const maxT = getTierByCode(row.max_tier_code || 'grandmaster');
+      if (uTier.index < minT.index || uTier.index > maxT.index) {
+        return {
+          ok: false,
+          error: `이 대회는 ${minT.labelKo} ~ ${maxT.labelKo} 등급만 참가할 수 있어요.`,
+        };
+      }
     }
     this.store.db
       .prepare('INSERT OR IGNORE INTO tournament_entries (tournament_id, user_id, joined_at) VALUES (?, ?, ?)')
       .run(row.id, userId, Date.now());
     return { ok: true, tournament: this.getTournamentSummary(row.id, userId)! };
+  }
+
+  getUserGamesPlayed(tournamentId: string, userId: string): number {
+    const row = this.store.db
+      .prepare('SELECT games_played FROM tournament_entries WHERE tournament_id = ? AND user_id = ?')
+      .get(tournamentId, userId) as { games_played: number } | undefined;
+    return row ? Number(row.games_played || 0) : 0;
+  }
+
+  canUserQueue(
+    tournamentId: string,
+    userId: string,
+    userTierCode: string,
+  ): { ok: true; tournament: TournamentSummary } | { ok: false; error: string } {
+    const t = this.getTournamentSummary(tournamentId, userId);
+    if (!t || !t.joined) return { ok: false, error: '참가 신청된 대회가 아니에요.' };
+    if (t.status === 'upcoming') {
+      return { ok: false, error: '아직 대회 시작 전이에요. 시작 일시 이후에 매칭할 수 있어요.' };
+    }
+    if (t.status !== 'open') return { ok: false, error: '이미 종료된 대회예요.' };
+    if (!t.autoMatch) {
+      return { ok: false, error: '이 대회는 자동 매칭이 꺼져 있어요. 주최자 안내에 따라 진행해 주세요.' };
+    }
+    const uTier = getTierByCode(userTierCode);
+    const minT = getTierByCode(t.minTierCode);
+    const maxT = getTierByCode(t.maxTierCode);
+    if (uTier.index < minT.index || uTier.index > maxT.index) {
+      return { ok: false, error: `이 대회는 ${minT.labelKo} ~ ${maxT.labelKo} 등급만 참가할 수 있어요.` };
+    }
+    if (t.maxGamesPerPlayer > 0) {
+      const played = this.getUserGamesPlayed(tournamentId, userId);
+      if (played >= t.maxGamesPerPlayer) {
+        return {
+          ok: false,
+          error: `최대 대국 수 제한(${t.maxGamesPerPlayer}전)에 도달해 더 이상 매칭할 수 없어요.`,
+        };
+      }
+    }
+    return { ok: true, tournament: t };
   }
 
   isUserJoined(tournamentId: string, userId: string): boolean {
@@ -210,7 +320,8 @@ export class TournamentService {
       `)
       .get(tournamentId) as any;
     if (!row) return null;
-    const status = row.ends_at < now ? 'ended' : row.status;
+    const status = row.ends_at < now ? 'ended' : row.starts_at > now ? 'upcoming' : row.status;
+    const joined = viewerId ? this.isUserJoined(row.id, viewerId) : false;
     return {
       id: row.id,
       joinCode: row.join_code,
@@ -221,19 +332,37 @@ export class TournamentService {
       timeBaseSec: row.time_base_sec,
       timeBankSec: row.time_bank_sec,
       scoringRule: row.scoring_rule,
+      isPublic: row.is_public !== 0,
+      autoMatch: row.auto_match !== 0,
+      allowStamps: row.allow_stamps !== 0,
+      spectateDelaySec: Number(row.spectate_delay_sec ?? 420),
+      minTierCode: String(row.min_tier_code || 'bronze_3'),
+      maxTierCode: String(row.max_tier_code || 'grandmaster'),
+      maxGamesPerPlayer: Number(row.max_games_per_player || 0),
       startsAt: row.starts_at,
       endsAt: row.ends_at,
       status,
       participantCount: row.participant_count,
-      joined: viewerId ? this.isUserJoined(row.id, viewerId) : false,
+      joined,
+      myGamesPlayed: viewerId && joined ? this.getUserGamesPlayed(row.id, viewerId) : undefined,
       queuedCount: this.getQueuedCount?.(row.id) ?? 0,
     };
   }
 
   listTournaments(viewerId?: string): TournamentSummary[] {
-    const rows = this.store.db
-      .prepare('SELECT id FROM tournaments ORDER BY created_at DESC LIMIT 30')
-      .all() as Array<{ id: string }>;
+    const rows = viewerId
+      ? (this.store.db
+          .prepare(`
+            SELECT t.id FROM tournaments t
+            WHERE t.is_public = 1
+               OR t.host_user_id = ?
+               OR EXISTS (SELECT 1 FROM tournament_entries e WHERE e.tournament_id = t.id AND e.user_id = ?)
+            ORDER BY t.created_at DESC LIMIT 30
+          `)
+          .all(viewerId, viewerId) as Array<{ id: string }>)
+      : (this.store.db
+          .prepare('SELECT id FROM tournaments WHERE is_public = 1 ORDER BY created_at DESC LIMIT 30')
+          .all() as Array<{ id: string }>);
     return rows
       .map((r) => this.getTournamentSummary(r.id, viewerId))
       .filter((t): t is TournamentSummary => t !== null);
