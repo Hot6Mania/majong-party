@@ -19,6 +19,15 @@ import { DEFAULT_COACH_MODEL_ID, isCoachAndReviewAllowedModelId } from '../stora
 import { openFeedbackModal } from './feedbackModal.ts';
 import { renderHistoryView } from './historyView.ts';
 import { type StartMatchPayload, loadLobbyPrefs, renderLobbyView } from './lobbyView.ts';
+import {
+  canNativePwaInstall,
+  enterImmersiveTableModeOnMobile,
+  isStandalonePwa,
+  onPwaStateChange,
+  openAppInstallModal,
+  syncLiveViewportHeight,
+  triggerMobileAddressBarHide,
+} from './mobileViewport.ts';
 import { renderModelsView } from './modelsView.ts';
 import { PaipuViewerController } from './paipuViewerView.ts';
 import { McrTableViewController } from './tableView.ts';
@@ -53,13 +62,39 @@ export class MahjongPartyApp {
       this.darkTheme = true;
     }
     document.documentElement.dataset.theme = this.darkTheme ? 'dark' : 'light';
+    // Support PWA manifest shortcut URLs (`/?tab=history`, `/?tab=models`)
+    try {
+      const urlTab = new URLSearchParams(window.location.search).get('tab');
+      if (urlTab === 'models' || urlTab === 'history' || urlTab === 'play') {
+        this.activeTab = urlTab;
+      }
+    } catch {
+      // ignore
+    }
     // Auto-resume an in-progress match if the user reloaded or returned to the tabletop
     const savedCp = loadActiveMatchCheckpoint();
     if (savedCp?.inTable) {
       this.restoreFromCheckpoint(savedCp, false);
     }
+    onPwaStateChange(() => {
+      const inFullStage =
+        (this.activeTab === 'play' && this.activeSession !== null) || this.activeTab === 'paipu';
+      if (!inFullStage) this.updateTopbarInstallBtn();
+    });
     this.renderShell();
     void this.renderActiveTab();
+  }
+
+  private updateTopbarInstallBtn(): void {
+    const btn = this.root.querySelector<HTMLButtonElement>('#nav-install-btn');
+    if (!btn) return;
+    if (isStandalonePwa()) {
+      btn.hidden = true;
+      return;
+    }
+    btn.hidden = false;
+    btn.classList.toggle('is-ready', canNativePwaInstall());
+    btn.textContent = canNativePwaInstall() ? '⬇ 앱 설치' : '앱 설치';
   }
 
   private renderShell(): void {
@@ -67,6 +102,10 @@ export class MahjongPartyApp {
       (this.activeTab === 'play' && this.activeSession !== null) || this.activeTab === 'paipu';
     document.documentElement.classList.toggle('is-in-table', inFullStage);
     document.body.classList.toggle('is-in-table', inFullStage);
+    syncLiveViewportHeight();
+    if (inFullStage) {
+      triggerMobileAddressBarHide();
+    }
     const logoSrc = this.darkTheme
       ? '/brand/jakyeon-logo-darkmode.png'
       : '/brand/jakyeon-logo-lightmode.png';
@@ -89,6 +128,7 @@ export class MahjongPartyApp {
               <button class="mp-nav-btn" id="nav-yaku-btn">역 도감</button>
             </nav>
             <div class="mp-topbar-right">
+              <button class="mp-btn mp-btn-sm mp-btn-install ${canNativePwaInstall() ? 'is-ready' : ''}" id="nav-install-btn" ${isStandalonePwa() ? 'hidden' : ''} title="모바일 앱(Android/iOS) · PC 앱 설치 (주소창 없는 전체화면)">${canNativePwaInstall() ? '⬇ 앱 설치' : '앱 설치'}</button>
               <button class="mp-btn mp-btn-sm" id="nav-feedback-btn" title="버그 제보 및 기능 건의 (Discord 전달)">피드백</button>
               <button class="mp-icon-btn mp-theme-btn" id="nav-theme-btn" title="${this.darkTheme ? '라이트 모드로 전환' : '다크 모드로 전환'}" aria-label="테마 전환">
                 ${this.darkTheme ? SVG_SUN : SVG_MOON}
@@ -119,6 +159,9 @@ export class MahjongPartyApp {
     const handleFeedback = () => {
       openFeedbackModal({ currentView: this.activeTab });
     };
+    this.root.querySelector('#nav-install-btn')?.addEventListener('click', () => {
+      openAppInstallModal();
+    });
     this.root.querySelector('#nav-feedback-btn')?.addEventListener('click', handleFeedback);
     this.root.querySelector('#footer-feedback-btn')?.addEventListener('click', handleFeedback);
     this.root.querySelector('#nav-theme-btn')?.addEventListener('click', () => {
@@ -252,6 +295,7 @@ export class MahjongPartyApp {
     this.persistCheckpoint(session.engine, true);
     this.activeTab = 'play';
     this.renderShell();
+    enterImmersiveTableModeOnMobile();
     void this.renderActiveTab();
   }
 

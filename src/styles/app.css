@@ -1021,7 +1021,7 @@ body.is-in-table {
   position: fixed;
   inset: 0;
   width: 100%;
-  height: 100dvh;
+  height: var(--app-h, 100dvh);
   overflow: hidden;
 }
 
@@ -1031,13 +1031,23 @@ body.is-in-table {
   overflow: hidden;
 }
 
+/* Mobile browser address-bar collapse runway behind the fixed tabletop shell */
+html.is-in-table.is-mobile-browser,
+body.is-in-table.is-mobile-browser {
+  height: auto !important;
+  min-height: calc(100svh + 64px) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: none;
+}
+
 .mcr-play-shell {
   position: fixed;
   inset: 0;
   display: flex;
   flex-direction: column;
-  height: 100dvh;
-  max-height: 100dvh;
+  height: var(--app-h, 100dvh);
+  max-height: var(--app-h, 100dvh);
   width: 100%;
   overflow: hidden;
   background: #10201a;
@@ -6608,4 +6618,308 @@ body.is-in-table {
     border-left: 0;
     border-top: 1px solid var(--border);
   }
+}
+
+/* =====================================================================
+   Mobile Portrait Hand Fit (Zero Overflow on 320px~480px!) &
+   Mobile Portrait / Landscape Fullscreen + Safe-Area Support
+   ===================================================================== */
+@media (max-width: 680px) {
+  .mcr-hud-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px;
+    padding: calc(4px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px)) 4px calc(8px + env(safe-area-inset-left, 0px));
+  }
+  .mcr-hud-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .hud-left-grp,
+  .hud-right-grp {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    gap: 4px;
+  }
+  .hud-round-pill {
+    padding: 3px 7px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .mcr-hud-bar .mp-btn-sm {
+    padding: 4px 7px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .mcr-self-dock {
+    padding: 4px calc(4px + env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) calc(4px + env(safe-area-inset-left, 0px));
+    gap: 4px;
+  }
+  .self-hand-row {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .self-hand-strip {
+    width: 100%;
+    max-width: 100%;
+    gap: 1px;
+    justify-content: center;
+    flex-wrap: nowrap;
+  }
+  .hand-tile-btn {
+    min-width: 0;
+    flex: 0 0 auto;
+  }
+  .hand-tile-btn.is-drawn-gap {
+    margin-left: 5px;
+  }
+  .hand-tile-btn.is-clickable:hover {
+    transform: none;
+  }
+  .hand-tile-btn.is-selected {
+    transform: translateY(-10px);
+  }
+  .mj-tile.hd {
+    width: clamp(20px, calc((100vw - 24px) / 14.35), 40px);
+    height: clamp(27px, calc((100vw - 24px) / 14.35 * 1.34), 54px);
+  }
+  .mcr-di-under .di-pct,
+  .mcr-prob-lbl {
+    font-size: 8px;
+    letter-spacing: -0.04em;
+  }
+  .self-badge {
+    padding: 2px 8px;
+    font-size: 11px;
+    gap: 5px;
+  }
+  .self-melds-strip {
+    max-width: 100%;
+    overflow-x: auto;
+    justify-content: center;
+  }
+  .mcr-yaku-roadmap {
+    font-size: 10.5px;
+    padding: 2px 6px;
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+  .mcr-yaku-roadmap::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Mobile Landscape Fullscreen Mode (tight vertical height, wide width) */
+@media (max-height: 520px) and (orientation: landscape) {
+  .mcr-hud-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: calc(3px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 3px calc(10px + env(safe-area-inset-left, 0px));
+    gap: 6px;
+  }
+  .mcr-hud-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .hud-left-grp,
+  .hud-right-grp {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    gap: 4px;
+  }
+  .mcr-hud-bar .mp-btn-sm {
+    padding: 3px 7px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .mcr-self-dock {
+    padding: 2px calc(10px + env(safe-area-inset-right, 0px)) calc(3px + env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
+    gap: 2px;
+  }
+  .self-hand-row {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 8px;
+  }
+  .self-hand-strip {
+    gap: 1.5px;
+  }
+  .hand-tile-btn.is-drawn-gap {
+    margin-left: 7px;
+  }
+  .mj-tile.hd {
+    width: clamp(24px, min(4.6vw, 9.2dvh), 42px);
+    height: clamp(32px, min(6.16vw, 12.3dvh), 56px);
+  }
+  .mcr-3d-left-dock {
+    bottom: 40px;
+  }
+  .mcr-action-dock {
+    bottom: 8px;
+  }
+  .act-btn {
+    height: 38px;
+    font-size: 13.5px;
+    padding: 0 16px;
+  }
+  .mcr-yaku-roadmap {
+    display: none;
+  }
+}
+
+/* =====================================================================
+   Cross-Platform Mobile & PC App (PWA) Install Modal & Topbar Button
+   ===================================================================== */
+.mp-btn-install {
+  border-color: rgba(251, 191, 36, 0.52);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(99, 102, 241, 0.18));
+  color: #fde68a;
+  font-weight: 800;
+}
+
+:root[data-theme='light'] .mp-btn-install {
+  color: #78350f;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(99, 102, 241, 0.14));
+}
+
+.mp-btn-install.is-ready {
+  border-color: rgba(251, 191, 36, 0.85);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.28);
+}
+
+.mp-install-modal {
+  max-width: 560px;
+}
+
+.mp-install-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+
+.mp-install-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  flex-shrink: 0;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
+}
+
+.mp-install-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mp-install-meta strong {
+  font-size: 15px;
+}
+
+.mp-install-meta > span {
+  font-size: 12px;
+  color: var(--text-sub);
+}
+
+.mp-install-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.mp-install-chips span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(99, 102, 241, 0.16);
+  color: var(--accent-strong);
+  border: 1px solid rgba(99, 102, 241, 0.32);
+}
+
+.mp-install-primary {
+  margin-bottom: 14px;
+}
+
+.mp-install-done {
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: rgba(34, 197, 94, 0.15);
+  border: 1px solid rgba(74, 222, 128, 0.45);
+  color: #86efac;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.mp-install-ios-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.mp-install-ios-box ol {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.mp-install-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .mp-install-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mp-install-card {
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-sub);
+}
+
+.mp-install-card b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.mp-install-card p {
+  margin: 0;
+}
+
+.mp-install-card.is-current {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: color-mix(in srgb, #f59e0b 10%, var(--bg-panel));
+}
+
+.mp-install-foot {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
 }

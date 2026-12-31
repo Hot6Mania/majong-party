@@ -44,6 +44,7 @@ import {
 import { bindAudioMixerEvents, renderAudioMixerHtml } from './audioMixerUi.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import { type LiveAiCoachMode, type LobbyMatchPrefs, saveLobbyPrefs } from './lobbyView.ts';
+import { isFullscreenActive, isStandalonePwa, toggleAppFullscreen } from './mobileViewport.ts';
 import { inspectAllModelStatuses } from './modelsView.ts';
 import { openYakuGuideModal } from './yakuGuideModal.ts';
 
@@ -2011,6 +2012,7 @@ export class McrTableViewController {
             <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showDealInBar ? 'is-on' : ''}" id="tb-dealin">방총률</button>
             <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="tb-roadmap" title="목표 역 어시스트 ON/OFF">목표 역</button>
             <button class="mp-btn mp-btn-sm mp-btn-yaku" id="tb-yaku-guide" title="단축키 Y">역 도감</button>
+            ${!isStandalonePwa() ? `<button class="mp-btn mp-btn-sm ${isFullscreenActive() ? 'is-on' : ''}" id="tb-fullscreen" title="전체화면 전환 (모바일 주소창 숨김)">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
             <button class="mp-btn mp-btn-sm" id="tb-feedback" title="대국 중 버그 제보 · 기능 건의 (Discord 전달)">피드백</button>
             <button class="mp-btn mp-btn-sm" id="tb-mute" title="마스터 음소거 전환">${playAudio.isAllMuted() ? '음소거' : '소리 켜짐'}</button>
           </div>
@@ -2348,6 +2350,15 @@ export class McrTableViewController {
     this.container.querySelector('#dock-roadmap')?.addEventListener('click', toggleYakuRoadmap);
     this.container.querySelector('#yr-hide-btn')?.addEventListener('click', toggleYakuRoadmap);
     this.container.querySelector('#tb-yaku-guide')?.addEventListener('click', () => openYakuGuideModal());
+    this.container.querySelector('#tb-fullscreen')?.addEventListener('click', () => {
+      void toggleAppFullscreen().then(() => {
+        const btn = this.container.querySelector<HTMLButtonElement>('#tb-fullscreen');
+        if (btn) {
+          btn.classList.toggle('is-on', isFullscreenActive());
+          btn.textContent = isFullscreenActive() ? '창모드' : '전체화면';
+        }
+      });
+    });
     this.container.querySelector('#tb-feedback')?.addEventListener('click', () => {
       openFeedbackModal({
         currentView: 'live_match',

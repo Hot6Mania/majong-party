@@ -49,6 +49,7 @@ import {
   saveTableAppearance,
 } from '../storage/tableAppearance.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
+import { isFullscreenActive, isStandalonePwa, toggleAppFullscreen } from './mobileViewport.ts';
 import { inspectAllModelStatuses } from './modelsView.ts';
 
 function esc(s: unknown): string {
@@ -911,6 +912,7 @@ export class PaipuViewerController {
             <button class="mp-btn mp-btn-sm ${this.fxEnabled ? 'is-on' : ''}" id="rv-fx-btn" title="복기 중 타패·보화·후로·화료 연출 재생 ON/OFF">${this.fxEnabled ? '연출 ON' : '연출 OFF'}</button>
             <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="rv-mode-btn">${is3d ? '3D 탁자' : '2D 탁자'}</button>
             <button class="mp-btn mp-btn-sm ${this.showReviewDrawer ? 'is-on' : ''}" id="rv-ai-drawer-btn">AI 복기 패널</button>
+            ${!isStandalonePwa() ? `<button class="mp-btn mp-btn-sm ${isFullscreenActive() ? 'is-on' : ''}" id="rv-fullscreen-btn" title="전체화면 전환 (모바일 주소창 숨김)">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
             <button class="mp-btn mp-btn-sm" id="rv-feedback-btn" title="복기 중 버그 제보 · 건의 (Discord 전달)">피드백</button>
           </div>
         </div>
@@ -1080,6 +1082,15 @@ export class PaipuViewerController {
     this.container.querySelector('#rv-ai-drawer-btn')?.addEventListener('click', () => {
       this.showReviewDrawer = !this.showReviewDrawer;
       this.render();
+    });
+    this.container.querySelector('#rv-fullscreen-btn')?.addEventListener('click', () => {
+      void toggleAppFullscreen().then(() => {
+        const btn = this.container.querySelector<HTMLButtonElement>('#rv-fullscreen-btn');
+        if (btn) {
+          btn.classList.toggle('is-on', isFullscreenActive());
+          btn.textContent = isFullscreenActive() ? '창모드' : '전체화면';
+        }
+      });
     });
     this.container.querySelector('#rv-feedback-btn')?.addEventListener('click', () => {
       openFeedbackModal({
