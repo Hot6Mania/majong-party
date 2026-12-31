@@ -13,6 +13,10 @@ const server = new OnlinePartyServer({
   dbPath: DB_PATH,
   adminApiKey: process.env.ADMIN_API_KEY,
   discordReportWebhookUrl: process.env.DISCORD_REPORT_WEBHOOK_URL,
+  discordClientId: process.env.DISCORD_CLIENT_ID,
+  discordClientSecret: process.env.DISCORD_CLIENT_SECRET,
+  discordRedirectUri: process.env.DISCORD_REDIRECT_URI,
+  frontendOrigin: process.env.FRONTEND_ORIGIN,
 });
 
 const actualPort = await server.listen(PORT, HOST);

@@ -9,6 +9,7 @@
  */
 
 import type { MatchLength } from '../mcr/mcrGame.ts';
+import { diagLog } from '../storage/diagLogger.ts';
 import type {
   ClientWsMessage,
   FriendRoomView,
@@ -251,6 +252,7 @@ export class OnlineClient {
           this.state.user = msg.user;
           this.state.onlineCount = msg.onlineCount;
           this.state.playingCount = msg.playingCount;
+          diagLog.info('online:ws_auth', `user=${msg.user.nickname}#${msg.user.nicknameTag} rating=${msg.user.rating}R`);
           this.emitState();
         } else if (msg.type === 'auth_error') {
           this.shouldMaintainConnection = false;
@@ -282,12 +284,13 @@ export class OnlineClient {
         }
       });
 
-      ws.addEventListener('close', () => {
+      ws.addEventListener('close', (ev) => {
         if (this.ws === ws) this.ws = null;
         if (this.pingTimer) {
           clearInterval(this.pingTimer);
           this.pingTimer = null;
         }
+        diagLog.warn('online:ws_close', `code=${ev.code} reconnect=${this.shouldMaintainConnection}`);
         this.state.connected = false;
         this.state.wsState = this.shouldMaintainConnection ? 'reconnecting' : 'disconnected';
         this.emitState();
@@ -362,32 +365,50 @@ export class OnlineClient {
     return { ok: false, error: res.error || '계정 생성에 실패했어요.' };
   }
 
-  async loginWithEmail(email: string, password: string): Promise<{ ok: true; user: OnlineUserProfile } | { ok: false; error: string }> {
-    const res = await this.apiRequest<{ ok: boolean; token?: string; user?: OnlineUserProfile; error?: string }>(
-      '/api/auth/login',
-      { method: 'POST', body: { email, password }, auth: false },
-    );
-    if (res.ok && res.token && res.user) {
-      this.setToken(res.token);
-      this.state.user = res.user;
-      this.emitState();
-      this.connect();
-      return { ok: true, user: res.user };
+  async getAuthProviders(): Promise<{ discordEnabled: boolean }> {
+    try {
+      const res = await this.apiRequest<{ ok?: boolean; discordEnabled?: boolean }>('/api/auth/providers', {
+        auth: false,
+      });
+      return { discordEnabled: Boolean(res.discordEnabled) };
+    } catch {
+      return { discordEnabled: false };
     }
-    return { ok: false, error: res.error || '로그인에 실패했어요.' };
   }
 
-  async linkEmail(email: string, password: string): Promise<{ ok: true; user: OnlineUserProfile } | { ok: false; error: string }> {
-    const res = await this.apiRequest<{ ok: boolean; user?: OnlineUserProfile; error?: string }>(
-      '/api/auth/link/email',
-      { method: 'POST', body: { email, password } },
-    );
-    if (res.ok && res.user) {
-      this.state.user = res.user;
-      this.emitState();
-      return { ok: true, user: res.user };
+  /** Redirect user to OCI Server Discord OAuth2 start endpoint (login or upgrade guest account). */
+  startDiscordAuth(mode: 'login' | 'link'): void {
+    if (typeof window === 'undefined') return;
+    const base = resolveOnlineApiBaseUrl();
+    const params = new URLSearchParams();
+    params.set('return_origin', window.location.origin);
+    if (mode === 'link' && this.token) {
+      params.set('link_token', this.token);
     }
-    return { ok: false, error: res.error || '계정 연동에 실패했어요.' };
+    window.location.href = `${base}/api/auth/discord/start?${params.toString()}`;
+  }
+
+  /** Consume `#discord_token=...` or `#discord_error=...` from URL hash after OAuth redirect. */
+  consumeDiscordAuthCallbackFromHash(): { tokenApplied?: boolean; error?: string } {
+    if (typeof window === 'undefined') return {};
+    const hash = window.location.hash || '';
+    if (!hash.includes('discord_token=') && !hash.includes('discord_error=')) return {};
+    const params = new URLSearchParams(hash.replace(/^#/, ''));
+    const token = params.get('discord_token');
+    const error = params.get('discord_error');
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch {
+      // ignore
+    }
+    if (token) {
+      this.setToken(token);
+      return { tokenApplied: true };
+    }
+    if (error) {
+      return { error };
+    }
+    return {};
   }
 
   async refreshMe(): Promise<OnlineUserProfile | null> {

@@ -22,12 +22,12 @@ import type {
 import type { TierCode } from './tierMeta.ts';
 
 export const ONLINE_STAMPS = [
-  { id: 'hello', label: '안녕하세요!', emoji: '👋' },
-  { id: 'nice', label: '좋은 수예요!', emoji: '👏' },
-  { id: 'thanks', label: '감사합니다', emoji: '🙇' },
-  { id: 'sweat', label: '큰일났다…', emoji: '💦' },
-  { id: 'think', label: '고민 중…', emoji: '🤔' },
-  { id: 'gg', label: '수고하셨습니다', emoji: '🍵' },
+  { id: 'hello', label: '잘 부탁드립니다', icon: 'stamp_hello' },
+  { id: 'nice', label: '좋은 수입니다', icon: 'stamp_nice' },
+  { id: 'thanks', label: '감사합니다', icon: 'stamp_thanks' },
+  { id: 'sweat', label: '아찔하네요', icon: 'stamp_sweat' },
+  { id: 'think', label: '잠시 장고 중', icon: 'stamp_think' },
+  { id: 'gg', label: '수고하셨습니다', icon: 'stamp_gg' },
 ] as const;
 
 export type OnlineStampId = (typeof ONLINE_STAMPS)[number]['id'];
@@ -189,11 +189,22 @@ export interface WireMcrTableSnapshot extends Omit<McrTableSnapshot, 'discardTen
   discardTenpaiEntries: Array<[number, McrTableSnapshot['discardTenpaiMap'] extends Map<number, infer V> ? V : never]>;
 }
 
+export interface SealedCryptoEnvelope {
+  /** Base64 RSA-OAEP-256 encrypted 32-byte AES-GCM key */
+  encKey: string;
+  /** Base64 12-byte AES-GCM IV */
+  iv: string;
+  /** Base64 AES-256-GCM ciphertext + 16-byte auth tag */
+  ciphertext: string;
+}
+
 /** Client -> Server WebSocket Messages */
 export type ClientWsMessage =
   | { type: 'auth'; token: string }
   | { type: 'ping'; clientTs: number }
-  | { type: 'queue_join'; lengths: MatchLength[]; tournamentId?: string }
+  | { type: 'ai_worker_register'; publicKeySpki: string; installedNeuralModels: string[] }
+  | { type: 'ai_compute_res'; matchId: string; jobId: string; envelope: SealedCryptoEnvelope }
+  | { type: 'queue_join'; lengths: MatchLength[]; tournamentId?: string; installedNeuralModels?: string[] }
   | { type: 'queue_leave' }
   | { type: 'ready_check_reply'; proposalId: string; accept: boolean }
   | { type: 'ai_fill_reply'; proposalId: string; accept: boolean }
@@ -209,7 +220,22 @@ export type ClientWsMessage =
 
 /** Server -> Client WebSocket Messages */
 export type ServerWsMessage =
-  | { type: 'auth_ok'; user: OnlineUserProfile; serverNow: number; onlineCount: number; playingCount: number }
+  | {
+      type: 'auth_ok';
+      user: OnlineUserProfile;
+      serverNow: number;
+      onlineCount: number;
+      playingCount: number;
+      serverPublicKeySpki?: string;
+    }
+  | {
+      type: 'ai_compute_req';
+      matchId: string;
+      jobId: string;
+      aiSeat: number;
+      preferredModelId: string;
+      envelope: SealedCryptoEnvelope;
+    }
   | { type: 'auth_error'; error: string }
   | { type: 'pong'; clientTs: number; serverNow: number }
   | { type: 'error'; code: string; message: string }

@@ -44,6 +44,7 @@ import {
 import { bindAudioMixerEvents, renderAudioMixerHtml } from './audioMixerUi.ts';
 import { onlineClient } from '../online/onlineClient.ts';
 import { ONLINE_STAMPS } from '../online/protocol.ts';
+import { renderRippleIcon } from '../online/rippleIcons.ts';
 import { getTierByCode } from '../online/tierMeta.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import { type LiveAiCoachMode, type LobbyMatchPrefs, saveLobbyPrefs } from './lobbyView.ts';
@@ -1817,23 +1818,23 @@ export class McrTableViewController {
             <div class="rp-stamp-grid">
               ${ONLINE_STAMPS.map(
                 (st) =>
-                  `<button type="button" class="mp-btn mp-btn-sm rp-stamp-btn" data-send-stamp="${st.id}" title="${esc(st.label)}">${st.emoji} ${esc(st.label)}</button>`,
+                  `<button type="button" class="mp-btn mp-btn-sm rp-stamp-btn" data-send-stamp="${st.id}" title="${esc(st.label)}">${renderRippleIcon(st.icon, 14)} <span>${esc(st.label)}</span></button>`,
               ).join('')}
             </div>
           </div>`
         : '';
       const playersCardHtml = `
         <div class="rp-quick-card">
-          <div class="rp-sec-title">참가 플레이어 ${snap.spectatorCount ? `· 👁️ ${snap.spectatorCount}` : ''}</div>
+          <div class="rp-sec-title">참가 플레이어 ${snap.spectatorCount ? `· 관전 ${snap.spectatorCount}` : ''}</div>
           <div class="rp-online-seats">
             ${snap.seats
               .map((st) => {
                 const tier = st.tierCode ? getTierByCode(st.tierCode) : null;
                 const connBadge =
                   st.connectionState === 'disconnected'
-                    ? '<span class="rp-conn-tag is-bolt">⚡ 번개맨</span>'
+                    ? `<span class="rp-conn-tag is-bolt">${renderRippleIcon('bolt', 11)} 끊김</span>`
                     : st.connectionState === 'afk'
-                      ? '<span class="rp-conn-tag is-afk">💤 AFK</span>'
+                      ? `<span class="rp-conn-tag is-afk">${renderRippleIcon('afk', 11)} AFK</span>`
                       : st.connectionState === 'reconnecting'
                         ? '<span class="rp-conn-tag is-reconn">재접속</span>'
                         : '';
@@ -2037,13 +2038,13 @@ export class McrTableViewController {
     if (snap.wsConnectionState === 'reconnecting' || snap.wsConnectionState === 'disconnected') {
       parts.push(`
         <div class="mcr-online-banner is-warn">
-          ⚡ 서버와 재접속 중이에요… (연결 끊김 시 자동 화료 · 빠른 쯔모기리로 대국이 보호됩니다)
+          ${renderRippleIcon('bolt', 15)} <span>서버와 재접속 중이에요… (연결 끊김 시 자동 화료 · 빠른 쯔모기리로 대국이 보호됩니다)</span>
         </div>
       `);
     } else if (!snap.isSpectator && snap.seats[snap.viewerSeat]?.connectionState === 'afk') {
       parts.push(`
         <div class="mcr-online-banner is-afk">
-          <span>💤 자리비움 자동 대행 중 (빠른 쯔모기리 · 자동 화료)</span>
+          ${renderRippleIcon('afk', 15)} <span>자리비움 자동 대행 중 (빠른 쯔모기리 · 자동 화료)</span>
           <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="btn-cancel-afk">복귀하기</button>
         </div>
       `);
@@ -2054,7 +2055,7 @@ export class McrTableViewController {
       const delayMin = Math.round((snap.spectateDelaySec ?? 600) / 60);
       parts.push(`
         <div class="mcr-spectate-bar">
-          <span class="sp-badge">👁️ ${delayMin > 0 ? `${delayMin}분 딜레이 관전` : '실시간 관전'} · ${snap.spectatorCount ?? 1}명</span>
+          <span class="sp-badge">${renderRippleIcon('spectate', 14)} ${delayMin > 0 ? `${delayMin}분 딜레이 관전` : '실시간 관전'} · ${snap.spectatorCount ?? 1}명</span>
           <div class="sp-controls">
             <button type="button" class="mp-btn mp-btn-xs ${snap.spectateRevealAll ? 'is-on' : ''}" id="sp-toggle-reveal">${snap.spectateRevealAll ? '4인 손패 공개 ON' : '손패 숨김'}</button>
             <div class="mp-seg-group">
@@ -2065,7 +2066,7 @@ export class McrTableViewController {
                 )
                 .join('')}
             </div>
-            <button type="button" class="mp-btn mp-btn-xs" id="sp-toggle-pause">${snap.spectatePaused ? '▶ 재생' : '⏸ 일시정지'}</button>
+            <button type="button" class="mp-btn mp-btn-xs" id="sp-toggle-pause">${snap.spectatePaused ? '재생' : '일시정지'}</button>
             <button type="button" class="mp-btn mp-btn-xs" id="sp-toggle-speed">${(snap.spectateSpeed ?? 1) >= 2 ? '2×' : '1×'}</button>
           </div>
         </div>
@@ -2095,7 +2096,7 @@ export class McrTableViewController {
         const posCls = rel === 0 ? 'pos-self' : rel === 1 ? 'pos-right' : rel === 2 ? 'pos-top' : 'pos-left';
         parts.push(`
           <div class="mcr-stamp-bubble ${posCls}">
-            <span class="sb-ico">${stampDef.emoji}</span>
+            <span class="sb-ico">${renderRippleIcon(stampDef.icon, 15)}</span>
             <span class="sb-txt">${esc(stampDef.label)}</span>
           </div>
         `);
@@ -2109,17 +2110,17 @@ export class McrTableViewController {
         const tier = st.tierCode ? getTierByCode(st.tierCode) : null;
         const canSocial = st.isHuman && st.userId && st.seat !== snap.viewerSeat;
         const reportCats: Array<[typeof this.seatReportCategory, string]> = [
-          ['stall', '⏳ 고의 지연 (시간 끌기)'],
-          ['cheat', '🚨 부정행위 의심'],
-          ['abandon', '⚡ 고의 탈주 · 방해'],
-          ['nickname', '🚫 부적절한 닉네임'],
-          ['other', '💬 기타 사유'],
+          ['stall', '고의 지연 (시간 끌기)'],
+          ['cheat', '부정행위 의심'],
+          ['abandon', '고의 탈주 · 방해'],
+          ['nickname', '부적절한 닉네임'],
+          ['other', '기타 사유'],
         ];
         parts.push(`
           <div class="mcr-seat-popover" id="mcr-seat-popover">
             <div class="spop-head">
               <strong>${esc(st.name)}</strong>
-              <button type="button" class="mp-icon-btn" id="spop-close">✕</button>
+              <button type="button" class="mp-icon-btn" id="spop-close" aria-label="닫기">×</button>
             </div>
             <div class="spop-meta">
               <span>${WIND_NAMES_KO[st.seat]}가</span>
@@ -2129,8 +2130,8 @@ export class McrTableViewController {
             ${
               canSocial
                 ? `<div class="spop-actions">
-                    <button type="button" class="mp-btn mp-btn-sm" id="spop-add-friend" data-uid="${esc(st.userId)}">👥 친구 요청</button>
-                    <button type="button" class="mp-btn mp-btn-sm mp-btn-danger ${this.seatReportExpanded ? 'is-open' : ''}" id="spop-toggle-report">🚨 신고하기 ${this.seatReportExpanded ? '▴' : '▾'}</button>
+                    <button type="button" class="mp-btn mp-btn-sm" id="spop-add-friend" data-uid="${esc(st.userId)}">${renderRippleIcon('friends', 14)} 친구 요청</button>
+                    <button type="button" class="mp-btn mp-btn-sm mp-btn-danger ${this.seatReportExpanded ? 'is-open' : ''}" id="spop-toggle-report">${renderRippleIcon('report', 14)} 신고하기 ${this.seatReportExpanded ? '▴' : '▾'}</button>
                   </div>
                   ${
                     this.seatReportExpanded
@@ -2246,9 +2247,9 @@ export class McrTableViewController {
             const tier = isOnline && st.tierCode ? getTierByCode(st.tierCode) : null;
             const connTag =
               st.connectionState === 'disconnected'
-                ? `<span class="mcr-conn-bolt" title="네트워크 끊김 · 자동화료 및 빠른 쯔모기리 중">⚡</span>`
+                ? `<span class="mcr-conn-bolt" title="네트워크 끊김 · 자동화료 및 빠른 쯔모기리 중">${renderRippleIcon('bolt', 12)}</span>`
                 : st.connectionState === 'afk'
-                  ? `<span class="mcr-conn-afk" title="자리비움 자동 대행 중">💤</span>`
+                  ? `<span class="mcr-conn-afk" title="자리비움 자동 대행 중">${renderRippleIcon('afk', 12)}</span>`
                   : st.connectionState === 'reconnecting'
                     ? `<span class="mcr-conn-reconn" title="재접속 대기 중">…</span>`
                     : '';

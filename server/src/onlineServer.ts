@@ -9,18 +9,20 @@
  *  - Season 0 (`S0 · 프리시즌`) rating/stats atomic settlement & gzipped paipu persistence
  */
 
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
-import type { MatchLength } from '../../src/mcr/mcrGame.ts';
+import type { MatchLength, McrLegalAction } from '../../src/mcr/mcrGame.ts';
 import type {
   ClientWsMessage,
   OnlineUserProfile,
   PresenceStatus,
+  SealedCryptoEnvelope,
   ServerWsMessage,
 } from '../../src/online/protocol.ts';
 import { CURRENT_SEASON, INITIAL_RATING, INITIAL_TIER_CODE } from '../../src/online/tierMeta.ts';
-import type { OnlineMatchMode } from '../../src/session/types.ts';
+import type { AiDecisionContext, OnlineMatchMode } from '../../src/session/types.ts';
 import { AuthService } from './auth/authService.ts';
+import { ServerAiCryptoBox } from './crypto/aiEnvelope.ts';
 import { OnlineDatabase } from './db/database.ts';
 import { OnlineMatchmaker, type MatchmakerConfig } from './game/matchmaker.ts';
 import {
@@ -81,6 +83,10 @@ export interface OnlineServerOptions {
   dbPath?: string;
   adminApiKey?: string;
   discordReportWebhookUrl?: string;
+  discordClientId?: string;
+  discordClientSecret?: string;
+  discordRedirectUri?: string;
+  frontendOrigin?: string;
   matchmakerConfig?: Partial<MatchmakerConfig>;
   roomTimingOverride?: Partial<OnlineRoomTimingConfig>;
   allowedOrigins?: string[];
@@ -102,14 +108,31 @@ export class OnlinePartyServer {
   readonly matchmaker: OnlineMatchmaker;
   readonly friendRooms: FriendRoomManager;
   readonly spectators: SpectatorRelay;
+  readonly aiCrypto: ServerAiCryptoBox;
   readonly httpServer: HttpServer;
 
   private readonly allowedOrigins: Set<string>;
   private readonly adminApiKey: string;
+  private readonly discordClientId: string;
+  private readonly discordClientSecret: string;
+  private readonly discordRedirectUri: string;
+  private readonly frontendOrigin: string;
   private readonly roomTimingOverride?: Partial<OnlineRoomTimingConfig>;
+  private oauthStates = new Map<string, { linkUserId?: string; returnOrigin: string; expiresAt: number }>();
 
   private socketsById = new Map<string, AuthedSocketState>();
   private userToSocket = new Map<string, ManagedWsSocket>();
+  private aiWorkers = new Map<string, { publicKeySpki: string; installedNeuralModels: string[] }>();
+  private pendingAiJobs = new Map<
+    string,
+    {
+      matchId: string;
+      workerUserId: string;
+      resolve: (action: McrLegalAction | null) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+  private aiDelegateCursor = 0;
   private activeMatches = new Map<string, OnlineMatchRoom>();
   private userToActiveMatch = new Map<string, string>();
   private startedAt = Date.now();
@@ -122,9 +145,24 @@ export class OnlinePartyServer {
   constructor(opts: OnlineServerOptions = {}) {
     this.allowedOrigins = new Set([...DEFAULT_ALLOWED_ORIGINS, ...(opts.allowedOrigins ?? [])]);
     this.adminApiKey = (opts.adminApiKey ?? process.env.ADMIN_API_KEY ?? '').trim();
+    this.discordClientId = (opts.discordClientId ?? process.env.DISCORD_CLIENT_ID ?? '').trim();
+    this.discordClientSecret = (opts.discordClientSecret ?? process.env.DISCORD_CLIENT_SECRET ?? '').trim();
+    this.discordRedirectUri = (
+      opts.discordRedirectUri ??
+      process.env.DISCORD_REDIRECT_URI ??
+      'https://mp-api.cnabe.stream/api/auth/discord/callback'
+    ).trim();
+    this.frontendOrigin = (
+      opts.frontendOrigin ??
+      process.env.FRONTEND_ORIGIN ??
+      'https://mahjong-party.cnabe.stream'
+    )
+      .trim()
+      .replace(/\/+$/, '');
     this.roomTimingOverride = opts.roomTimingOverride;
 
     this.db = new OnlineDatabase(opts.dbPath ?? ':memory:');
+    this.aiCrypto = new ServerAiCryptoBox();
     this.auth = new AuthService(this.db, {
       getActiveMatchIdForUser: (uid) => this.userToActiveMatch.get(uid) ?? null,
     });
@@ -345,12 +383,19 @@ export class OnlinePartyServer {
         };
       }
       const aiIdx = slot.aiIdx ?? 0;
+      // Ranked AI fill STRICTLY uses 고급/최상급 deep-learning neural models (NEVER heuristic bots!)
+      const rankedNeuralPool = [
+        { id: 'kdens-s0', label: '고급 AI · KDens' },
+        { id: 'mars-transformer-ppo', label: '고급 AI · Mars' },
+        { id: 'arthals-resnet20', label: '고급 AI · Arthals' },
+      ];
+      const chosenNeural = rankedNeuralPool[aiIdx % rankedNeuralPool.length];
       return {
         playerIdx,
-        name: `작연 AI ${aiIdx + 1}`,
+        name: chosenNeural.label,
         voiceId: AI_VOICES[(playerIdx + 1) % 4],
         isHuman: false,
-        aiModelId: 'builtin-tactical',
+        aiModelId: chosenNeural.id,
         rating: avgRating,
         tierCode: INITIAL_TIER_CODE,
         rankedGames: 0,
@@ -425,6 +470,7 @@ export class OnlinePartyServer {
         onCheckpoint: (mid, stateJson) => this.db.saveActiveCheckpoint(mid, stateJson),
         getSpectatorCount: (mid) => this.spectators.getSpectatorCount(mid),
         onMatchFinished: (payload) => this.handleMatchFinalized(payload),
+        requestDelegatedNeuralMove: (req) => this.delegateNeuralAiCompute(req),
       },
     });
 
@@ -452,6 +498,66 @@ export class OnlinePartyServer {
 
     room.start();
     return matchId;
+  }
+
+  /**
+   * Distribute a high-tier neural AI inference job to one of the match's connected human clients
+   * using two-way RSA-OAEP-256 + AES-256-GCM public-key encryption (round-robin failover).
+   */
+  private async delegateNeuralAiCompute(params: {
+    matchId: string;
+    aiSeat: number;
+    preferredModelId: string;
+    ctx: AiDecisionContext;
+    candidateUserIds: string[];
+  }): Promise<McrLegalAction | null> {
+    const eligible = params.candidateUserIds.filter((uid) => {
+      const w = this.aiWorkers.get(uid);
+      return Boolean(w && w.publicKeySpki && w.installedNeuralModels.length > 0 && this.userToSocket.has(uid));
+    });
+    if (eligible.length === 0) return null;
+
+    const startOffset = this.aiDelegateCursor++ % eligible.length;
+    for (let attempt = 0; attempt < eligible.length; attempt++) {
+      const workerUserId = eligible[(startOffset + attempt) % eligible.length];
+      const worker = this.aiWorkers.get(workerUserId);
+      if (!worker) continue;
+
+      const jobId = randomUUID();
+      let envelope: SealedCryptoEnvelope;
+      try {
+        envelope = this.aiCrypto.sealWithPublicKey(worker.publicKeySpki, {
+          jobId,
+          ctx: params.ctx,
+        });
+      } catch {
+        continue;
+      }
+
+      const action = await new Promise<McrLegalAction | null>((resolve) => {
+        const timer = setTimeout(() => {
+          this.pendingAiJobs.delete(jobId);
+          resolve(null);
+        }, 5_500);
+        this.pendingAiJobs.set(jobId, {
+          matchId: params.matchId,
+          workerUserId,
+          resolve,
+          timer,
+        });
+        this.sendToUser(workerUserId, {
+          type: 'ai_compute_req',
+          matchId: params.matchId,
+          jobId,
+          aiSeat: params.aiSeat,
+          preferredModelId: params.preferredModelId,
+          envelope,
+        });
+      });
+
+      if (action) return action;
+    }
+    return null;
   }
 
   private handleMatchFinalized(payload: OnlineMatchFinalizedPayload): void {
@@ -602,6 +708,7 @@ export class OnlinePartyServer {
             serverNow: Date.now(),
             onlineCount: this.userToSocket.size,
             playingCount: this.userToActiveMatch.size,
+            serverPublicKeySpki: this.aiCrypto.publicKeySpkiBase64,
           } satisfies ServerWsMessage),
         );
 
@@ -631,6 +738,15 @@ export class OnlinePartyServer {
       if (currentWs?.id !== ws.id) return;
 
       this.userToSocket.delete(state.userId);
+      this.aiWorkers.delete(state.userId);
+      // Fail over any in-flight AI compute jobs assigned to this disconnected worker immediately
+      for (const [jid, job] of this.pendingAiJobs.entries()) {
+        if (job.workerUserId === state.userId) {
+          clearTimeout(job.timer);
+          this.pendingAiJobs.delete(jid);
+          job.resolve(null);
+        }
+      }
       this.matchmaker.dequeue(state.userId);
       this.spectators.unsubscribe(state.userId);
 
@@ -646,6 +762,47 @@ export class OnlinePartyServer {
 
   private handleAuthedWsMessage(userId: string, msg: ClientWsMessage): void {
     switch (msg.type) {
+      case 'ai_worker_register': {
+        const spki = String(msg.publicKeySpki || '').trim();
+        const neuralOnly = Array.isArray(msg.installedNeuralModels)
+          ? msg.installedNeuralModels
+              .map((id) => String(id || '').trim())
+              .filter((id) => id.length > 0 && !id.startsWith('builtin-'))
+          : [];
+        if (spki.length > 100 && spki.length < 4096) {
+          this.aiWorkers.set(userId, {
+            publicKeySpki: spki,
+            installedNeuralModels: neuralOnly.slice(0, 24),
+          });
+        }
+        return;
+      }
+      case 'ai_compute_res': {
+        const job = this.pendingAiJobs.get(msg.jobId);
+        if (!job || job.workerUserId !== userId || job.matchId !== msg.matchId) return;
+        clearTimeout(job.timer);
+        this.pendingAiJobs.delete(msg.jobId);
+        try {
+          const decrypted = this.aiCrypto.unsealWithServerPrivateKey<{
+            jobId: string;
+            chosen?: McrLegalAction;
+            modelId?: string;
+          }>(msg.envelope);
+          if (
+            decrypted.jobId === msg.jobId &&
+            decrypted.chosen &&
+            decrypted.modelId &&
+            !String(decrypted.modelId).startsWith('builtin-')
+          ) {
+            job.resolve(decrypted.chosen);
+            return;
+          }
+        } catch {
+          // Invalid/tampered envelope -> fail over to next worker
+        }
+        job.resolve(null);
+        return;
+      }
       case 'queue_join': {
         const user = this.auth.getProfileById(userId);
         if (!user) return;
@@ -797,7 +954,16 @@ export class OnlinePartyServer {
         return;
       }
 
-      // Auth routes
+      // Auth providers availability
+      if (method === 'GET' && url.pathname === '/api/auth/providers') {
+        this.sendJson(req, res, 200, {
+          ok: true,
+          discordEnabled: Boolean(this.discordClientId && this.discordClientSecret),
+        });
+        return;
+      }
+
+      // Auth routes (Guest instant start + Discord OAuth2 Login / Account Link)
       if (method === 'POST' && url.pathname === '/api/auth/guest') {
         const body = await this.readJsonBody(req);
         const r = this.auth.createGuestAccount({
@@ -809,14 +975,121 @@ export class OnlinePartyServer {
         return;
       }
 
-      if (method === 'POST' && url.pathname === '/api/auth/login') {
-        const body = await this.readJsonBody(req);
-        const r = this.auth.loginWithEmail({
-          email: body.email,
-          password: body.password,
-          deviceLabel: body.deviceLabel,
+      if (method === 'GET' && url.pathname === '/api/auth/discord/start') {
+        const rawReturn = (url.searchParams.get('return_origin') || '').trim().replace(/\/+$/, '');
+        const safeReturn =
+          rawReturn && this.isOriginAllowed(rawReturn) ? rawReturn : this.frontendOrigin;
+        if (!this.discordClientId || !this.discordClientSecret) {
+          res.writeHead(302, {
+            Location: `${safeReturn}/online#discord_error=${encodeURIComponent('Discord 로그인이 아직 서버에 설정되지 않았어요. (DISCORD_CLIENT_ID 필요)')}`,
+          });
+          res.end();
+          return;
+        }
+        let linkUserId: string | undefined;
+        const linkToken = url.searchParams.get('link_token') || '';
+        if (linkToken) {
+          const verified = this.auth.authenticateToken(linkToken);
+          if (verified.ok) linkUserId = verified.user.id;
+        }
+        const state = randomBytes(20).toString('base64url');
+        const now = Date.now();
+        // Prune expired OAuth states
+        for (const [k, v] of this.oauthStates.entries()) {
+          if (v.expiresAt < now) this.oauthStates.delete(k);
+        }
+        this.oauthStates.set(state, {
+          linkUserId,
+          returnOrigin: safeReturn,
+          expiresAt: now + 10 * 60_000,
         });
-        this.sendJson(req, res, r.ok ? 200 : 401, r);
+        const authUrl = new URL('https://discord.com/api/oauth2/authorize');
+        authUrl.searchParams.set('client_id', this.discordClientId);
+        authUrl.searchParams.set('redirect_uri', this.discordRedirectUri);
+        authUrl.searchParams.set('response_type', 'code');
+        authUrl.searchParams.set('scope', 'identify');
+        authUrl.searchParams.set('state', state);
+        res.writeHead(302, { Location: authUrl.toString() });
+        res.end();
+        return;
+      }
+
+      if (method === 'GET' && url.pathname === '/api/auth/discord/callback') {
+        const stateKey = url.searchParams.get('state') || '';
+        const st = this.oauthStates.get(stateKey);
+        this.oauthStates.delete(stateKey);
+        const returnOrigin = st?.returnOrigin || this.frontendOrigin;
+        const redirectErr = (message: string) => {
+          res.writeHead(302, {
+            Location: `${returnOrigin}/online#discord_error=${encodeURIComponent(message)}`,
+          });
+          res.end();
+        };
+
+        if (!st || st.expiresAt < Date.now()) {
+          redirectErr('Discord 인증 세션이 만료되었어요. 다시 시도해 주세요.');
+          return;
+        }
+        const code = url.searchParams.get('code') || '';
+        if (!code) {
+          redirectErr('Discord 로그인이 취소되었어요.');
+          return;
+        }
+        try {
+          const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              client_id: this.discordClientId,
+              client_secret: this.discordClientSecret,
+              grant_type: 'authorization_code',
+              code,
+              redirect_uri: this.discordRedirectUri,
+            }),
+          });
+          if (!tokenRes.ok) {
+            redirectErr('Discord 토큰 교환에 실패했어요.');
+            return;
+          }
+          const tokenJson = (await tokenRes.json()) as { access_token?: string };
+          if (!tokenJson.access_token) {
+            redirectErr('Discord 액세스 토큰을 받지 못했어요.');
+            return;
+          }
+          const meRes = await fetch('https://discord.com/api/users/@me', {
+            headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+          });
+          if (!meRes.ok) {
+            redirectErr('Discord 프로필 조회에 실패했어요.');
+            return;
+          }
+          const meJson = (await meRes.json()) as {
+            id?: string;
+            global_name?: string;
+            username?: string;
+          };
+          if (!meJson.id) {
+            redirectErr('Discord 사용자 ID를 확인할 수 없어요.');
+            return;
+          }
+          const upsert = this.auth.upsertOAuthIdentity({
+            provider: 'discord',
+            providerSubject: meJson.id,
+            linkToUserId: st.linkUserId,
+            fallbackNickname: meJson.global_name || meJson.username || '작연유저',
+            deviceLabel: 'discord',
+          });
+          if (!upsert.ok) {
+            redirectErr(upsert.error);
+            return;
+          }
+          res.writeHead(302, {
+            Location: `${returnOrigin}/online#discord_token=${encodeURIComponent(upsert.token)}`,
+          });
+          res.end();
+        } catch {
+          redirectErr('Discord 인증 처리 중 오류가 발생했어요.');
+        }
         return;
       }
 
@@ -872,13 +1145,6 @@ export class OnlinePartyServer {
 
       if (method === 'GET' && url.pathname === '/api/auth/me') {
         this.sendJson(req, res, 200, { ok: true, user });
-        return;
-      }
-
-      if (method === 'POST' && url.pathname === '/api/auth/link/email') {
-        const body = await this.readJsonBody(req);
-        const r = this.auth.linkEmailPassword({ userId: user.id, email: body.email, password: body.password });
-        this.sendJson(req, res, r.ok ? 200 : 400, r);
         return;
       }
 

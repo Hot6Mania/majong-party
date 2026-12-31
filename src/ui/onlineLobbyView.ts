@@ -1,34 +1,45 @@
 /**
  * Dedicated Online Multiplayer Lobby (`온라인 대전 로비`) for 작연(雀宴 · Mahjong Party).
  *
- * Layout inspired by Mahjong Soul (`스크린샷 2027-01-01 020650.png`) adapted to Jakyeon:
- *  - Top-left: Tier crest emblem + Season 0 badge + Nickname + Rating progress
- *  - Top-right: Live server status + Rankings + Notifications + Return to AI Lobby
- *  - Left stage: Character persona showcase (4 voice actors) + interactive dialogue & voice
- *  - Right banners: 3 prominent shrine-style banners (`단위전` · `대회전` · `우인전`)
- *  - Bottom dock: `친구` · `관전 (10분 딜레이)` · `패보` · `순위` · `프로필`
- *  - Floating overlays: Ranked queue bar, 15s Ready Check, 2-min (120s) AI-fill consent, Friend invite toast
+ * Visual Philosophy (`docs/UI_PHILOSOPHY.md`):
+ *  - Still Water Concentric Ripples (`.settle-pond-ripples` physics) + Ivory Calligraphy & Vermilion Hanko Seal
+ *  - ZERO Unicode Emojis — bespoke calligraphy-ripple PNGs (`public/online/*.png`), official Jakyeon logo,
+ *    and concentric hairline SVGs (`src/online/rippleIcons.ts`)
+ *  - Scene-based full-stage navigation (Home -> Ranked / Tournament / Friend Room / Friends / Spectate / Paipu / Rank / Profile)
+ *    instead of stacked popups, with in-place DOM stat updates so open forms never reset!
+ *  - Guest instant start + Discord OAuth2 login & account linking (no email/password)
  */
 
 import { MATCH_LENGTH_LABELS, type MatchLength } from '../mcr/mcrGame.ts';
-import { onlineClient, type OnlineClientState } from '../online/onlineClient.ts';
+import {
+  type RankedNeuralReadiness,
+  inspectRankedNeuralReadiness,
+} from '../online/localAiComputeWorker.ts';
+import {
+  onlineClient,
+  type OnlineClientState,
+  type OnlineLeaderboardItem,
+} from '../online/onlineClient.ts';
+import { downloadRemoteModelToVault } from '../storage/mcrModelVault.ts';
+import { openFeedbackModal } from './feedbackModal.ts';
 import type {
   FriendRoomView,
+  FriendSummary,
   OnlinePaipuDetailResponse,
+  OnlinePaipuSummary,
   ServerWsMessage,
   SpectateMatchSummary,
   TournamentSummary,
 } from '../online/protocol.ts';
-import { CURRENT_SEASON, computeTierProgress, getTierByCode, renderTierEmblemSvg } from '../online/tierMeta.ts';
+import { renderRippleIcon } from '../online/rippleIcons.ts';
+import {
+  CURRENT_SEASON,
+  computeTierProgress,
+  getTierByCode,
+  renderTierEmblemSvg,
+} from '../online/tierMeta.ts';
 import { CHARACTER_VOICES, playAudio } from '../render/playAudio.ts';
 import type { OnlineMatchMode } from '../session/types.ts';
-import {
-  openOnlineFriendsModal,
-  openOnlineLeaderboardModal,
-  openOnlinePaipuModal,
-  openOnlineProfileModal,
-  openOnlineSpectateModal,
-} from './onlineSocialModals.ts';
 
 function esc(s: unknown): string {
   return String(s ?? '')
@@ -38,42 +49,49 @@ function esc(s: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
-const CHARACTER_PERSONAS: Record<
-  string,
-  { name: string; title: string; line: string; accent: string; badge: string }
-> = {
-  zundamon: {
-    name: '즌다몬',
-    title: '청풍의 국표 수행자',
-    line: '오늘도 국표 마작 수행을 시작하죠! 일장전 한 판 가볼까요?',
-    accent: '#22c55e',
-    badge: '枝',
-  },
-  kasukabe_tsumugi: {
-    name: '츠무기',
-    title: '명랑한 작연의 안내인',
-    line: '레이팅도 좋고 친구들과 우인전도 최고예요! 준비되셨나요?',
-    accent: '#f59e0b',
-    badge: '紬',
-  },
-  shikoku_metan: {
-    name: '메탄',
-    title: '홍염의 승부사',
-    line: '81역의 정점을 향해— 시즌 0 작성(雀聖)의 자리를 노려 보죠.',
-    accent: '#ec4899',
-    badge: '紅',
-  },
-  meimei_himari: {
-    name: '히마리',
-    title: '침착한 수읽기의 달인',
-    line: '5+20초의 긴장감 속에서 냉정한 수읽기를 보여 주세요.',
-    accent: '#8b5cf6',
-    badge: '陽',
-  },
+function fmtDate(ts: number): string {
+  try {
+    return new Date(ts).toLocaleString('ko-KR', {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+export type OnlineLobbyScene =
+  | 'home'
+  | 'ranked'
+  | 'tournament'
+  | 'tournament_create'
+  | 'friend_hub'
+  | 'friend_room'
+  | 'friends'
+  | 'spectate'
+  | 'paipu'
+  | 'rank'
+  | 'profile';
+
+const SCENE_TITLES: Record<OnlineLobbyScene, string> = {
+  home: '온라인 대전',
+  ranked: '단위전 · 5+20초',
+  tournament: '대회전',
+  tournament_create: '새 대회 개설',
+  friend_hub: '우인전',
+  friend_room: '우인전 대기실',
+  friends: '친구',
+  spectate: '실시간 관전 · 10분 딜레이',
+  paipu: '온라인 패보 · AI 복기',
+  rank: `${CURRENT_SEASON.fullLabelKo} 순위`,
+  profile: '내 프로필 · Discord 연동',
 };
 
 export interface OnlineLobbyCallbacks {
   onBackToAiLobby: () => void;
+  onGoModels?: () => void;
   onEnterOnlineMatch: (info: { matchId: string; mode: OnlineMatchMode; matchLength: MatchLength }) => void;
   onEnterSpectate: (match: SpectateMatchSummary) => void;
   onOpenOnlinePaipu: (detail: OnlinePaipuDetailResponse) => void;
@@ -88,13 +106,22 @@ export class OnlineLobbyController {
 
   private clientState: OnlineClientState = onlineClient.getState();
   private serverReachable: boolean | null = null;
-  private activePanel: 'none' | 'ranked' | 'tournament' | 'friend_hub' | 'friend_room' = 'none';
-  private authTab: 'guest' | 'login' = 'guest';
+  private discordEnabled = false;
+  private rankedReadiness: RankedNeuralReadiness = {
+    allReady: false,
+    readyIds: [],
+    missingEntries: [],
+    totalRequired: 0,
+    totalMissingBytes: 0,
+  };
+  private batchDownloading = false;
+  private batchDownloadText = '';
+  private scene: OnlineLobbyScene = 'home';
   private authError = '';
   private toastText = '';
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // Ranked multi-length queue options (default: official 16-round Full!)
+  // Ranked multi-length queue options (default: official 16-round Full)
   private selectedLengths = new Set<MatchLength>(['full']);
   private queueState: {
     inQueue: boolean;
@@ -125,6 +152,7 @@ export class OnlineLobbyController {
     myAccepted: boolean;
   } | null = null;
 
+  // Scene data caches
   private currentFriendRoom: FriendRoomView | null = null;
   private publicFriendRooms: FriendRoomView[] = [];
   private tournaments: TournamentSummary[] = [];
@@ -138,6 +166,11 @@ export class OnlineLobbyController {
     bestScore: number;
     totalScore: number;
   }> = [];
+  private friendsList: FriendSummary[] = [];
+  private spectateList: SpectateMatchSummary[] = [];
+  private paipuList: OnlinePaipuSummary[] = [];
+  private leaderboardMode: 'overall' | 'full_only' = 'overall';
+  private leaderboardEntries: OnlineLeaderboardItem[] = [];
   private friendInvites: Array<{
     fromNickname: string;
     roomCode: string;
@@ -149,10 +182,24 @@ export class OnlineLobbyController {
     this.container = container;
     this.cb = cb;
 
-    this.unsubState = onlineClient.subscribeState((st) => {
-      this.clientState = st;
-      this.render();
+    this.unsubState = onlineClient.subscribeState((next) => {
+      const prev = this.clientState;
+      this.clientState = next;
+      const userChanged =
+        (prev.user?.id ?? null) !== (next.user?.id ?? null) ||
+        prev.user?.nickname !== next.user?.nickname ||
+        prev.user?.rating !== next.user?.rating ||
+        prev.user?.avatarVoiceId !== next.user?.avatarVoiceId ||
+        prev.user?.activeMatchId !== next.user?.activeMatchId ||
+        prev.user?.isGuest !== next.user?.isGuest;
+      if (userChanged) {
+        this.render();
+      } else {
+        // CRITICAL: Only patch live counters in place so active forms/scenes NEVER reset!
+        this.patchLiveStatsDom();
+      }
     });
+
     this.unsubMsg = onlineClient.subscribeMessages((msg) => this.handleServerMsg(msg));
     this.clockTimer = setInterval(() => this.tickDynamicTimers(), 500);
 
@@ -160,18 +207,39 @@ export class OnlineLobbyController {
   }
 
   private async bootstrap(initialRoomCode?: string): Promise<void> {
-    const health = await onlineClient.checkServerHealth();
+    // 1. Handle Discord OAuth2 callback hash (`#discord_token=...` or `#discord_error=...`)
+    const cbRes = onlineClient.consumeDiscordAuthCallbackFromHash();
+    if (cbRes.error) {
+      this.authError = cbRes.error;
+    }
+
+    const [health, providers, readiness] = await Promise.all([
+      onlineClient.checkServerHealth(),
+      onlineClient.getAuthProviders(),
+      inspectRankedNeuralReadiness().catch(
+        (): RankedNeuralReadiness => ({
+          allReady: false,
+          readyIds: [],
+          missingEntries: [],
+          totalRequired: 0,
+          totalMissingBytes: 0,
+        }),
+      ),
+    ]);
     this.serverReachable = health.ok;
+    this.discordEnabled = providers.discordEnabled;
+    this.rankedReadiness = readiness;
+
     if (onlineClient.getToken()) {
       const me = await onlineClient.refreshMe();
       if (me) {
         onlineClient.connect();
-        await this.refreshPendingFriendBadge();
+        await this.refreshFriendsData();
         if (initialRoomCode) {
           const joined = await onlineClient.joinFriendRoom(initialRoomCode);
           if (joined.ok && joined.room) {
             this.currentFriendRoom = joined.room;
-            this.activePanel = 'friend_room';
+            this.scene = 'friend_room';
             onlineClient.sendWs({ type: 'friend_room_subscribe', roomCode: joined.room.roomCode });
           }
         }
@@ -180,12 +248,40 @@ export class OnlineLobbyController {
     this.render();
   }
 
-  private async refreshPendingFriendBadge(): Promise<void> {
+  private async refreshFriendsData(): Promise<void> {
     try {
-      const list = await onlineClient.listFriends();
-      this.pendingFriendCount = list.filter((f) => f.status === 'pending_in').length;
+      this.friendsList = await onlineClient.listFriends();
+      this.pendingFriendCount = this.friendsList.filter((f) => f.status === 'pending_in').length;
     } catch {
       // ignore
+    }
+  }
+
+  private async navigateScene(next: OnlineLobbyScene): Promise<void> {
+    this.scene = next;
+    this.render();
+    if (next === 'ranked' || next === 'friend_room') {
+      this.rankedReadiness = await inspectRankedNeuralReadiness().catch(() => this.rankedReadiness);
+      this.render();
+    } else if (next === 'tournament') {
+      this.tournaments = await onlineClient.listTournaments();
+      this.render();
+    } else if (next === 'friend_hub') {
+      this.publicFriendRooms = await onlineClient.listPublicFriendRooms();
+      this.render();
+    } else if (next === 'friends') {
+      await this.refreshFriendsData();
+      this.render();
+    } else if (next === 'spectate') {
+      this.spectateList = await onlineClient.listSpectateMatches();
+      this.render();
+    } else if (next === 'paipu') {
+      this.paipuList = await onlineClient.listMyPaipu();
+      this.render();
+    } else if (next === 'rank') {
+      const lb = await onlineClient.getLeaderboard(this.leaderboardMode);
+      this.leaderboardEntries = lb.entries;
+      this.render();
     }
   }
 
@@ -194,13 +290,46 @@ export class OnlineLobbyController {
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => {
       this.toastText = '';
-      this.render();
+      this.container.querySelector('#ol-toast-bar')?.remove();
     }, 3600);
-    this.render();
+    const existing = this.container.querySelector<HTMLElement>('#ol-toast-bar');
+    if (existing) {
+      existing.textContent = text;
+    } else {
+      const shell = this.container.querySelector('.ol-shell');
+      if (shell) {
+        const div = document.createElement('div');
+        div.id = 'ol-toast-bar';
+        div.className = 'ol-toast';
+        div.textContent = text;
+        shell.appendChild(div);
+      } else {
+        this.render();
+      }
+    }
+  }
+
+  private patchLiveStatsDom(): void {
+    const onlineEl = this.container.querySelector<HTMLElement>('#ol-online-cnt');
+    const playEl = this.container.querySelector<HTMLElement>('#ol-playing-cnt');
+    const dotEl = this.container.querySelector<HTMLElement>('#ol-conn-dot');
+    if (onlineEl) onlineEl.textContent = String(this.clientState.onlineCount);
+    if (playEl) playEl.textContent = String(this.clientState.playingCount);
+    if (dotEl) dotEl.classList.toggle('is-on', this.clientState.connected);
+
+    const qc = this.clientState.queueCounts;
+    const totalQ = (qc.full ?? 0) + (qc.half ?? 0) + (qc.east ?? 0);
+    const totalQEl = this.container.querySelector<HTMLElement>('#ol-total-qcnt');
+    if (totalQEl) totalQEl.textContent = String(totalQ);
+    this.container.querySelectorAll<HTMLElement>('[data-qcnt]').forEach((el) => {
+      const len = el.dataset.qcnt as MatchLength;
+      el.textContent = String(qc[len] ?? 0);
+    });
   }
 
   private handleServerMsg(msg: ServerWsMessage): void {
     if (msg.type === 'queue_state') {
+      const prevInQueue = this.queueState.inQueue;
       this.queueState = {
         inQueue: msg.inQueue,
         lengths: msg.lengths,
@@ -212,7 +341,14 @@ export class OnlineLobbyController {
         this.readyCheck = null;
         this.aiFillOffer = null;
       }
-      this.render();
+      if (prevInQueue !== msg.inQueue) {
+        this.render();
+      } else {
+        const winEl = this.container.querySelector<HTMLElement>('#ol-queue-window');
+        if (winEl) {
+          winEl.textContent = msg.currentWindowR ? `±${msg.currentWindowR}R 탐색` : '전체 레이팅 탐색';
+        }
+      }
       return;
     }
 
@@ -270,7 +406,7 @@ export class OnlineLobbyController {
 
     if (msg.type === 'friend_room_update') {
       this.currentFriendRoom = msg.room;
-      this.activePanel = 'friend_room';
+      this.scene = 'friend_room';
       this.render();
       return;
     }
@@ -283,7 +419,7 @@ export class OnlineLobbyController {
       });
       this.friendInvites = this.friendInvites.slice(0, 5);
       playAudio.playCallPrompt(false);
-      this.showToast(`${msg.fromUser.nickname} 님이 우인전(${msg.roomCode})에 초대했어요!`);
+      this.render();
       return;
     }
 
@@ -313,13 +449,19 @@ export class OnlineLobbyController {
     }
   }
 
+  private getLogoSrc(): string {
+    const isLight = document.documentElement.dataset.theme === 'light';
+    return isLight ? '/brand/jakyeon-logo-lightmode.png?v=2' : '/brand/jakyeon-logo-darkmode.png?v=2';
+  }
+
+  /** First-time entry gate: Discord OAuth2 Login + Instant Guest Start (NO email/password) */
   private renderAuthGateHtml(): string {
     const offlineBanner =
       this.serverReachable === false
         ? `<div class="mp-lobby-notice is-warn" style="margin-bottom:14px">
              <div>
                <strong>온라인 서버에 연결할 수 없어요</strong>
-               <p>서버가 점검 중이거나 아직 배포 전이에요. 로컬 테스트 중이라면 <code>server</code>를 실행해 주세요.</p>
+               <p>잠시 후 다시 확인해 주세요.</p>
              </div>
              <button type="button" class="mp-btn mp-btn-sm" id="ol-retry-health">다시 확인</button>
            </div>`
@@ -327,188 +469,418 @@ export class OnlineLobbyController {
 
     return `
       <div class="ol-auth-stage">
+        <div class="ol-water-rings" aria-hidden="true">
+          <span class="ow-ring r1"></span>
+          <span class="ow-ring r2"></span>
+          <span class="ow-ring r3"></span>
+        </div>
         <div class="ol-auth-card">
-          <div class="ol-auth-head">
-            <span class="mp-pill">${esc(CURRENT_SEASON.fullLabelKo)} · 5+20초 단위전</span>
-            <h2>작연 온라인 대전 로비</h2>
-            <p class="mp-sub">닉네임만으로 바로 시작하고, 원할 때 이메일 계정으로 연동해 PC·모바일에서 레이팅을 이어가세요.</p>
+          <div class="ol-auth-brand">
+            <img src="${this.getLogoSrc()}" alt="작연 雀宴" class="ol-auth-logo" />
+            <span class="ol-seal-tag">${esc(CURRENT_SEASON.fullLabelKo)} · 5+20초 단위전</span>
           </div>
           ${offlineBanner}
-          <div class="mp-seg-group" style="margin-bottom:14px">
-            <button type="button" class="mp-seg-btn ${this.authTab === 'guest' ? 'is-active' : ''}" data-auth-tab="guest">닉네임 즉시 시작</button>
-            <button type="button" class="mp-seg-btn ${this.authTab === 'login' ? 'is-active' : ''}" data-auth-tab="login">이메일 로그인</button>
+
+          <button type="button" class="mp-btn mp-btn-discord mp-btn-xl ol-discord-btn" id="ol-discord-login">
+            ${renderRippleIcon('discord', 20)}
+            <span>Discord로 로그인</span>
+          </button>
+          <p class="ol-auth-hint">
+            ${
+              this.discordEnabled
+                ? 'PC · 모바일 · 웹 어디서나 Discord 계정으로 레이팅과 패보를 동기화해요.'
+                : 'Discord OAuth 서버 키 설정 완료 시 즉시 사용할 수 있어요. 지금은 아래 닉네임으로 바로 시작해 보세요.'
+            }
+          </p>
+
+          <div class="ol-auth-divider"><span>또는 닉네임으로 바로 시작</span></div>
+
+          <div class="mp-form-stack">
+            <label>사용할 닉네임 (2~12자)
+              <input id="ol-guest-nick" class="mp-input" maxlength="12" placeholder="예: 치즈나베" />
+            </label>
+            <label>대국 음성 보이스
+              <select id="ol-guest-voice" class="mp-select">
+                ${CHARACTER_VOICES.map((v) => `<option value="${v.id}">${v.label}</option>`).join('')}
+              </select>
+            </label>
+            <button type="button" class="mp-btn mp-btn-primary mp-btn-xl" id="ol-guest-start">
+              온라인 로비 입장
+            </button>
           </div>
-          ${
-            this.authTab === 'guest'
-              ? `<div class="mp-form-stack">
-                  <label>사용할 닉네임 (2~12자)
-                    <input id="ol-guest-nick" class="mp-input" maxlength="12" placeholder="예: 치즈나베" />
-                  </label>
-                  <label>대표 캐릭터 · 보이스
-                    <select id="ol-guest-voice" class="mp-select">
-                      ${CHARACTER_VOICES.map((v) => `<option value="${v.id}">${v.label}</option>`).join('')}
-                    </select>
-                  </label>
-                  <button type="button" class="mp-btn mp-btn-primary mp-btn-xl" id="ol-guest-start">온라인 로비 입장 ▶</button>
-                </div>`
-              : `<div class="mp-form-stack">
-                  <label>이메일
-                    <input id="ol-login-email" type="email" class="mp-input" placeholder="you@example.com" />
-                  </label>
-                  <label>비밀번호
-                    <input id="ol-login-pw" type="password" class="mp-input" placeholder="비밀번호 입력" />
-                  </label>
-                  <button type="button" class="mp-btn mp-btn-primary mp-btn-xl" id="ol-login-submit">로그인 ▶</button>
-                </div>`
-          }
           ${this.authError ? `<div class="mp-form-msg is-err" style="margin-top:10px">${esc(this.authError)}</div>` : ''}
           <div class="ol-auth-foot">
-            <button type="button" class="mp-link-btn" id="ol-back-ai">← 로컬 AI 대국으로 돌아가기</button>
+            <button type="button" class="mp-link-btn" id="ol-back-ai">← AI 대국 로비로 돌아가기</button>
           </div>
         </div>
       </div>
     `;
   }
 
-  private renderSubPanelHtml(): string {
-    if (this.activePanel === 'none') return '';
+  /** Home Scene: Pond-Ripple Medallion + Official Jakyeon Mark + 3 Calligraphy Ripple Mode Banners */
+  private renderHomeSceneHtml(): string {
     const user = this.clientState.user!;
     const prog = computeTierProgress(user.rating, user.tierCode);
-    const qCounts = this.clientState.queueCounts;
+    const qc = this.clientState.queueCounts;
+    const totalQueued = (qc.full ?? 0) + (qc.half ?? 0) + (qc.east ?? 0);
+    const voiceObj = CHARACTER_VOICES.find((v) => v.id === user.avatarVoiceId) ?? CHARACTER_VOICES[0];
 
-    if (this.activePanel === 'ranked') {
+    return `
+      <div class="ol-home-stage">
+        <section class="ol-medallion-col">
+          <div class="ol-medallion-stage" id="ol-medallion-tap" title="클릭해 수면 파동 및 보이스 확인">
+            <div class="ol-pond-ripples is-medallion" aria-hidden="true">
+              <span class="opr-ring r1"></span>
+              <span class="opr-ring r2"></span>
+              <span class="opr-ring r3"></span>
+            </div>
+            <img src="/online/pond-medallion.png" alt="작연 수면 파동 엠블럼" class="ol-medallion-img" draggable="false" />
+            <div class="ol-medallion-brand">
+              <img src="${this.getLogoSrc()}" alt="작연 雀宴" class="ol-center-logo" draggable="false" />
+            </div>
+          </div>
+
+          <div class="ol-season-strip">
+            <div class="oss-head">
+              <span class="ol-seal-tag">${esc(CURRENT_SEASON.fullLabelKo)}</span>
+              <span class="oss-tier" style="color:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
+              <b class="oss-rating">${user.rating} R</b>
+            </div>
+            <div class="op-progress-bar"><span style="width:${prog.progressPct}%;background:${prog.tier.accentColor}"></span></div>
+            <div class="oss-meta">
+              <span>${prog.nextTier ? `${prog.nextTier.labelKo}까지 ${prog.pointsToNext} R` : '최고 등급 달성'}</span>
+              <button type="button" class="ol-voice-chip" id="ol-cycle-voice" title="대국 음성 변경">
+                ${renderRippleIcon('sound', 13)} 보이스 · ${esc(voiceObj.label)}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="ol-banners-col" aria-label="온라인 대전 모드">
+          <button type="button" class="ol-ripple-banner is-ranked" id="ol-btn-ranked">
+            <div class="orb-ripples" aria-hidden="true">
+              <span class="opr-ring r1"></span>
+              <span class="opr-ring r2"></span>
+              <span class="opr-ring r3"></span>
+            </div>
+            <div class="orb-content">
+              <img src="/online/title-ranked.png" alt="단위전" class="orb-title-img" draggable="false" />
+              <div class="orb-meta">
+                <span class="orb-kicker">5+20초 · 레이팅 단일 매칭 · 대기 <b id="ol-total-qcnt">${totalQueued}</b>명</span>
+                <small>일장전(16국) 원칙 · 반장전 · 동풍전 · 2분 초과 AI 보충 동의</small>
+              </div>
+            </div>
+            <span class="orb-enter">${renderRippleIcon('play', 16)}</span>
+          </button>
+
+          <button type="button" class="ol-ripple-banner is-tournament" id="ol-btn-tournament">
+            <div class="orb-ripples" aria-hidden="true">
+              <span class="opr-ring r1"></span>
+              <span class="opr-ring r2"></span>
+              <span class="opr-ring r3"></span>
+            </div>
+            <div class="orb-content">
+              <img src="/online/title-tournament.png" alt="대회전" class="orb-title-img" draggable="false" />
+              <div class="orb-meta">
+                <span class="orb-kicker">공식 · 커스텀 대회 · 코드 참가</span>
+                <small>연속 3전 · 5전 최고 합계 · 실시간 대회 순위표</small>
+              </div>
+            </div>
+            <span class="orb-enter">${renderRippleIcon('play', 16)}</span>
+          </button>
+
+          <button type="button" class="ol-ripple-banner is-friend" id="ol-btn-friend">
+            <div class="orb-ripples" aria-hidden="true">
+              <span class="opr-ring r1"></span>
+              <span class="opr-ring r2"></span>
+              <span class="opr-ring r3"></span>
+            </div>
+            <div class="orb-content">
+              <img src="/online/title-friend.png" alt="우인전" class="orb-title-img" draggable="false" />
+              <div class="orb-meta">
+                <span class="orb-kicker">6자리 방 코드 · 빈자리 AI 채우기</span>
+                <small>대국 길이 · 시간제 · 관전 딜레이 자유 설정</small>
+              </div>
+            </div>
+            <span class="orb-enter">${renderRippleIcon('play', 16)}</span>
+          </button>
+        </section>
+      </div>
+    `;
+  }
+
+  /** Sub-Scenes rendered cleanly as full-stage transitions inside `.ol-scene-body` */
+  private renderSubSceneHtml(): string {
+    const user = this.clientState.user!;
+    const prog = computeTierProgress(user.rating, user.tierCode);
+    const qc = this.clientState.queueCounts;
+
+    if (this.scene === 'ranked') {
       const lengthDefs: Array<{ id: MatchLength; name: string; sub: string; badge: string }> = [
-        { id: 'full', name: '일장전 (16국)', sub: '공식 국표마작 표준 · 레이팅 100% 반영 (K=36)', badge: '★ 원칙 추천' },
+        { id: 'full', name: '일장전 (16국)', sub: '공식 국표마작 표준 · 레이팅 100% 반영 (K=36)', badge: '원칙 추천' },
         { id: 'half', name: '반장전 (8국)', sub: '25분대 템포 · 레이팅 55% 반영 (K=20)', badge: '55%' },
-        { id: 'east', name: '동풍전 (4국)', sub: '빠른 워밍업 · 레이팅 28% 반영 (K=10)', badge: '28%' },
+        { id: 'east', name: '동풍전 (4국)', sub: '빠른 워밍업 · 레이팅 28% 반영 (K=10 · 다이아+ 15%)', badge: '28%' },
       ];
       return `
-        <div class="mp-modal-overlay" id="ol-panel-overlay">
-          <div class="mp-modal mp-online-modal is-wide">
-            <div class="mp-modal-head">
-              <h3>⚔️ 단위전 · ${esc(CURRENT_SEASON.fullLabelKo)} (5+20초)</h3>
-              <button type="button" class="mp-icon-btn" id="ol-panel-close">✕</button>
-            </div>
-            <div class="mp-modal-body">
-              <div class="ol-ranked-head">
-                ${renderTierEmblemSvg(user.tierCode, 46)}
+        <div class="ol-scene-card">
+          <div class="ol-scene-hero is-ranked">
+            <img src="/online/title-ranked.png" alt="단위전" class="osh-title-img" />
+            <div class="osh-right">
+              <div class="osh-tier-row">
+                ${renderTierEmblemSvg(user.tierCode, 44)}
                 <div>
                   <strong>${esc(prog.tier.labelKo)} · ${user.rating} R</strong>
-                  <div class="mp-sub">단일 레이팅 통합 매칭 · 복수 길이 동시 대기 가능 (일장전 우선) · 2분 초과 시 동의 하 AI 보충</div>
+                  <small>${esc(CURRENT_SEASON.fullLabelKo)} · 단일 레이팅 통합 매칭 · 5+20초</small>
                 </div>
               </div>
-              <div class="ol-len-grid">
-                ${lengthDefs
-                  .map((ld) => {
-                    const checked = this.selectedLengths.has(ld.id);
-                    return `<label class="ol-len-card ${checked ? 'is-selected' : ''} ${ld.id === 'full' ? 'is-primary' : ''}">
-                      <input type="checkbox" data-rank-len="${ld.id}" ${checked ? 'checked' : ''} />
-                      <div class="olc-body">
-                        <div class="olc-top"><strong>${ld.name}</strong><span class="mp-pill">${ld.badge}</span></div>
-                        <small>${ld.sub}</small>
-                        <div class="olc-q">현재 대기 <b>${qCounts[ld.id] ?? 0}</b>명</div>
-                      </div>
-                    </label>`;
-                  })
-                  .join('')}
-              </div>
-              <div class="mp-modal-foot">
-                <button type="button" class="mp-btn" id="ol-panel-close-2">닫기</button>
-                <button type="button" class="mp-btn mp-btn-primary" id="ol-start-ranked-queue" ${this.queueState.inQueue ? 'disabled' : ''}>
-                  ${this.queueState.inQueue ? '매칭 대기 중…' : '▶ 단위전 매칭 시작'}
-                </button>
-              </div>
             </div>
+          </div>
+
+          <p class="mp-sub" style="margin:0 0 12px">복수 길이를 동시에 체크해 대기할 수 있으며, 매칭 시 일장전(16국)이 최우선으로 성사됩니다. 2분 이상 대기 시 전원 동의 하에 고급 이상 딥러닝 AI 보충이 제안됩니다.</p>
+
+          <div class="ol-compute-notice ${!this.rankedReadiness.allReady ? 'is-missing' : ''}">
+            <div class="ocn-head">
+              ${renderRippleIcon('shield', 16)}
+              <strong>고급 AI 전체 설치 필수 · 로컬 분산 연산 안내</strong>
+              <span class="mp-pill ${this.rankedReadiness.allReady ? 'is-ok' : ''}">
+                ${
+                  this.rankedReadiness.allReady
+                    ? `고급 이상 ${this.rankedReadiness.totalRequired}/${this.rankedReadiness.totalRequired}종 모두 준비됨`
+                    : `고급 이상 ${this.rankedReadiness.totalRequired - this.rankedReadiness.missingEntries.length}/${this.rankedReadiness.totalRequired}종 설치됨 (미설치 ${this.rankedReadiness.missingEntries.length}종)`
+                }
+              </span>
+            </div>
+            <p>
+              단위전 AI 보충에는 초급·중급·전술형 봇을 절대 사용하지 않으며, <b>고급 이상 딥러닝 AI만 투입</b>됩니다.
+              현재 서버 연산 자원 제약으로 인해 고급 AI 추론은 참가자의 기기(로컬 ONNX)에서 분산 수행되며, 추론 요청과 결과는 <b>공개키 암호화(RSA-OAEP · AES-GCM)</b>로 보호됩니다.
+              단위전 참가를 위해서는 <b>고급 이상 딥러닝 모델 전부 설치</b>가 필요하며, 기기 연산 부담을 일부 함께 나누게 되는 점 양해 부탁드립니다.
+            </p>
+            ${
+              !this.rankedReadiness.allReady
+                ? `<div class="ocn-missing-list">미설치: ${this.rankedReadiness.missingEntries.map((m) => esc(m.shortName)).join(', ')}</div>
+                   <div class="ocn-actions">
+                    <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="ol-batch-dl-models" ${this.batchDownloading ? 'disabled' : ''}>
+                      ${this.batchDownloading ? esc(this.batchDownloadText || '다운로드 중…') : `미설치 고급 AI 전부 받기 (${(this.rankedReadiness.totalMissingBytes / 1e6).toFixed(0)} MB)`}
+                    </button>
+                    <button type="button" class="mp-btn mp-btn-sm" id="ol-go-install-models">모델 보관함</button>
+                  </div>`
+                : ''
+            }
+          </div>
+
+          <div class="ol-len-grid">
+            ${lengthDefs
+              .map((ld) => {
+                const checked = this.selectedLengths.has(ld.id);
+                return `<label class="ol-len-card ${checked ? 'is-selected' : ''} ${ld.id === 'full' ? 'is-primary' : ''}">
+                  <input type="checkbox" data-rank-len="${ld.id}" ${checked ? 'checked' : ''} />
+                  <div class="olc-body">
+                    <div class="olc-top"><strong>${ld.name}</strong><span class="mp-pill">${ld.badge}</span></div>
+                    <small>${ld.sub}</small>
+                    <div class="olc-q">현재 대기 <b data-qcnt="${ld.id}">${qc[ld.id] ?? 0}</b>명</div>
+                  </div>
+                </label>`;
+              })
+              .join('')}
+          </div>
+
+          <div class="ol-scene-actions">
+            <button type="button" class="mp-btn" data-go-scene="home">← 로비로</button>
+            <button type="button" class="mp-btn mp-btn-primary mp-btn-lg" id="ol-start-ranked-queue" ${this.queueState.inQueue || !this.rankedReadiness.allReady ? 'disabled' : ''}>
+              ${this.queueState.inQueue ? '매칭 대기 중…' : !this.rankedReadiness.allReady ? '고급 이상 모델 전부 설치 후 참가 가능' : '단위전 매칭 시작'}
+            </button>
           </div>
         </div>
       `;
     }
 
-    if (this.activePanel === 'tournament') {
+    if (this.scene === 'tournament') {
       const selT = this.tournaments.find((t) => t.id === this.selectedTournamentId) ?? null;
       return `
-        <div class="mp-modal-overlay" id="ol-panel-overlay">
-          <div class="mp-modal mp-online-modal is-wide">
-            <div class="mp-modal-head">
-              <h3>🏆 대회전</h3>
-              <button type="button" class="mp-icon-btn" id="ol-panel-close">✕</button>
+        <div class="ol-scene-card">
+          <div class="ol-scene-hero is-tournament">
+            <img src="/online/title-tournament.png" alt="대회전" class="osh-title-img" />
+            <div class="osh-actions">
+              <button type="button" class="mp-btn mp-btn-primary" id="ol-go-create-tournament">새 대회 개설하기</button>
             </div>
-            <div class="mp-modal-body">
-              <div class="of-add-row" style="margin-bottom:12px">
-                <input id="ol-t-code" class="mp-input" placeholder="대회 코드 입력 (예: T8K2Q9)" />
-                <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="ol-t-join-code">코드로 참가</button>
-              </div>
+          </div>
 
-              <details class="ol-create-details">
-                <summary>+ 새 대회 개설하기</summary>
-                <div class="mp-form-stack" style="margin-top:8px">
-                  <input id="ol-tc-title" class="mp-input" maxlength="40" placeholder="대회 제목 (예: 시즌 0 주말 국표 마작 대회)" />
-                  <div class="mp-form-row">
-                    <label>대국 길이
-                      <select id="ol-tc-len" class="mp-select">
-                        <option value="full" selected>일장전 (16국)</option>
-                        <option value="half">반장전 (8국)</option>
-                        <option value="east">동풍전 (4국)</option>
-                      </select>
-                    </label>
-                    <label>순위 집계 방식
-                      <select id="ol-tc-rule" class="mp-select">
-                        <option value="best_3_consec" selected>연속 3전 최고 합계</option>
-                        <option value="best_5_consec">연속 5전 최고 합계</option>
-                        <option value="total">전체 누적 점수</option>
-                      </select>
-                    </label>
-                  </div>
-                  <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="ol-tc-submit">대회 개설</button>
+          <div class="of-add-row" style="margin-bottom:14px">
+            <input id="ol-t-code" class="mp-input" placeholder="대회 코드 입력 (예: T8K2Q9)" />
+            <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="ol-t-join-code">코드로 참가</button>
+          </div>
+
+          <div class="os-list">
+            ${
+              this.tournaments.length === 0
+                ? '<div class="mp-empty-box">개설된 대회가 아직 없어요. 우측 상단의 <b>새 대회 개설하기</b>로 첫 대회를 열어 보세요.</div>'
+                : this.tournaments
+                    .map(
+                      (t) => `<div class="os-card">
+                        <div class="os-top">
+                          <strong>${esc(t.title)}</strong>
+                          <span class="mp-pill">${MATCH_LENGTH_LABELS[t.matchLength]} · 코드 ${esc(t.joinCode)}</span>
+                        </div>
+                        <div class="mp-sub">주최 ${esc(t.hostNickname)} · 참가자 ${t.participantCount}명 · 대기 ${t.queuedCount}명</div>
+                        <div class="os-foot">
+                          <button type="button" class="mp-btn mp-btn-xs" data-t-standings="${esc(t.id)}">순위표 보기</button>
+                          ${
+                            t.joined
+                              ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-t-queue="${esc(t.id)}">대회 매칭 시작</button>`
+                              : `<button type="button" class="mp-btn mp-btn-sm" data-t-join-id="${esc(t.joinCode)}">참가 신청</button>`
+                          }
+                        </div>
+                      </div>`,
+                    )
+                    .join('')
+            }
+          </div>
+
+          ${
+            selT
+              ? `<div class="ol-standings-box">
+                  <h4>${esc(selT.title)} 실시간 순위표</h4>
+                  ${
+                    this.selectedTournamentStandings.length === 0
+                      ? '<div class="mp-sub">아직 기록이 없어요.</div>'
+                      : this.selectedTournamentStandings
+                          .map(
+                            (r) => `<div class="olb-row">
+                              <span class="olb-rank">${r.rank}</span>
+                              <div class="olb-name"><b>${esc(r.nickname)}</b> <small>#${esc(r.nicknameTag)}</small></div>
+                              <b class="olb-rating">${r.bestScore >= 0 ? `+${r.bestScore}` : r.bestScore}점</b>
+                              <small>${r.gamesPlayed}전</small>
+                            </div>`,
+                          )
+                          .join('')
+                  }
+                </div>`
+              : ''
+          }
+        </div>
+      `;
+    }
+
+    if (this.scene === 'tournament_create') {
+      return `
+        <div class="ol-scene-card is-narrow">
+          <div class="ol-scene-title-row">
+            <h3>새 대회 개설</h3>
+            <span class="mp-pill">5+20초 · 10분 딜레이 관전</span>
+          </div>
+          <div class="mp-form-stack">
+            <label>대회 제목 (2~40자)
+              <input id="ol-tc-title" class="mp-input" maxlength="40" placeholder="예: 시즌 0 주말 국표 마작 대회" />
+            </label>
+            <label>대회 설명 (선택)
+              <textarea id="ol-tc-desc" class="mp-textarea" rows="3" maxlength="250" placeholder="대회 안내나 규칙 메모를 적어 주세요."></textarea>
+            </label>
+            <div class="mp-form-row">
+              <label>대국 길이
+                <select id="ol-tc-len" class="mp-select">
+                  <option value="full" selected>일장전 (16국)</option>
+                  <option value="half">반장전 (8국)</option>
+                  <option value="east">동풍전 (4국)</option>
+                </select>
+              </label>
+              <label>순위 집계 방식
+                <select id="ol-tc-rule" class="mp-select">
+                  <option value="best_3_consec" selected>연속 3전 최고 합계</option>
+                  <option value="best_5_consec">연속 5전 최고 합계</option>
+                  <option value="total">전체 누적 점수</option>
+                </select>
+              </label>
+            </div>
+            <label>진행 기간
+              <select id="ol-tc-hours" class="mp-select">
+                <option value="6">6시간</option>
+                <option value="24">24시간 (1일)</option>
+                <option value="72">3일</option>
+                <option value="168" selected>7일 (1주)</option>
+              </select>
+            </label>
+          </div>
+          <div class="ol-scene-actions" style="margin-top:16px">
+            <button type="button" class="mp-btn" data-go-scene="tournament">← 대회 목록</button>
+            <button type="button" class="mp-btn mp-btn-primary" id="ol-tc-submit">대회 개설 완료</button>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.scene === 'friend_hub') {
+      return `
+        <div class="ol-scene-card">
+          <div class="ol-scene-hero is-friend">
+            <img src="/online/title-friend.png" alt="우인전" class="osh-title-img" />
+            <div class="of-add-row" style="max-width:340px">
+              <input id="ol-fr-join-code" class="mp-input" maxlength="8" placeholder="6자리 방 코드 (예: A7K9Q2)" />
+              <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="ol-fr-join-btn">입장</button>
+            </div>
+          </div>
+
+          <div class="ol-two-col">
+            <div class="ol-sub-box">
+              <h4>새 우인전 방 만들기</h4>
+              <div class="mp-form-stack">
+                <label>방 제목
+                  <input id="ol-fr-title" class="mp-input" maxlength="28" value="${esc(user.nickname)}의 우인전" />
+                </label>
+                <div class="mp-form-row">
+                  <label>대국 길이
+                    <select id="ol-fr-len" class="mp-select">
+                      <option value="full" selected>일장전 (16국)</option>
+                      <option value="half">반장전 (8국)</option>
+                      <option value="east">동풍전 (4국)</option>
+                      <option value="one_round">일국전 (1국)</option>
+                    </select>
+                  </label>
+                  <label>시간제
+                    <select id="ol-fr-time" class="mp-select">
+                      <option value="5:20" selected>5+20초 (단위전 표준)</option>
+                      <option value="10:30">10+30초 (여유)</option>
+                      <option value="3:10">3+10초 (스피드)</option>
+                      <option value="0:0">무제한</option>
+                    </select>
+                  </label>
                 </div>
-              </details>
-
-              <div class="os-list" style="margin-top:12px">
-                ${
-                  this.tournaments.length === 0
-                    ? '<div class="mp-empty-box">개설된 대회가 아직 없어요. 위에서 첫 대회를 열어 보세요!</div>'
-                    : this.tournaments
-                        .map(
-                          (t) => `<div class="os-card">
-                            <div class="os-top">
-                              <strong>${esc(t.title)}</strong>
-                              <span class="mp-pill">${MATCH_LENGTH_LABELS[t.matchLength]} · 코드 ${esc(t.joinCode)}</span>
-                            </div>
-                            <div class="mp-sub">주최 ${esc(t.hostNickname)} · 참가자 ${t.participantCount}명 · 대기 ${t.queuedCount}명</div>
-                            <div class="os-foot">
-                              <button type="button" class="mp-btn mp-btn-xs" data-t-standings="${esc(t.id)}">순위표</button>
-                              ${
-                                t.joined
-                                  ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-t-queue="${esc(t.id)}">▶ 대회 매칭</button>`
-                                  : `<button type="button" class="mp-btn mp-btn-sm" data-t-join-id="${esc(t.joinCode)}">참가 신청</button>`
-                              }
-                            </div>
-                          </div>`,
-                        )
-                        .join('')
-                }
+                <div class="mp-form-row">
+                  <label>관전 딜레이
+                    <select id="ol-fr-delay" class="mp-select">
+                      <option value="600" selected>10분 딜레이 (기본)</option>
+                      <option value="180">3분 딜레이</option>
+                      <option value="0">실시간 (딜레이 없음)</option>
+                    </select>
+                  </label>
+                  <label class="mp-toggle" style="align-self:end">
+                    <input type="checkbox" id="ol-fr-public" checked />
+                    <span>공개 방 목록에 표시</span>
+                  </label>
+                </div>
+                <button type="button" class="mp-btn mp-btn-primary" id="ol-fr-create-btn">우인전 방 만들기</button>
               </div>
+            </div>
 
+            <div class="ol-sub-box">
+              <h4>열려 있는 공개 우인전 (${this.publicFriendRooms.length})</h4>
               ${
-                selT
-                  ? `<div class="ol-standings-box">
-                      <h4>${esc(selT.title)} 실시간 순위표</h4>
-                      ${
-                        this.selectedTournamentStandings.length === 0
-                          ? '<div class="mp-sub">아직 기록이 없어요.</div>'
-                          : this.selectedTournamentStandings
-                              .map(
-                                (r) => `<div class="olb-row">
-                                  <span class="olb-rank">${r.rank}</span>
-                                  <div class="olb-name"><b>${esc(r.nickname)}</b> <small>#${esc(r.nicknameTag)}</small></div>
-                                  <b class="olb-rating">${r.bestScore >= 0 ? `+${r.bestScore}` : r.bestScore}점</b>
-                                  <small>${r.gamesPlayed}전</small>
-                                </div>`,
-                              )
-                              .join('')
-                      }
-                    </div>`
-                  : ''
+                this.publicFriendRooms.length === 0
+                  ? '<div class="mp-empty-box">현재 공개 대기 중인 우인전 방이 없어요.</div>'
+                  : `<div class="os-list">${this.publicFriendRooms
+                      .map((rm) => {
+                        const occupied = rm.seats.filter((s) => s.kind !== 'empty').length;
+                        return `<div class="os-card">
+                          <div class="os-top">
+                            <strong>${esc(rm.title)}</strong>
+                            <span class="mp-pill">${MATCH_LENGTH_LABELS[rm.matchLength]} · ${occupied}/4명</span>
+                          </div>
+                          <div class="os-foot">
+                            <small>코드 <code>${esc(rm.roomCode)}</code> · ${rm.timeBaseSec > 0 ? `${rm.timeBaseSec}+${rm.timeBankSec}초` : '무제한'}</small>
+                            <button type="button" class="mp-btn mp-btn-primary mp-btn-xs" data-fr-quick-join="${esc(rm.roomCode)}">입장</button>
+                          </div>
+                        </div>`;
+                      })
+                      .join('')}</div>`
               }
             </div>
           </div>
@@ -516,144 +888,329 @@ export class OnlineLobbyController {
       `;
     }
 
-    if (this.activePanel === 'friend_hub') {
+    if (this.scene === 'friend_room' && this.currentFriendRoom) {
+      const rm = this.currentFriendRoom;
+      const isHost = rm.hostUserId === user.id;
+      const mySeat = rm.seats.find((s) => s.kind === 'human' && s.userId === user.id);
       return `
-        <div class="mp-modal-overlay" id="ol-panel-overlay">
-          <div class="mp-modal mp-online-modal is-wide">
-            <div class="mp-modal-head">
-              <h3>🏮 우인전 (친구 방 만들기 · 코드 입장)</h3>
-              <button type="button" class="mp-icon-btn" id="ol-panel-close">✕</button>
+        <div class="ol-scene-card">
+          <div class="ol-scene-title-row">
+            <div>
+              <h3>${esc(rm.title)} · 방 코드 <code>${esc(rm.roomCode)}</code></h3>
+              <small class="mp-sub">${MATCH_LENGTH_LABELS[rm.matchLength]} · ${rm.timeBaseSec > 0 ? `${rm.timeBaseSec}+${rm.timeBankSec}초` : '무제한'} · 관전 딜레이 ${Math.round(rm.spectateDelaySec / 60)}분</small>
             </div>
-            <div class="mp-modal-body">
-              <div class="of-add-row" style="margin-bottom:14px">
-                <input id="ol-fr-join-code" class="mp-input" maxlength="8" placeholder="6자리 방 코드 입력 (예: A7K9Q2)" />
-                <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="ol-fr-join-btn">코드 입장</button>
-              </div>
+            <button type="button" class="mp-btn mp-btn-sm" id="ol-fr-copy-link">${renderRippleIcon('copy', 14)} 초대 링크 복사</button>
+          </div>
 
-              <div class="op-section">
-                <h4>새 우인전 방 만들기</h4>
-                <div class="mp-form-stack">
-                  <input id="ol-fr-title" class="mp-input" maxlength="28" value="${esc(user.nickname)}의 우인전" />
-                  <div class="mp-form-row">
-                    <label>대국 길이
-                      <select id="ol-fr-len" class="mp-select">
-                        <option value="full" selected>일장전 (16국)</option>
-                        <option value="half">반장전 (8국)</option>
-                        <option value="east">동풍전 (4국)</option>
-                        <option value="one_round">일국전 (1국)</option>
-                      </select>
-                    </label>
-                    <label>시간제
-                      <select id="ol-fr-time" class="mp-select">
-                        <option value="5:20" selected>5+20초 (단위전 표준)</option>
-                        <option value="10:30">10+30초 (여유)</option>
-                        <option value="3:10">3+10초 (스피드)</option>
-                        <option value="0:0">무제한</option>
-                      </select>
-                    </label>
-                  </div>
-                  <div class="mp-form-row">
-                    <label>관전 딜레이
-                      <select id="ol-fr-delay" class="mp-select">
-                        <option value="600" selected>10분 딜레이 (기본)</option>
-                        <option value="180">3분 딜레이</option>
-                        <option value="0">실시간 (딜레이 없음)</option>
-                      </select>
-                    </label>
-                    <label class="mp-toggle" style="align-self:end">
-                      <input type="checkbox" id="ol-fr-public" checked />
-                      <span>공개 방 목록에 표시</span>
-                    </label>
-                  </div>
-                  <button type="button" class="mp-btn mp-btn-primary" id="ol-fr-create-btn">🏮 방 만들기</button>
-                </div>
-              </div>
-
-              <div class="op-section">
-                <h4>열려 있는 공개 우인전 (${this.publicFriendRooms.length})</h4>
-                ${
-                  this.publicFriendRooms.length === 0
-                    ? '<div class="mp-sub">현재 공개 대기 중인 우인전 방이 없어요.</div>'
-                    : `<div class="os-list">${this.publicFriendRooms
-                        .map((rm) => {
-                          const occupied = rm.seats.filter((s) => s.kind !== 'empty').length;
-                          return `<div class="os-card">
-                            <div class="os-top">
-                              <strong>${esc(rm.title)}</strong>
-                              <span class="mp-pill">${MATCH_LENGTH_LABELS[rm.matchLength]} · ${occupied}/4명</span>
-                            </div>
-                            <div class="os-foot">
-                              <small>코드 <code>${esc(rm.roomCode)}</code> · ${rm.timeBaseSec > 0 ? `${rm.timeBaseSec}+${rm.timeBankSec}초` : '무제한'}</small>
-                              <button type="button" class="mp-btn mp-btn-primary mp-btn-xs" data-fr-quick-join="${esc(rm.roomCode)}">입장</button>
-                            </div>
-                          </div>`;
-                        })
-                        .join('')}</div>`
+          <div class="ol-fr-seats">
+            ${rm.seats
+              .map((s) => {
+                if (s.kind === 'empty') {
+                  return `<div class="ol-fr-seat is-empty">
+                    <span>좌석 ${s.slot + 1} · 빈자리</span>
+                    ${
+                      isHost
+                        ? `<div class="of-actions">
+                            <button type="button" class="mp-btn mp-btn-primary mp-btn-xs" data-fr-add-ai="${s.slot}" data-ai-mid="kdens-s0" ${this.rankedReadiness.readyIds.length === 0 ? 'disabled title="모델 보관함에 고급 이상 딥러닝 AI 설치 필요"' : 'title="로컬 공개키 암호화 분산 연산으로 고급 딥러닝 AI 투입"'}>+ 고급 AI</button>
+                            <button type="button" class="mp-btn mp-btn-xs" data-fr-add-ai="${s.slot}" data-ai-mid="builtin-tactical">+ 연습 봇</button>
+                          </div>`
+                        : ''
+                    }
+                  </div>`;
                 }
-              </div>
-            </div>
+                if (s.kind === 'ai') {
+                  return `<div class="ol-fr-seat is-ai">
+                    <div><strong>${esc(s.nickname)}</strong> <span class="mp-pill">AI</span></div>
+                    ${isHost ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-rem-ai="${s.slot}">비우기</button>` : '<span class="mp-pill is-ok">준비 완료</span>'}
+                  </div>`;
+                }
+                return `<div class="ol-fr-seat is-human">
+                  <div>
+                    <strong>${esc(s.nickname)}</strong>
+                    ${s.userId === rm.hostUserId ? '<span class="mp-pill">방장</span>' : ''}
+                    <small>${s.tierCode ? getTierByCode(s.tierCode).shortKo : ''} ${s.rating ?? 1500}R</small>
+                  </div>
+                  <div class="of-actions">
+                    <span class="mp-pill ${s.ready ? 'is-ok' : ''}">${s.ready ? '준비 완료' : '대기 중'}</span>
+                    ${isHost && s.userId !== user.id ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-kick="${s.slot}">내보내기</button>` : ''}
+                  </div>
+                </div>`;
+              })
+              .join('')}
+          </div>
+
+          <div class="ol-scene-actions">
+            <button type="button" class="mp-btn" data-go-scene="friends">${renderRippleIcon('friends', 15)} 친구 초대</button>
+            <button type="button" class="mp-btn" id="ol-fr-leave">방 나가기</button>
+            ${
+              isHost
+                ? `<button type="button" class="mp-btn mp-btn-primary" id="ol-fr-start">대국 시작</button>`
+                : `<button type="button" class="mp-btn mp-btn-primary" id="ol-fr-ready">${mySeat?.ready ? '준비 취소' : '준비 완료'}</button>`
+            }
           </div>
         </div>
       `;
     }
 
-    if (this.activePanel === 'friend_room' && this.currentFriendRoom) {
-      const rm = this.currentFriendRoom;
-      const isHost = rm.hostUserId === user.id;
-      const mySeat = rm.seats.find((s) => s.kind === 'human' && s.userId === user.id);
+    if (this.scene === 'friends') {
+      const incoming = this.friendsList.filter((f) => f.status === 'pending_in');
+      const accepted = this.friendsList.filter((f) => f.status === 'accepted');
+      const outgoing = this.friendsList.filter((f) => f.status === 'pending_out');
+      const presHtml = (p: string) =>
+        p === 'in_match'
+          ? '<span class="of-dot is-live"></span> 대국 중'
+          : p === 'queue'
+            ? '<span class="of-dot is-wait"></span> 매칭 중'
+            : p === 'friend_room'
+              ? '<span class="of-dot is-live"></span> 우인전 대기'
+              : p === 'lobby'
+                ? '<span class="of-dot is-live"></span> 로비'
+                : '<span class="of-dot"></span> 오프라인';
+
       return `
-        <div class="mp-modal-overlay" id="ol-panel-overlay">
-          <div class="mp-modal mp-online-modal is-wide">
-            <div class="mp-modal-head">
-              <h3>🏮 ${esc(rm.title)} · 방 코드 <code>${esc(rm.roomCode)}</code></h3>
-              <button type="button" class="mp-btn mp-btn-xs" id="ol-fr-copy-link">초대 링크 복사</button>
-            </div>
-            <div class="mp-modal-body">
-              <div class="mp-sub" style="margin-bottom:10px">
-                ${MATCH_LENGTH_LABELS[rm.matchLength]} · ${rm.timeBaseSec > 0 ? `${rm.timeBaseSec}+${rm.timeBankSec}초` : '무제한'} · 관전 딜레이 ${Math.round(rm.spectateDelaySec / 60)}분
-              </div>
-              <div class="ol-fr-seats">
-                ${rm.seats
-                  .map((s) => {
-                    if (s.kind === 'empty') {
-                      return `<div class="ol-fr-seat is-empty">
-                        <span>좌석 ${s.slot + 1} · 빈자리</span>
-                        ${
-                          isHost
-                            ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-add-ai="${s.slot}">+ AI 채우기</button>`
-                            : ''
-                        }
-                      </div>`;
-                    }
-                    if (s.kind === 'ai') {
-                      return `<div class="ol-fr-seat is-ai">
-                        <div><strong>${esc(s.nickname)}</strong> <span class="mp-pill">AI</span></div>
-                        ${isHost ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-rem-ai="${s.slot}">비우기</button>` : '<span class="mp-pill is-ok">준비 완료</span>'}
-                      </div>`;
-                    }
-                    return `<div class="ol-fr-seat is-human">
-                      <div>
-                        <strong>${esc(s.nickname)}</strong>
-                        ${s.userId === rm.hostUserId ? '<span class="mp-pill">방장</span>' : ''}
-                        <small>${s.tierCode ? getTierByCode(s.tierCode).shortKo : ''} ${s.rating ?? 1500}R</small>
+        <div class="ol-scene-card">
+          <div class="ol-scene-title-row">
+            <h3>${renderRippleIcon('friends', 18)} 친구 목록</h3>
+            <span class="mp-sub">내 친구 코드 <code>${esc(user.friendCode)}</code></span>
+          </div>
+          <div class="of-add-row" style="margin-bottom:12px">
+            <input id="of-search-input" class="mp-input" placeholder="친구 코드 (예: JK-482910) 또는 닉네임 입력" />
+            <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="of-add-btn">친구 요청</button>
+          </div>
+          ${
+            incoming.length > 0
+              ? `<div class="of-sec"><h4>받은 친구 요청 (${incoming.length})</h4>
+                  ${incoming
+                    .map(
+                      (f) => `<div class="of-row">
+                        <div><b>${esc(f.nickname)}</b> <small>#${esc(f.nicknameTag)} · ${getTierByCode(f.tierCode).shortKo} ${f.rating}R</small></div>
+                        <div class="of-actions">
+                          <button type="button" class="mp-btn mp-btn-primary mp-btn-xs" data-fr-acc="${esc(f.userId)}">수락</button>
+                          <button type="button" class="mp-btn mp-btn-xs" data-fr-dec="${esc(f.userId)}">거절</button>
+                        </div>
+                      </div>`,
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
+          <div class="of-sec">
+            <h4>등록된 친구 (${accepted.length})</h4>
+            ${
+              accepted.length === 0
+                ? '<div class="mp-empty-box">아직 등록된 친구가 없어요. 친구 코드를 교환해 우인전과 관전을 즐겨 보세요.</div>'
+                : accepted
+                    .map(
+                      (f) => `<div class="of-row">
+                        <div>
+                          <b>${esc(f.nickname)}</b> <small>#${esc(f.nicknameTag)} · ${getTierByCode(f.tierCode).shortKo} ${f.rating}R</small>
+                          <div class="of-pres">${presHtml(f.presence)}</div>
+                        </div>
+                        <div class="of-actions">
+                          ${this.currentFriendRoom && f.presence !== 'offline' ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-xs" data-fr-inv="${esc(f.userId)}">우인전 초대</button>` : ''}
+                          ${f.activeMatchId ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-spec="${esc(f.activeMatchId)}">${renderRippleIcon('spectate', 13)} 관전</button>` : ''}
+                          <button type="button" class="mp-btn mp-btn-xs" data-fr-del="${esc(f.userId)}">삭제</button>
+                        </div>
+                      </div>`,
+                    )
+                    .join('')
+            }
+          </div>
+          ${
+            outgoing.length > 0
+              ? `<div class="of-sec"><h4>보낸 요청 (${outgoing.length})</h4>
+                  ${outgoing.map((f) => `<div class="of-row"><span>${esc(f.nickname)}#${esc(f.nicknameTag)} (수락 대기 중)</span></div>`).join('')}
+                </div>`
+              : ''
+          }
+        </div>
+      `;
+    }
+
+    if (this.scene === 'spectate') {
+      const now = onlineClient.getServerNow();
+      return `
+        <div class="ol-scene-card">
+          <div class="ol-scene-title-row">
+            <h3>${renderRippleIcon('spectate', 18)} 실시간 관전 · 10분 딜레이 보호</h3>
+            <button type="button" class="mp-btn mp-btn-xs" id="ol-refresh-spectate">새로고침</button>
+          </div>
+          ${
+            this.spectateList.length === 0
+              ? '<div class="mp-empty-box">현재 관전 가능한 온라인 대국이 없어요.<br/><small>단위전·대회전·관전 허용 우인전이 시작되면 이곳에 표시돼요.</small></div>'
+              : `<div class="os-list">${this.spectateList
+                  .map((m) => {
+                    const remSec = Math.max(0, Math.ceil((m.availableAt - now) / 1000));
+                    const modeTxt = m.mode === 'ranked' ? '단위전' : m.mode === 'tournament' ? '대회전' : '우인전';
+                    const statusPill =
+                      remSec > 0
+                        ? `<span class="mp-pill">10분 딜레이 대기 (${Math.ceil(remSec / 60)}분 후 송출)</span>`
+                        : `<span class="mp-pill is-ok">바로 관전 가능</span>`;
+                    return `<div class="os-card">
+                      <div class="os-top">
+                        <span class="mp-pill">${modeTxt} · ${MATCH_LENGTH_LABELS[m.matchLength]}</span>
+                        <span>평균 <b>${m.avgRating} R</b> · ${m.roundIndex + 1}/${m.totalRounds}국</span>
+                        ${statusPill}
                       </div>
-                      <div class="of-actions">
-                        <span class="mp-pill ${s.ready ? 'is-ok' : ''}">${s.ready ? '준비 완료' : '대기 중'}</span>
-                        ${isHost && s.userId !== user.id ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-kick="${s.slot}">내보내기</button>` : ''}
+                      <div class="os-players">
+                        ${m.players.map((p) => `<span>${esc(p.name)} <b>${p.score >= 0 ? `+${p.score}` : p.score}</b></span>`).join('')}
+                      </div>
+                      <div class="os-foot">
+                        <small>관전자 ${m.spectatorCount}명 · ID ${esc(m.matchId)}</small>
+                        <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-spec-id="${esc(m.matchId)}">관전 입장</button>
                       </div>
                     </div>`;
                   })
-                  .join('')}
+                  .join('')}</div>`
+          }
+        </div>
+      `;
+    }
+
+    if (this.scene === 'paipu') {
+      return `
+        <div class="ol-scene-card">
+          <div class="ol-scene-title-row">
+            <h3>${renderRippleIcon('paipu', 18)} 온라인 패보 · 온디바이스 AI 복기</h3>
+          </div>
+          <div class="of-add-row" style="margin-bottom:14px">
+            <input id="op-id-input" class="mp-input" placeholder="공유받은 패보 ID 입력 (예: R20270101-123456)" />
+            <button type="button" class="mp-btn mp-btn-sm" id="op-id-open">패보 열기</button>
+          </div>
+          ${
+            this.paipuList.length === 0
+              ? '<div class="mp-empty-box">아직 저장된 온라인 대국 패보가 없어요.<br/><small>온라인 대국을 마치면 자동 저장되며, 기존 온디바이스 딥러닝 AI로 정밀 복기할 수 있어요.</small></div>'
+              : `<div class="os-list">${this.paipuList
+                  .map((it) => {
+                    const modeTxt = it.mode === 'ranked' ? '단위전' : it.mode === 'tournament' ? '대회전' : '우인전';
+                    return `<div class="os-card">
+                      <div class="os-top">
+                        <span class="mp-pill">${modeTxt} · ${MATCH_LENGTH_LABELS[it.matchLength]}</span>
+                        <small>${fmtDate(it.finishedAt)} · <code>${esc(it.matchId)}</code></small>
+                      </div>
+                      <div class="os-players">
+                        ${it.players
+                          .slice()
+                          .sort((a, b) => a.placement - b.placement)
+                          .map(
+                            (p) =>
+                              `<span>${p.placement}위 <b>${esc(p.name)}</b> (${p.score >= 0 ? `+${p.score}` : p.score}${p.ratingDelta ? `, ${p.ratingDelta > 0 ? `+${p.ratingDelta}` : p.ratingDelta}R` : ''})</span>`,
+                          )
+                          .join('')}
+                      </div>
+                      <div class="os-foot">
+                        <button type="button" class="mp-btn mp-btn-xs" data-copy-paipu="${esc(it.matchId)}">ID 복사</button>
+                        <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-open-paipu="${esc(it.matchId)}">패보 보기 · AI 복기</button>
+                      </div>
+                    </div>`;
+                  })
+                  .join('')}</div>`
+          }
+        </div>
+      `;
+    }
+
+    if (this.scene === 'rank') {
+      return `
+        <div class="ol-scene-card">
+          <div class="ol-scene-title-row">
+            <h3>${renderRippleIcon('rank', 18)} ${esc(CURRENT_SEASON.fullLabelKo)} 레이팅 순위</h3>
+            <div class="mp-seg-group">
+              <button type="button" class="mp-seg-btn ${this.leaderboardMode === 'overall' ? 'is-active' : ''}" data-lb-mode="overall">전체 랭킹</button>
+              <button type="button" class="mp-seg-btn ${this.leaderboardMode === 'full_only' ? 'is-active' : ''}" data-lb-mode="full_only">일장전 전문</button>
+            </div>
+          </div>
+          ${
+            this.leaderboardEntries.length === 0
+              ? `<div class="mp-empty-box">아직 ${esc(CURRENT_SEASON.fullLabelKo)} 단위전 기록이 없어요. 첫 랭커가 되어 보세요.</div>`
+              : `<div class="olb-table">${this.leaderboardEntries
+                  .map((e) => {
+                    const t = getTierByCode(e.tierCode);
+                    return `<div class="olb-row">
+                      <span class="olb-rank r-${e.rank <= 3 ? e.rank : 'n'}">${e.rank}</span>
+                      <span class="olb-emblem">${renderTierEmblemSvg(e.tierCode, 28)}</span>
+                      <div class="olb-name"><b>${esc(e.nickname)}</b> <small>#${esc(e.nicknameTag)}</small></div>
+                      <span class="mp-pill" style="border-color:${t.color}">${t.shortKo}</span>
+                      <b class="olb-rating">${e.rating} R</b>
+                      <small class="olb-meta">${e.rankedGames}전 (일장 ${e.fullGames}) · 평순 ${e.avgPlacement}</small>
+                    </div>`;
+                  })
+                  .join('')}</div>`
+          }
+        </div>
+      `;
+    }
+
+    if (this.scene === 'profile') {
+      const totalRankGames = Math.max(1, user.rankCounts.reduce((a, b) => a + b, 0));
+      const avgRank =
+        user.rankedGames > 0
+          ? ((user.rankCounts[0] + user.rankCounts[1] * 2 + user.rankCounts[2] * 3 + user.rankCounts[3] * 4) /
+              totalRankGames).toFixed(2)
+          : '-';
+      const canRenameNow = !user.nicknameNextChangeAt || Date.now() >= user.nicknameNextChangeAt;
+      const renameDaysLeft = canRenameNow
+        ? 0
+        : Math.ceil((user.nicknameNextChangeAt - Date.now()) / (24 * 3600_000));
+      const hasDiscord = user.linkedProviders.includes('discord');
+
+      return `
+        <div class="ol-scene-card">
+          <div class="op-hero-card">
+            <div class="op-emblem">${renderTierEmblemSvg(user.tierCode, 64)}</div>
+            <div class="op-meta">
+              <div class="op-nick-line">
+                <strong>${esc(user.nickname)}</strong><span class="op-tag">#${esc(user.nicknameTag)}</span>
+                <span class="mp-pill">${esc(prog.tier.labelKo)}</span>
               </div>
-              <div class="mp-modal-foot">
-                <button type="button" class="mp-btn" id="ol-fr-invite-friends">👥 친구 초대</button>
-                <button type="button" class="mp-btn" id="ol-fr-leave">방 나가기</button>
-                ${
-                  isHost
-                    ? `<button type="button" class="mp-btn mp-btn-primary" id="ol-fr-start">▶ 대국 시작</button>`
-                    : `<button type="button" class="mp-btn mp-btn-primary" id="ol-fr-ready">${mySeat?.ready ? '준비 취소' : '준비 완료'}</button>`
-                }
+              <div class="op-rating-line">
+                <b>${user.rating} R</b>
+                <small>최고 ${user.peakRating} R · 친구 코드 <code>${esc(user.friendCode)}</code></small>
               </div>
+              <div class="op-progress-bar"><span style="width:${prog.progressPct}%;background:${prog.tier.accentColor}"></span></div>
+              <small class="mp-sub">${prog.nextTier ? `${prog.nextTier.labelKo} 승급까지 ${prog.pointsToNext} R` : '최고 등급 달성'}</small>
+            </div>
+          </div>
+
+          <div class="op-stats-grid">
+            <div class="op-stat"><span>단위전 총 판수</span><b>${user.rankedGames}전</b></div>
+            <div class="op-stat"><span>일장전 (16국)</span><b>${user.fullGames}전</b></div>
+            <div class="op-stat"><span>평균 순위</span><b>${avgRank}위</b></div>
+            <div class="op-stat"><span>1 · 2 · 3 · 4위</span><b>${user.rankCounts.join(' / ')}</b></div>
+          </div>
+
+          <div class="op-section">
+            <h4>닉네임 · 대국 보이스</h4>
+            <div class="mp-form-row">
+              <label>닉네임 (2~12자${canRenameNow ? '' : `, ${renameDaysLeft}일 후 변경 가능`})
+                <input id="prof-nick" class="mp-input" maxlength="12" value="${esc(user.nickname)}" ${canRenameNow ? '' : 'disabled'} />
+              </label>
+              <label>대국 음성 보이스
+                <select id="prof-voice" class="mp-select">
+                  ${CHARACTER_VOICES.map((v) => `<option value="${v.id}" ${v.id === user.avatarVoiceId ? 'selected' : ''}>${v.label}</option>`).join('')}
+                </select>
+              </label>
+            </div>
+            <div class="op-btn-row">
+              <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="prof-save-btn">저장하기</button>
+              <button type="button" class="mp-btn mp-btn-sm" id="prof-copy-code">${renderRippleIcon('copy', 14)} 친구 코드 복사</button>
+            </div>
+          </div>
+
+          <div class="op-section">
+            <h4>Discord 계정 연동 ${hasDiscord ? '<span class="mp-pill is-ok">Discord 연동됨</span>' : '<span class="mp-pill">게스트 계정</span>'}</h4>
+            ${
+              hasDiscord
+                ? `<p class="mp-sub">Discord 계정과 안전하게 연동되어 있어요. 어느 기기에서든 Discord 로그인으로 레이팅과 패보를 이어갈 수 있어요.</p>`
+                : `<p class="mp-sub">Discord 계정을 연동하면 PC(.exe) · 모바일(.apk) · 웹 어디서나 현재 시즌 0 레이팅과 친구·패보가 유지됩니다.</p>
+                   <div class="op-btn-row">
+                     <button type="button" class="mp-btn mp-btn-discord mp-btn-sm" id="prof-link-discord">
+                       ${renderRippleIcon('discord', 16)} Discord 계정 연동하기
+                     </button>
+                   </div>`
+            }
+            <div class="op-btn-row" style="margin-top:12px">
+              <button type="button" class="mp-btn mp-btn-sm" id="prof-logout-btn">로그아웃 · 계정 전환</button>
             </div>
           </div>
         </div>
@@ -663,6 +1220,7 @@ export class OnlineLobbyController {
     return '';
   }
 
+  /** Time-critical matching confirmations (Ready Check & 2-min AI Fill Consent) */
   private renderProposalOverlaysHtml(): string {
     const parts: string[] = [];
     if (this.readyCheck) {
@@ -670,16 +1228,16 @@ export class OnlineLobbyController {
       const rem = Math.max(0, Math.ceil((rc.expiresAt - onlineClient.getServerNow()) / 1000));
       parts.push(`
         <div class="mp-modal-overlay">
-          <div class="mp-modal mp-online-modal">
-            <div class="mp-modal-head"><h3>⚔️ 매칭 성사! 대국 수락 확인</h3></div>
+          <div class="mp-modal mp-online-modal is-ripple-modal">
+            <div class="mp-modal-head"><h3>매칭 성사 · 대국 수락 확인</h3></div>
             <div class="mp-modal-body" style="text-align:center">
-              <p><b>${MATCH_LENGTH_LABELS[rc.matchLength]}</b> (5+20초) 4인 매칭이 잡혔어요!</p>
+              <p><b>${MATCH_LENGTH_LABELS[rc.matchLength]}</b> (5+20초) 4인 매칭이 잡혔어요.</p>
               <div class="ol-big-clock" id="ol-rc-left">${rem}초</div>
               <div class="mp-sub">수락 인원: <b>${rc.acceptedCount} / ${rc.totalHumans}</b></div>
             </div>
             <div class="mp-modal-foot">
               <button type="button" class="mp-btn" id="ol-rc-decline" ${rc.myAccepted ? 'disabled' : ''}>거절</button>
-              <button type="button" class="mp-btn mp-btn-primary" id="ol-rc-accept" ${rc.myAccepted ? 'disabled' : ''}>${rc.myAccepted ? '수락 완료 · 대기 중…' : '✓ 수락하기'}</button>
+              <button type="button" class="mp-btn mp-btn-primary" id="ol-rc-accept" ${rc.myAccepted ? 'disabled' : ''}>${rc.myAccepted ? '수락 완료 · 대기 중…' : '수락하기'}</button>
             </div>
           </div>
         </div>
@@ -691,17 +1249,17 @@ export class OnlineLobbyController {
       const rem = Math.max(0, Math.ceil((ao.expiresAt - onlineClient.getServerNow()) / 1000));
       parts.push(`
         <div class="mp-modal-overlay">
-          <div class="mp-modal mp-online-modal">
-            <div class="mp-modal-head"><h3>🤖 2분 초과 · AI 보충 동의 확인</h3></div>
+          <div class="mp-modal mp-online-modal is-ripple-modal">
+            <div class="mp-modal-head"><h3>2분 초과 · AI 보충 동의 확인</h3></div>
             <div class="mp-modal-body" style="text-align:center">
-              <p>대기 인원이 부족해 빈자리 <b>${ao.aiCount}석</b>을 서버 AI로 채워 <b>${MATCH_LENGTH_LABELS[ao.matchLength]}</b>을 바로 시작할 수 있어요.</p>
-              <p class="mp-sub">인간 ${ao.humanCount}명 + AI ${ao.aiCount}명 · 레이팅 변동폭 <b>${ao.ratingScalePct}%</b> 적용 (2000R 상한)</p>
+              <p>대기 인원이 부족해 빈자리 <b>${ao.aiCount}석</b>을 <b>고급 이상 딥러닝 AI</b>로 채워 <b>${MATCH_LENGTH_LABELS[ao.matchLength]}</b>을 바로 시작할 수 있어요.</p>
+              <p class="mp-sub">인간 ${ao.humanCount}명 + 고급 AI ${ao.aiCount}명 · 레이팅 변동폭 <b>${ao.ratingScalePct}%</b> 적용 (2000R 상한 · 로컬 암호화 분산 연산)</p>
               <div class="ol-big-clock" id="ol-ai-left">${rem}초</div>
               <div class="mp-sub">동의 인원: <b>${ao.acceptedCount} / ${ao.humanCount}</b> (전원 동의 시 시작)</div>
             </div>
             <div class="mp-modal-foot">
               <button type="button" class="mp-btn" id="ol-ai-decline" ${ao.myAccepted ? 'disabled' : ''}>계속 인간 대기</button>
-              <button type="button" class="mp-btn mp-btn-primary" id="ol-ai-accept" ${ao.myAccepted ? 'disabled' : ''}>${ao.myAccepted ? '동의 완료…' : '✓ AI 보충으로 시작'}</button>
+              <button type="button" class="mp-btn mp-btn-primary" id="ol-ai-accept" ${ao.myAccepted ? 'disabled' : ''}>${ao.myAccepted ? '동의 완료…' : 'AI 보충으로 시작'}</button>
             </div>
           </div>
         </div>
@@ -720,16 +1278,12 @@ export class OnlineLobbyController {
     }
 
     const prog = computeTierProgress(user.rating, user.tierCode);
-    const persona = CHARACTER_PERSONAS[user.avatarVoiceId] ?? CHARACTER_PERSONAS.zundamon;
-    const totalQueued =
-      (this.clientState.queueCounts.full ?? 0) +
-      (this.clientState.queueCounts.half ?? 0) +
-      (this.clientState.queueCounts.east ?? 0);
+    const isHome = this.scene === 'home';
 
-    const inviteToastHtml =
+    const inviteBannerHtml =
       this.friendInvites.length > 0
         ? `<div class="ol-invite-banner">
-            <span>🏮 <b>${esc(this.friendInvites[0].fromNickname)}</b> 님의 우인전 초대 (${esc(this.friendInvites[0].roomCode)})</span>
+            <span><b>${esc(this.friendInvites[0].fromNickname)}</b> 님의 우인전 초대 (<code>${esc(this.friendInvites[0].roomCode)}</code>)</span>
             <div class="of-actions">
               <button type="button" class="mp-btn mp-btn-primary mp-btn-xs" id="ol-accept-invite">입장</button>
               <button type="button" class="mp-btn mp-btn-xs" id="ol-dismiss-invite">닫기</button>
@@ -739,131 +1293,102 @@ export class OnlineLobbyController {
 
     const activeMatchBanner = user.activeMatchId
       ? `<div class="ol-resume-banner">
-          <span>⚡ 진행 중인 온라인 대국(<code>${esc(user.activeMatchId)}</code>)이 있어요!</span>
-          <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="ol-resume-active-match">▶ 대국 즉시 복귀</button>
+          <span>${renderRippleIcon('bolt', 15)} 진행 중인 온라인 대국(<code>${esc(user.activeMatchId)}</code>)이 있어요.</span>
+          <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="ol-resume-active-match">대국 즉시 복귀</button>
         </div>`
       : '';
 
     const queueFloatingBar = this.queueState.inQueue
       ? `<div class="ol-queue-bar">
           <div class="oqb-left">
-            <span class="oqb-spinner"></span>
+            <span class="oqb-ripple-dot"></span>
             <b>${this.queueState.tournamentId ? '대회전' : '단위전'} 매칭 중</b>
             <span>${this.queueState.lengths.map((l) => MATCH_LENGTH_LABELS[l]).join(' · ')}</span>
             <span id="ol-queue-elapsed">00:00</span>
-            <small>${this.queueState.currentWindowR ? `±${this.queueState.currentWindowR}R 탐색` : '전체 레이팅 탐색'}</small>
+            <small id="ol-queue-window">${this.queueState.currentWindowR ? `±${this.queueState.currentWindowR}R 탐색` : '전체 레이팅 탐색'}</small>
           </div>
           <button type="button" class="mp-btn mp-btn-sm" id="ol-cancel-queue">매칭 취소</button>
         </div>`
       : '';
 
     this.container.innerHTML = `
-      <div class="ol-shell" style="--persona-col:${persona.accent}">
-        <div class="ol-bg-backdrop" aria-hidden="true"></div>
+      <div class="ol-shell is-scene-${this.scene}">
+        <div class="ol-water-backdrop" aria-hidden="true">
+          <span class="ow-ring r1"></span>
+          <span class="ow-ring r2"></span>
+          <span class="ow-ring r3"></span>
+        </div>
 
         <header class="ol-topbar">
-          <button type="button" class="ol-profile-pill" id="ol-open-profile" title="프로필 · 닉네임 · 계정 연동">
-            <div class="ol-emblem-wrap">${renderTierEmblemSvg(user.tierCode, 46)}</div>
-            <div class="ol-prof-text">
-              <div class="ol-prof-top">
-                <span class="ol-season-chip">${esc(CURRENT_SEASON.labelKo)}</span>
-                <span class="ol-tier-lbl" style="color:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
-                <span class="ol-rating-val">${user.rating} R</span>
-              </div>
-              <div class="ol-prof-nick">${esc(user.nickname)}<small>#${esc(user.nicknameTag)}</small></div>
-            </div>
-          </button>
+          <div class="ol-top-left">
+            ${
+              isHome
+                ? `<button type="button" class="ol-profile-pill" data-go-scene="profile" title="프로필 · 닉네임 · Discord 연동">
+                    <div class="ol-emblem-wrap">${renderTierEmblemSvg(user.tierCode, 44)}</div>
+                    <div class="ol-prof-text">
+                      <div class="ol-prof-top">
+                        <span class="ol-season-chip">${esc(CURRENT_SEASON.labelKo)}</span>
+                        <span class="ol-tier-lbl" style="color:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
+                        <span class="ol-rating-val">${user.rating} R</span>
+                      </div>
+                      <div class="ol-prof-nick">${esc(user.nickname)}<small>#${esc(user.nicknameTag)}</small></div>
+                    </div>
+                  </button>`
+                : `<div class="ol-scene-nav">
+                    <button type="button" class="ol-back-scene-btn" data-go-scene="${this.scene === 'tournament_create' ? 'tournament' : 'home'}">← 로비</button>
+                    <img src="${this.getLogoSrc()}" alt="작연" class="ol-mini-logo" />
+                    <span class="ol-scene-sep">/</span>
+                    <h2 class="ol-scene-heading">${esc(SCENE_TITLES[this.scene])}</h2>
+                  </div>`
+            }
+          </div>
 
           <div class="ol-top-right">
             <div class="ol-live-chip" title="현재 온라인 접속자 · 대국 중">
-              <span class="ol-dot ${this.clientState.connected ? 'is-on' : ''}"></span>
-              <span>접속 <b>${this.clientState.onlineCount}</b> · 대국 <b>${this.clientState.playingCount}</b></span>
+              <span class="ol-dot ${this.clientState.connected ? 'is-on' : ''}" id="ol-conn-dot"></span>
+              <span>접속 <b id="ol-online-cnt">${this.clientState.onlineCount}</b> · 대국 <b id="ol-playing-cnt">${this.clientState.playingCount}</b></span>
             </div>
-            <button type="button" class="ol-top-ico-btn" id="ol-top-rank">🏅 순위</button>
-            <button type="button" class="ol-top-ico-btn" id="ol-top-friends">👥 친구${this.pendingFriendCount > 0 ? `<em class="ol-badge-dot">${this.pendingFriendCount}</em>` : ''}</button>
-            <button type="button" class="ol-top-ico-btn is-ai-back" id="ol-top-ai">🤖 AI 연습</button>
+            <button type="button" class="ol-top-ico-btn" id="ol-top-feedback" title="버그 제보 · 대국 진단 로그 전달">
+              <span>피드백</span>
+            </button>
+            <button type="button" class="ol-top-ico-btn is-ai-back" id="ol-top-ai">
+              ${renderRippleIcon('practice', 15)} <span>AI 연습</span>
+            </button>
           </div>
         </header>
 
         ${activeMatchBanner}
-        ${inviteToastHtml}
+        ${inviteBannerHtml}
         ${queueFloatingBar}
-        ${this.toastText ? `<div class="ol-toast">${esc(this.toastText)}</div>` : ''}
+        ${this.toastText ? `<div class="ol-toast" id="ol-toast-bar">${esc(this.toastText)}</div>` : ''}
 
-        <div class="ol-stage">
-          <section class="ol-character-stage">
-            <div class="ol-char-halo" aria-hidden="true"></div>
-            <div class="ol-char-card" id="ol-char-talk" title="클릭해 캐릭터 보이스 듣기">
-              <div class="ol-char-crest">${persona.badge}</div>
-              <div class="ol-char-name">${esc(persona.name)}</div>
-              <div class="ol-char-title">${esc(persona.title)}</div>
-            </div>
-            <div class="ol-dialogue-box">
-              <p>${esc(persona.line)}</p>
-              <div class="ol-dialogue-foot">
-                <span class="mp-sub">${esc(CURRENT_SEASON.fullLabelKo)} · 공식 일장전 5+20초</span>
-                <button type="button" class="mp-btn mp-btn-xs" id="ol-cycle-char">캐릭터 변경</button>
-              </div>
-            </div>
-          </section>
-
-          <section class="ol-banners-col" aria-label="온라인 대전 모드 선택">
-            <button type="button" class="ol-mode-banner is-ranked" id="ol-btn-ranked">
-              <div class="omb-ornament">段</div>
-              <div class="omb-text">
-                <span class="omb-kicker">5+20초 · 레이팅 단일 매칭 · 대기 ${totalQueued}명</span>
-                <strong>단위전</strong>
-                <small>일장전(원칙) · 반장전 · 동풍전 · 시즌 0 티어 승급</small>
-              </div>
-              <span class="omb-arrow">▶</span>
-            </button>
-
-            <button type="button" class="ol-mode-banner is-tournament" id="ol-btn-tournament">
-              <div class="omb-ornament">會</div>
-              <div class="omb-text">
-                <span class="omb-kicker">공식 · 커스텀 대회 · 코드 참가</span>
-                <strong>대회전</strong>
-                <small>연속 3전 최고 합계 · 실시간 대회 순위표</small>
-              </div>
-              <span class="omb-arrow">▶</span>
-            </button>
-
-            <button type="button" class="ol-mode-banner is-friend" id="ol-btn-friend">
-              <div class="omb-ornament">友</div>
-              <div class="omb-text">
-                <span class="omb-kicker">6자리 방 코드 · 빈자리 AI 채우기</span>
-                <strong>우인전</strong>
-                <small>친구와 커스텀 룰 · 시간제 · 관전 딜레이 자유 설정</small>
-              </div>
-              <span class="omb-arrow">▶</span>
-            </button>
-          </section>
-        </div>
+        <main class="ol-scene-stage">
+          ${isHome ? this.renderHomeSceneHtml() : `<div class="ol-scene-scroll">${this.renderSubSceneHtml()}</div>`}
+        </main>
 
         <nav class="ol-bottom-dock" aria-label="온라인 로비 메뉴">
-          <button type="button" class="ol-dock-item" id="ol-dock-friends">
-            <span class="odi-ico">👥</span>
-            <span class="odi-lbl">친구${this.pendingFriendCount > 0 ? ` (${this.pendingFriendCount})` : ''}</span>
+          <button type="button" class="ol-dock-item ${this.scene === 'friends' ? 'is-active' : ''}" data-go-scene="friends">
+            <span class="odi-ico">${renderRippleIcon('friends', 19)}</span>
+            <span class="odi-lbl">친구${this.pendingFriendCount > 0 ? ` <em>${this.pendingFriendCount}</em>` : ''}</span>
           </button>
-          <button type="button" class="ol-dock-item" id="ol-dock-spectate">
-            <span class="odi-ico">👁️</span>
+          <button type="button" class="ol-dock-item ${this.scene === 'spectate' ? 'is-active' : ''}" data-go-scene="spectate">
+            <span class="odi-ico">${renderRippleIcon('spectate', 19)}</span>
             <span class="odi-lbl">관전 <em>10분</em></span>
           </button>
-          <button type="button" class="ol-dock-item" id="ol-dock-paipu">
-            <span class="odi-ico">📜</span>
+          <button type="button" class="ol-dock-item ${this.scene === 'paipu' ? 'is-active' : ''}" data-go-scene="paipu">
+            <span class="odi-ico">${renderRippleIcon('paipu', 19)}</span>
             <span class="odi-lbl">패보</span>
           </button>
-          <button type="button" class="ol-dock-item" id="ol-dock-rank">
-            <span class="odi-ico">🏅</span>
+          <button type="button" class="ol-dock-item ${this.scene === 'rank' ? 'is-active' : ''}" data-go-scene="rank">
+            <span class="odi-ico">${renderRippleIcon('rank', 19)}</span>
             <span class="odi-lbl">순위</span>
           </button>
-          <button type="button" class="ol-dock-item" id="ol-dock-profile">
-            <span class="odi-ico">👤</span>
+          <button type="button" class="ol-dock-item ${this.scene === 'profile' ? 'is-active' : ''}" data-go-scene="profile">
+            <span class="odi-ico">${renderRippleIcon('profile', 19)}</span>
             <span class="odi-lbl">프로필</span>
           </button>
         </nav>
 
-        ${this.renderSubPanelHtml()}
         ${this.renderProposalOverlaysHtml()}
       </div>
     `;
@@ -875,30 +1400,14 @@ export class OnlineLobbyController {
   private bindAuthEvents(): void {
     this.container.querySelector('#ol-back-ai')?.addEventListener('click', () => this.cb.onBackToAiLobby());
     this.container.querySelector('#ol-retry-health')?.addEventListener('click', () => void this.bootstrap());
-    this.container.querySelectorAll<HTMLButtonElement>('[data-auth-tab]').forEach((b) => {
-      b.addEventListener('click', () => {
-        this.authTab = b.dataset.authTab as 'guest' | 'login';
-        this.authError = '';
-        this.render();
-      });
+    this.container.querySelector('#ol-discord-login')?.addEventListener('click', () => {
+      onlineClient.startDiscordAuth('login');
     });
-
     this.container.querySelector('#ol-guest-start')?.addEventListener('click', async () => {
       const nick = this.container.querySelector<HTMLInputElement>('#ol-guest-nick')!.value.trim();
       const voice = this.container.querySelector<HTMLSelectElement>('#ol-guest-voice')!.value;
       this.authError = '';
       const r = await onlineClient.createGuest(nick, voice);
-      if (!r.ok) {
-        this.authError = r.error;
-        this.render();
-      }
-    });
-
-    this.container.querySelector('#ol-login-submit')?.addEventListener('click', async () => {
-      const email = this.container.querySelector<HTMLInputElement>('#ol-login-email')!.value.trim();
-      const pw = this.container.querySelector<HTMLInputElement>('#ol-login-pw')!.value;
-      this.authError = '';
-      const r = await onlineClient.loginWithEmail(email, pw);
       if (!r.ok) {
         this.authError = r.error;
         this.render();
@@ -910,41 +1419,48 @@ export class OnlineLobbyController {
     const user = this.clientState.user;
     if (!user) return;
 
-    const openProfile = () => openOnlineProfileModal(() => this.render());
-    const openFriends = () =>
-      void openOnlineFriendsModal({
-        activeFriendRoomCode: this.currentFriendRoom?.roomCode ?? null,
-        onSpectateMatch: async (matchId) => {
-          const all = await onlineClient.listSpectateMatches();
-          const found = all.find((m) => m.matchId === matchId);
-          if (found) this.cb.onEnterSpectate(found);
-          else this.showToast('관전 가능한 대국 정보를 찾을 수 없어요.');
-        },
-      });
-    const openRank = () => void openOnlineLeaderboardModal();
-    const openSpectate = () => void openOnlineSpectateModal((m) => this.cb.onEnterSpectate(m));
-    const openPaipu = () => void openOnlinePaipuModal((d) => this.cb.onOpenOnlinePaipu(d));
-
-    this.container.querySelector('#ol-open-profile')?.addEventListener('click', openProfile);
-    this.container.querySelector('#ol-dock-profile')?.addEventListener('click', openProfile);
-    this.container.querySelector('#ol-top-friends')?.addEventListener('click', openFriends);
-    this.container.querySelector('#ol-dock-friends')?.addEventListener('click', openFriends);
-    this.container.querySelector('#ol-top-rank')?.addEventListener('click', openRank);
-    this.container.querySelector('#ol-dock-rank')?.addEventListener('click', openRank);
-    this.container.querySelector('#ol-dock-spectate')?.addEventListener('click', openSpectate);
-    this.container.querySelector('#ol-dock-paipu')?.addEventListener('click', openPaipu);
     this.container.querySelector('#ol-top-ai')?.addEventListener('click', () => this.cb.onBackToAiLobby());
-
-    this.container.querySelector('#ol-char-talk')?.addEventListener('click', () => {
-      playAudio.playActionVoice(user.avatarVoiceId, 'hu');
+    this.container.querySelector('#ol-top-feedback')?.addEventListener('click', () => {
+      openFeedbackModal({
+        currentView: `online:${this.scene}`,
+        extraMeta: {
+          시즌: CURRENT_SEASON.id,
+          접속상태: this.clientState.wsState,
+          레이팅: `${user.rating}R`,
+        },
+        onToast: (m) => this.showToast(m),
+      });
     });
-    this.container.querySelector('#ol-cycle-char')?.addEventListener('click', async () => {
+
+    // Scene navigation buttons
+    this.container.querySelectorAll<HTMLElement>('[data-go-scene]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const target = el.dataset.goScene as OnlineLobbyScene;
+        if (target === 'friend_hub' && this.currentFriendRoom) {
+          void this.navigateScene('friend_room');
+        } else {
+          void this.navigateScene(target);
+        }
+      });
+    });
+
+    // Home main 3 banners + medallion + voice cycle
+    this.container.querySelector('#ol-btn-ranked')?.addEventListener('click', () => void this.navigateScene('ranked'));
+    this.container.querySelector('#ol-btn-tournament')?.addEventListener('click', () => void this.navigateScene('tournament'));
+    this.container.querySelector('#ol-btn-friend')?.addEventListener('click', () => {
+      void this.navigateScene(this.currentFriendRoom ? 'friend_room' : 'friend_hub');
+    });
+    this.container.querySelector('#ol-medallion-tap')?.addEventListener('click', () => {
+      playAudio.playDraw();
+    });
+    this.container.querySelector('#ol-cycle-voice')?.addEventListener('click', async () => {
       const idx = CHARACTER_VOICES.findIndex((v) => v.id === user.avatarVoiceId);
       const next = CHARACTER_VOICES[(idx + 1) % CHARACTER_VOICES.length];
       playAudio.playActionVoice(next.id, 'pon');
       await onlineClient.updateProfile({ avatarVoiceId: next.id });
     });
 
+    // Active match resume & invite banners
     this.container.querySelector('#ol-resume-active-match')?.addEventListener('click', () => {
       if (!user.activeMatchId) return;
       this.cb.onEnterOnlineMatch({
@@ -953,14 +1469,13 @@ export class OnlineLobbyController {
         matchLength: 'full',
       });
     });
-
     this.container.querySelector('#ol-accept-invite')?.addEventListener('click', async () => {
       const inv = this.friendInvites.shift();
       if (!inv) return;
       const r = await onlineClient.joinFriendRoom(inv.roomCode);
       if (r.ok && r.room) {
         this.currentFriendRoom = r.room;
-        this.activePanel = 'friend_room';
+        this.scene = 'friend_room';
         onlineClient.sendWs({ type: 'friend_room_subscribe', roomCode: r.room.roomCode });
         this.render();
       } else {
@@ -972,32 +1487,10 @@ export class OnlineLobbyController {
       this.render();
     });
 
-    // Main 3 banners
-    this.container.querySelector('#ol-btn-ranked')?.addEventListener('click', () => {
-      this.activePanel = 'ranked';
-      this.render();
-    });
-    this.container.querySelector('#ol-btn-tournament')?.addEventListener('click', async () => {
-      this.activePanel = 'tournament';
-      this.tournaments = await onlineClient.listTournaments();
-      this.render();
-    });
-    this.container.querySelector('#ol-btn-friend')?.addEventListener('click', async () => {
-      if (this.currentFriendRoom) {
-        this.activePanel = 'friend_room';
-      } else {
-        this.activePanel = 'friend_hub';
-        this.publicFriendRooms = await onlineClient.listPublicFriendRooms();
-      }
-      this.render();
-    });
-
-    // Queue cancel
+    // Queue & proposal overlays
     this.container.querySelector('#ol-cancel-queue')?.addEventListener('click', () => {
       onlineClient.sendWs({ type: 'queue_leave' });
     });
-
-    // Ready Check / AI Fill consent buttons
     this.container.querySelector('#ol-rc-accept')?.addEventListener('click', () => {
       if (!this.readyCheck) return;
       this.readyCheck.myAccepted = true;
@@ -1023,18 +1516,35 @@ export class OnlineLobbyController {
       this.render();
     });
 
-    // Sub-panel close
-    const closePanel = () => {
-      this.activePanel = 'none';
-      this.render();
-    };
-    this.container.querySelector('#ol-panel-close')?.addEventListener('click', closePanel);
-    this.container.querySelector('#ol-panel-close-2')?.addEventListener('click', closePanel);
-    this.container.querySelector('#ol-panel-overlay')?.addEventListener('click', (e) => {
-      if (e.target === e.currentTarget && this.activePanel !== 'friend_room') closePanel();
+    // Ranked Scene
+    this.container.querySelector('#ol-go-install-models')?.addEventListener('click', () => {
+      this.cb.onGoModels?.();
     });
-
-    // Ranked sub-panel events
+    this.container.querySelector('#ol-batch-dl-models')?.addEventListener('click', async () => {
+      if (this.batchDownloading) return;
+      this.batchDownloading = true;
+      const missing = [...this.rankedReadiness.missingEntries];
+      try {
+        for (let i = 0; i < missing.length; i++) {
+          const entry = missing[i];
+          this.batchDownloadText = `${entry.shortName} (${i + 1}/${missing.length}) 다운로드 중…`;
+          this.render();
+          await downloadRemoteModelToVault(entry, (loaded, total) => {
+            const pct = total > 0 ? Math.round((loaded / total) * 100) : 0;
+            const btn = this.container.querySelector<HTMLButtonElement>('#ol-batch-dl-models');
+            if (btn) btn.textContent = `${entry.shortName} (${i + 1}/${missing.length}) ${pct}%`;
+          });
+        }
+        this.rankedReadiness = await inspectRankedNeuralReadiness();
+        this.showToast('고급 이상 딥러닝 모델 설치가 모두 완료되었어요.');
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : '일부 모델 다운로드에 실패했어요.');
+      } finally {
+        this.batchDownloading = false;
+        this.batchDownloadText = '';
+        this.render();
+      }
+    });
     this.container.querySelectorAll<HTMLInputElement>('[data-rank-len]').forEach((cb) => {
       cb.addEventListener('change', () => {
         const len = cb.dataset.rankLen as MatchLength;
@@ -1052,31 +1562,39 @@ export class OnlineLobbyController {
       if (!ok) {
         this.showToast('서버 연결을 확인하고 있어요…');
       } else {
-        this.activePanel = 'none';
+        this.scene = 'home';
         this.render();
       }
     });
 
-    // Tournament sub-panel events
+    // Tournament Scene & Dedicated Tournament Create Scene
+    this.container.querySelector('#ol-go-create-tournament')?.addEventListener('click', () => {
+      void this.navigateScene('tournament_create');
+    });
     this.container.querySelector('#ol-t-join-code')?.addEventListener('click', async () => {
       const code = this.container.querySelector<HTMLInputElement>('#ol-t-code')!.value.trim();
       if (!code) return;
       const r = await onlineClient.joinTournament(code);
       if (r.ok) {
         this.tournaments = await onlineClient.listTournaments();
-        this.showToast('✓ 대회 참가 신청이 완료되었어요!');
+        this.render();
+        this.showToast('대회 참가 신청이 완료되었어요.');
       } else {
         this.showToast(r.error || '참가 실패');
       }
     });
     this.container.querySelector('#ol-tc-submit')?.addEventListener('click', async () => {
       const title = this.container.querySelector<HTMLInputElement>('#ol-tc-title')!.value.trim();
+      const description = this.container.querySelector<HTMLTextAreaElement>('#ol-tc-desc')?.value.trim() || '';
       const matchLength = this.container.querySelector<HTMLSelectElement>('#ol-tc-len')!.value as MatchLength;
       const scoringRule = this.container.querySelector<HTMLSelectElement>('#ol-tc-rule')!.value as any;
-      const r = await onlineClient.createTournament({ title, matchLength, scoringRule });
+      const durationHours = Number(this.container.querySelector<HTMLSelectElement>('#ol-tc-hours')!.value) || 168;
+      const r = await onlineClient.createTournament({ title, description, matchLength, scoringRule, durationHours });
       if (r.ok) {
         this.tournaments = await onlineClient.listTournaments();
-        this.showToast(`✓ 대회 개설 완료! 코드: ${r.tournament?.joinCode}`);
+        this.scene = 'tournament';
+        this.render();
+        this.showToast(`대회 개설 완료 · 참가 코드 ${r.tournament?.joinCode}`);
       } else {
         this.showToast(r.error || '대회 개설 실패');
       }
@@ -1103,12 +1621,12 @@ export class OnlineLobbyController {
         const tid = b.dataset.tQueue!;
         const t = this.tournaments.find((x) => x.id === tid);
         onlineClient.sendWs({ type: 'queue_join', lengths: [t?.matchLength ?? 'full'], tournamentId: tid });
-        this.activePanel = 'none';
+        this.scene = 'home';
         this.render();
       });
     });
 
-    // Friend Room Hub & Waiting Room events
+    // Friend Room Hub & Room Scene
     this.container.querySelector('#ol-fr-create-btn')?.addEventListener('click', async () => {
       const title = this.container.querySelector<HTMLInputElement>('#ol-fr-title')!.value.trim();
       const matchLength = this.container.querySelector<HTMLSelectElement>('#ol-fr-len')!.value as MatchLength;
@@ -1125,20 +1643,19 @@ export class OnlineLobbyController {
       });
       if (r.ok && r.room) {
         this.currentFriendRoom = r.room;
-        this.activePanel = 'friend_room';
+        this.scene = 'friend_room';
         onlineClient.sendWs({ type: 'friend_room_subscribe', roomCode: r.room.roomCode });
         this.render();
       } else {
         this.showToast(r.error || '방 생성 실패');
       }
     });
-
     const joinByCode = async (code: string) => {
       if (!code.trim()) return;
       const r = await onlineClient.joinFriendRoom(code);
       if (r.ok && r.room) {
         this.currentFriendRoom = r.room;
-        this.activePanel = 'friend_room';
+        this.scene = 'friend_room';
         onlineClient.sendWs({ type: 'friend_room_subscribe', roomCode: r.room.roomCode });
         this.render();
       } else {
@@ -1151,25 +1668,23 @@ export class OnlineLobbyController {
     this.container.querySelectorAll<HTMLButtonElement>('[data-fr-quick-join]').forEach((b) => {
       b.addEventListener('click', () => void joinByCode(b.dataset.frQuickJoin!));
     });
-
     this.container.querySelector('#ol-fr-copy-link')?.addEventListener('click', async () => {
       if (!this.currentFriendRoom) return;
       const url = `${window.location.origin}/online/room/${this.currentFriendRoom.roomCode}`;
       try {
         await navigator.clipboard.writeText(url);
-        this.showToast(`초대 링크 복사됨: ${this.currentFriendRoom.roomCode}`);
+        this.showToast(`초대 링크 복사됨 · 코드 ${this.currentFriendRoom.roomCode}`);
       } catch {
         this.showToast(`방 코드: ${this.currentFriendRoom.roomCode}`);
       }
     });
-    this.container.querySelector('#ol-fr-invite-friends')?.addEventListener('click', openFriends);
     this.container.querySelector('#ol-fr-leave')?.addEventListener('click', async () => {
       if (this.currentFriendRoom) {
         onlineClient.sendWs({ type: 'friend_room_unsubscribe', roomCode: this.currentFriendRoom.roomCode });
       }
       await onlineClient.leaveFriendRoom();
       this.currentFriendRoom = null;
-      this.activePanel = 'none';
+      this.scene = 'home';
       this.render();
     });
     this.container.querySelector('#ol-fr-ready')?.addEventListener('click', async () => {
@@ -1185,7 +1700,8 @@ export class OnlineLobbyController {
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-fr-add-ai]').forEach((b) => {
       b.addEventListener('click', async () => {
-        const r = await onlineClient.setFriendRoomAi(Number(b.dataset.frAddAi), 'builtin-tactical');
+        const mid = b.dataset.aiMid || 'kdens-s0';
+        const r = await onlineClient.setFriendRoomAi(Number(b.dataset.frAddAi), mid);
         if (r.ok && r.room) {
           this.currentFriendRoom = r.room;
           this.render();
@@ -1209,6 +1725,148 @@ export class OnlineLobbyController {
           this.render();
         }
       });
+    });
+
+    // Friends Scene
+    this.container.querySelector('#of-add-btn')?.addEventListener('click', async () => {
+      const target = this.container.querySelector<HTMLInputElement>('#of-search-input')!.value.trim();
+      if (!target) return;
+      if (/^JK-/i.test(target)) {
+        const r = await onlineClient.sendFriendRequest(target);
+        this.showToast(r.ok ? '친구 요청을 보냈어요.' : r.error || '요청 실패');
+        if (r.ok) {
+          await this.refreshFriendsData();
+          this.render();
+        }
+      } else {
+        const found = await onlineClient.searchUsers(target);
+        if (found.length === 0) {
+          this.showToast('일치하는 유저를 찾을 수 없어요.');
+          return;
+        }
+        const r = await onlineClient.sendFriendRequest(found[0].userId);
+        this.showToast(r.ok ? `${found[0].nickname}#${found[0].nicknameTag} 님께 요청 전송` : r.error || '요청 실패');
+        if (r.ok) {
+          await this.refreshFriendsData();
+          this.render();
+        }
+      }
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-fr-acc]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await onlineClient.respondFriendRequest(b.dataset.frAcc!, true);
+        await this.refreshFriendsData();
+        this.render();
+      });
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-fr-dec]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await onlineClient.respondFriendRequest(b.dataset.frDec!, false);
+        await this.refreshFriendsData();
+        this.render();
+      });
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-fr-del]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await onlineClient.removeFriend(b.dataset.frDel!);
+        await this.refreshFriendsData();
+        this.render();
+      });
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-fr-inv]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!this.currentFriendRoom) return;
+        await onlineClient.inviteFriendToRoom(b.dataset.frInv!, this.currentFriendRoom.roomCode);
+        b.textContent = '초대됨';
+        b.disabled = true;
+      });
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-fr-spec]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const all = await onlineClient.listSpectateMatches();
+        const found = all.find((m) => m.matchId === b.dataset.frSpec);
+        if (found) this.cb.onEnterSpectate(found);
+        else this.showToast('관전 가능한 대국 정보를 찾을 수 없어요.');
+      });
+    });
+
+    // Spectate Scene
+    this.container.querySelector('#ol-refresh-spectate')?.addEventListener('click', async () => {
+      this.spectateList = await onlineClient.listSpectateMatches();
+      this.render();
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-spec-id]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const target = this.spectateList.find((x) => x.matchId === b.dataset.specId);
+        if (target) this.cb.onEnterSpectate(target);
+      });
+    });
+
+    // Paipu Scene
+    const openOnlinePaipu = async (mid: string) => {
+      const detail = await onlineClient.getOnlinePaipu(mid);
+      if (!detail) {
+        this.showToast('패보를 찾을 수 없어요.');
+        return;
+      }
+      this.cb.onOpenOnlinePaipu(detail);
+    };
+    this.container.querySelector('#op-id-open')?.addEventListener('click', () => {
+      const id = this.container.querySelector<HTMLInputElement>('#op-id-input')!.value.trim();
+      if (id) void openOnlinePaipu(id);
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-open-paipu]').forEach((b) => {
+      b.addEventListener('click', () => void openOnlinePaipu(b.dataset.openPaipu!));
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-copy-paipu]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(b.dataset.copyPaipu!);
+          this.showToast(`패보 ID 복사됨: ${b.dataset.copyPaipu}`);
+        } catch {
+          // ignore
+        }
+      });
+    });
+
+    // Rank Scene
+    this.container.querySelectorAll<HTMLButtonElement>('[data-lb-mode]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        this.leaderboardMode = b.dataset.lbMode as 'overall' | 'full_only';
+        const lb = await onlineClient.getLeaderboard(this.leaderboardMode);
+        this.leaderboardEntries = lb.entries;
+        this.render();
+      });
+    });
+
+    // Profile Scene
+    this.container.querySelector('#prof-voice')?.addEventListener('change', (e) => {
+      playAudio.playActionVoice((e.target as HTMLSelectElement).value, 'hu');
+    });
+    this.container.querySelector('#prof-copy-code')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(user.friendCode);
+        this.showToast(`친구 코드 복사됨: ${user.friendCode}`);
+      } catch {
+        this.showToast(user.friendCode);
+      }
+    });
+    this.container.querySelector('#prof-save-btn')?.addEventListener('click', async () => {
+      const nickInput = this.container.querySelector<HTMLInputElement>('#prof-nick')!;
+      const voiceSel = this.container.querySelector<HTMLSelectElement>('#prof-voice')!;
+      const r = await onlineClient.updateProfile({
+        nickname: nickInput.disabled ? undefined : nickInput.value.trim(),
+        avatarVoiceId: voiceSel.value,
+      });
+      this.showToast(r.ok ? '프로필이 저장되었어요.' : r.error);
+    });
+    this.container.querySelector('#prof-link-discord')?.addEventListener('click', () => {
+      onlineClient.startDiscordAuth('link');
+    });
+    this.container.querySelector('#prof-logout-btn')?.addEventListener('click', () => {
+      onlineClient.logout();
+      this.scene = 'home';
+      this.render();
     });
   }
 

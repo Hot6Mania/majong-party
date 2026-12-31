@@ -6,6 +6,7 @@
 
 import { LiveMcrAiPool } from '../ai/liveMcrAiPool.ts';
 import { type MatchLength, McrGameEngine } from '../mcr/mcrGame.ts';
+import { LocalEncryptedAiComputeBridge } from '../online/localAiComputeWorker.ts';
 import { onlineClient } from '../online/onlineClient.ts';
 import type { OnlinePaipuDetailResponse, SpectateMatchSummary } from '../online/protocol.ts';
 import { LocalMcrSession } from '../session/localMcrSession.ts';
@@ -71,6 +72,7 @@ const SVG_SUN = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" str
 export class MahjongPartyApp {
   private root: HTMLElement;
   private aiPool = new LiveMcrAiPool();
+  private aiComputeBridge = new LocalEncryptedAiComputeBridge(onlineClient, this.aiPool);
   private activeTab: AppTab = 'play';
   private activeSession: McrGameSession | null = null;
   private activeTableCtrl: McrTableViewController | null = null;
@@ -90,6 +92,7 @@ export class MahjongPartyApp {
 
   constructor(root: HTMLElement) {
     this.root = root;
+    this.aiComputeBridge.start();
     try {
       this.darkTheme = localStorage.getItem('mahjong_party_theme') !== 'light';
     } catch {
@@ -773,6 +776,7 @@ export class MahjongPartyApp {
           main,
           {
             onBackToAiLobby: () => this.switchTab('play'),
+            onGoModels: () => this.switchTab('models'),
             onEnterOnlineMatch: (info) => this.enterOnlineMatch(info),
             onEnterSpectate: (match) => this.enterOnlineSpectate(match),
             onOpenOnlinePaipu: (detail) => this.openOnlinePaipuDetail(detail, 'online'),

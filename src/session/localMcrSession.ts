@@ -11,7 +11,8 @@ import {
   evaluateDiscardTenpaiOptions,
   evaluateTenpaiWaits,
 } from '../mcr/tenpaiCalculator.ts';
-import { TileId, isFlowerTile } from '../mcr/tiles.ts';
+import { TileId, isFlowerTile, tileIdToCode } from '../mcr/tiles.ts';
+import { diagLog } from '../storage/diagLogger.ts';
 import { isCoachAndReviewAllowedModelId } from '../storage/mcrModelCatalog.ts';
 import type {
   AiCandidateHint,
@@ -98,6 +99,20 @@ export class LocalMcrSession implements McrGameSession {
         seed: config.seed,
         autoFlowerForHuman: config.autoFlowerForHuman,
       });
+
+    const seatDesc = this.engine.seats
+      .map((s) => {
+        const p = this.engine.players[s.playerIdx];
+        return `s${s.seat}:${p.isHuman ? 'human' : p.aiModelId ?? 'ai'}`;
+      })
+      .join(' | ');
+    diagLog.setSession({
+      sessionId: `local_${Date.now().toString(36)}`,
+      kind: 'local',
+      summaryLine: `${config.matchLength} pace=${this.aiPace} coach=${this.coachModelId ?? 'off'}`,
+      seatsLine: seatDesc,
+    });
+    diagLog.info('match:session_start', `local ${config.matchLength} seats=[${seatDesc}]`);
 
     // Kick off AI/auto-flower loop asynchronously after initial subscribe window
     queueMicrotask(() => {
@@ -278,6 +293,12 @@ export class LocalMcrSession implements McrGameSession {
       const viewerSeat = this.engine.getHumanSeat();
       const ok = this.engine.submitAction(viewerSeat, intent.action);
       if (ok) {
+        const tileTag = intent.action.tile !== undefined ? `:${tileIdToCode(intent.action.tile)}` : '';
+        diagLog.info(
+          'turn:human_act',
+          `s=${viewerSeat} ${intent.action.type}${tileTag}`,
+          `r=${this.engine.roundIndex + 1} w=${this.engine.wallRemaining}`,
+        );
         this.coachHints = null;
         this.coachEval = null;
         this.coachComputingVersion = -1;
@@ -444,6 +465,12 @@ export class LocalMcrSession implements McrGameSession {
           this.aiThinkingSeat = null;
           const ok = e.submitAction(seat, chosen);
           if (ok) {
+            const tileTag = chosen.tile !== undefined ? `:${tileIdToCode(chosen.tile)}` : '';
+            diagLog.info(
+              'turn:ai_act',
+              `s=${seat} ${modelId} ${chosen.type}${tileTag}`,
+              `r=${e.roundIndex + 1} w=${e.wallRemaining}`,
+            );
             madeProgress = true;
             this.emit();
           }

@@ -261,12 +261,15 @@ export class FriendRoomManager {
     }
 
     if (aiModelId) {
-      const label =
-        aiModelId === 'builtin-aggressive'
-          ? 'AI · 공격형'
-          : aiModelId === 'builtin-beginner'
-            ? 'AI · 입문'
-            : 'AI · 전술형';
+      const labels: Record<string, string> = {
+        'kdens-s0': '고급 AI · KDens',
+        'mars-transformer-ppo': '고급 AI · Mars',
+        'arthals-resnet20': '고급 AI · Arthals',
+        'builtin-aggressive': '연습 AI · 공격형',
+        'builtin-beginner': '연습 AI · 입문',
+        'builtin-tactical': '연습 AI · 전술형',
+      };
+      const label = labels[aiModelId] ?? '고급 AI · KDens';
       internal.view.seats[slot] = {
         slot,
         kind: 'ai',

@@ -19,6 +19,7 @@ import {
 } from '../mcr/mcrGame.ts';
 import { tileIdToBotzone, tileIdToCode } from '../mcr/tiles.ts';
 import type { OnlineClient } from '../online/onlineClient.ts';
+import { diagLog } from '../storage/diagLogger.ts';
 import type {
   CanonicalMatchEvent,
   ServerWsMessage,
@@ -143,6 +144,12 @@ export class RemoteWsMcrSession implements McrGameSession {
     });
 
     // Request fresh masked state immediately on attach
+    diagLog.setSession({
+      sessionId: `online_${this.matchId}`,
+      kind: 'online',
+      summaryLine: `${params.mode}/${params.matchLength}`,
+    });
+    diagLog.info('online:match_attach', `matchId=${this.matchId} mode=${params.mode}`);
     this.client.sendWs({ type: 'match_resume', matchId: this.matchId });
   }
 
@@ -152,6 +159,18 @@ export class RemoteWsMcrSession implements McrGameSession {
 
     if (msg.type === 'match_snapshot') {
       this.snapshot = wireToTableSnapshot(msg.snapshot, this.client.getState().wsState);
+      if (msg.isReload || this.snapshot.version <= 2) {
+        const seatsLine = this.snapshot.seats
+          .map((s) => `s${s.seat}:${s.name}(${s.isHuman ? 'H' : s.aiModelId ?? 'AI'})`)
+          .join(' | ');
+        diagLog.setSession({
+          sessionId: `online_${this.matchId}`,
+          kind: 'online',
+          summaryLine: `${this.snapshot.onlineMode ?? 'ranked'}/${this.snapshot.matchLength} r=${this.snapshot.roundIndex + 1}/${this.snapshot.totalRounds}`,
+          seatsLine,
+        });
+        diagLog.info('online:snapshot', `${msg.isReload ? 'reload' : 'sync'} phase=${this.snapshot.phase} w=${this.snapshot.wallRemaining}`);
+      }
       this.emit();
       return;
     }
@@ -167,6 +186,7 @@ export class RemoteWsMcrSession implements McrGameSession {
     }
 
     if (msg.type === 'match_seat_conn') {
+      diagLog.warn('online:seat_conn', `s=${msg.seat} state=${msg.state}`);
       const seats = this.snapshot.seats.map((s) =>
         s.seat === msg.seat ? { ...s, connectionState: msg.state } : s,
       ) as McrTableSnapshot['seats'];
@@ -228,6 +248,8 @@ export class RemoteWsMcrSession implements McrGameSession {
     if (intent.type === 'action') {
       const roundIndex = this.snapshot.roundIndex;
       const actionSeq = this.snapshot.actionSeq ?? 0;
+      const tileTag = intent.action.tile !== undefined ? `:${tileIdToCode(intent.action.tile)}` : '';
+      diagLog.info('online:dispatch', `${intent.action.type}${tileTag} r=${roundIndex + 1} seq=${actionSeq}`);
       this.client.sendWs({
         type: 'match_action',
         matchId: this.matchId,

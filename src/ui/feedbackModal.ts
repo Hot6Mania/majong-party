@@ -9,6 +9,7 @@
 
 import { getNativeAppInfo, isNativeApp } from '../native/androidBridge.ts';
 import { PUBLIC_WEB_ORIGIN } from '../native/desktopBridge.ts';
+import { diagLog } from '../storage/diagLogger.ts';
 
 export type FeedbackCategory = 'bug' | 'ui' | 'feature' | 'other';
 
@@ -74,6 +75,13 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
         .map(([k, v]) => `${k}: ${v}`)
         .join(' · ')
     : '';
+
+  const diagCounts = diagLog.getCounts();
+  const diagText = diagLog.formatReport();
+  let diagExpanded = false;
+
+  const escHtml = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   backdrop.innerHTML = `
     <div class="mp-modal mp-fb-modal">
@@ -146,6 +154,26 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
           <span>화면 크기와 현재 대국 상태 정보 함께 보내기${extraSummary ? ` (${extraSummary})` : ''}</span>
         </label>
 
+        <div class="mp-fb-diag-box">
+          <div class="mp-fb-diag-head">
+            <div>
+              <strong>AI · 온라인 대국 진단 로그</strong>
+              <span class="mp-pill">최근 기록 ${diagCounts.total}건${diagCounts.err > 0 ? ` · 오류 ${diagCounts.err}` : ''}</span>
+            </div>
+            <label class="mp-toggle" style="font-size:11.5px">
+              <input type="checkbox" id="mp-fb-include-diag" checked />
+              <span>함께 첨부</span>
+            </label>
+          </div>
+          <p class="mp-sub" style="margin:2px 0 8px">AI 대국 또는 온라인 대전에서 문제가 생겼다면 대국 진단 로그를 함께 보낼 수 있어요.</p>
+          <div class="mp-fb-diag-actions">
+            <button type="button" class="mp-btn mp-btn-xs" id="mp-fb-diag-toggle">로그 펼치기</button>
+            <button type="button" class="mp-btn mp-btn-xs" id="mp-fb-diag-copy">로그 복사</button>
+            <button type="button" class="mp-btn mp-btn-xs" id="mp-fb-diag-save">로그 파일 저장</button>
+          </div>
+          <pre class="mp-fb-diag-pre" id="mp-fb-diag-pre" hidden>${escHtml(diagText)}</pre>
+        </div>
+
         <div id="mp-fb-err" class="mp-fb-err" hidden role="alert"></div>
 
         <div class="mp-fb-actions">
@@ -179,6 +207,9 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
   const contactEl = backdrop.querySelector<HTMLInputElement>('#mp-fb-contact');
   const hpEl = backdrop.querySelector<HTMLInputElement>('#mp-fb-hp');
   const metaEl = backdrop.querySelector<HTMLInputElement>('#mp-fb-include-meta');
+  const diagEl = backdrop.querySelector<HTMLInputElement>('#mp-fb-include-diag');
+  const diagPre = backdrop.querySelector<HTMLElement>('#mp-fb-diag-pre');
+  const diagToggleBtn = backdrop.querySelector<HTMLButtonElement>('#mp-fb-diag-toggle');
   const errEl = backdrop.querySelector<HTMLElement>('#mp-fb-err');
   const submitBtn = backdrop.querySelector<HTMLButtonElement>('#mp-fb-submit');
   const formWrap = backdrop.querySelector<HTMLElement>('#mp-fb-form-wrap');
@@ -198,6 +229,34 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
   backdrop.querySelector('#mp-fb-close')?.addEventListener('click', close);
   backdrop.querySelector('#mp-fb-cancel')?.addEventListener('click', close);
   backdrop.querySelector('#mp-fb-done-close')?.addEventListener('click', close);
+
+  diagToggleBtn?.addEventListener('click', () => {
+    diagExpanded = !diagExpanded;
+    if (diagPre) diagPre.hidden = !diagExpanded;
+    diagToggleBtn.textContent = diagExpanded ? '로그 접기' : '로그 펼치기';
+  });
+  backdrop.querySelector('#mp-fb-diag-copy')?.addEventListener('click', () => {
+    void navigator.clipboard?.writeText(diagText).then(
+      () => (opts.onToast ?? showQuickToast)('대국 진단 로그를 복사했어요.'),
+      () => (opts.onToast ?? showQuickToast)('클립보드 복사에 실패했어요.'),
+    );
+  });
+  backdrop.querySelector('#mp-fb-diag-save')?.addEventListener('click', () => {
+    try {
+      const blob = new Blob([diagText], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `jakyeon-diag-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      (opts.onToast ?? showQuickToast)('진단 로그 파일을 저장했어요.');
+    } catch {
+      (opts.onToast ?? showQuickToast)('로그 파일 저장에 실패했어요.');
+    }
+  });
   backdrop.querySelector('#mp-fb-copy-email')?.addEventListener('click', () => {
     void navigator.clipboard?.writeText(SUPPORT_EMAIL).then(
       () => (opts.onToast ?? showQuickToast)(`이메일 주소를 복사했어요 · ${SUPPORT_EMAIL}`),
@@ -236,12 +295,20 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
     submitBtn.disabled = true;
     submitBtn.textContent = '보내는 중…';
 
+    const diagAttachment = diagEl?.checked ? diagLog.formatReport(40).slice(-950) : '';
+    const baseMeta = metaEl?.checked
+      ? collectDeviceMeta(opts.currentView, opts.extraMeta)
+      : { app: '작연 (mahjong-party)' };
+    if (diagAttachment) {
+      baseMeta.diagLog = diagAttachment;
+    }
+
     const payload = {
       category: selectedCat,
       message,
       contact: (contactEl?.value || '').trim().slice(0, 120),
       website: (hpEl?.value || '').trim(),
-      meta: metaEl?.checked ? collectDeviceMeta(opts.currentView, opts.extraMeta) : { app: '작연 (mahjong-party)' },
+      meta: baseMeta,
     };
 
     const sendTo = async (url: string): Promise<void> => {

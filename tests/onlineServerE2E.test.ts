@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { ServerAiCryptoBox } from '../server/src/crypto/aiEnvelope.ts';
 import { OnlinePartyServer } from '../server/src/onlineServer.ts';
 import type { ServerWsMessage } from '../src/online/protocol.ts';
+import { diagLog } from '../src/storage/diagLogger.ts';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -177,6 +179,43 @@ describe('Phase 2 E2E: Live HTTP + WebSocket OnlinePartyServer (Season 0)', () =
       // Clean up sockets
       reconn0.ws.close();
       for (let i = 1; i < 4; i++) clients[i].ws.close();
+
+      // 8. Verify Email login is removed (404 even when authenticated) & Discord providers endpoint works
+      const emailRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accounts[0].token}` },
+        body: JSON.stringify({ email: 'a@b.com', password: '123' }),
+      });
+      expect(emailRes.status).toBe(404);
+
+      const prov = await fetch(`${baseUrl}/api/auth/providers`).then((r) => r.json() as Promise<any>);
+      expect(prov.ok).toBe(true);
+      expect(typeof prov.discordEnabled).toBe('boolean');
+
+      // 9. Verify RSA-OAEP-256 + AES-256-GCM public-key hybrid encryption roundtrip & tamper rejection
+      const boxA = new ServerAiCryptoBox();
+      const boxB = new ServerAiCryptoBox();
+      const sealed = boxA.sealWithPublicKey(boxB.publicKeySpkiBase64, {
+        jobId: 'job-123',
+        modelId: 'kdens-s0',
+        chosen: { type: 'discard', tile: 4 },
+      });
+      const unsealed = boxB.unsealWithServerPrivateKey<{ jobId: string; modelId: string; chosen: { type: string; tile: number } }>(sealed);
+      expect(unsealed.jobId).toBe('job-123');
+      expect(unsealed.modelId).toBe('kdens-s0');
+      expect(unsealed.chosen.tile).toBe(4);
+      // Tampered ciphertext must throw
+      expect(() =>
+        boxB.unsealWithServerPrivateKey({ ...sealed, ciphertext: sealed.ciphertext.slice(0, -4) + 'AAAA' }),
+      ).toThrow();
+
+      // 10. Verify structured match diagnostic logger report format
+      diagLog.setSession({ sessionId: 'test_sess', kind: 'online', summaryLine: 'ranked/full' });
+      diagLog.info('test:event', 'sample online event');
+      const report = diagLog.formatReport();
+      expect(report).toContain('=== 작연 (Mahjong Party) 대국 진단 로그 ===');
+      expect(report).toContain('session=test_sess ranked/full');
+      expect(report).toContain('test:event | sample online event');
     } finally {
       await server.close();
     }

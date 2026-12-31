@@ -16,6 +16,10 @@ services:
       DB_PATH: "/app/data/online.sqlite"
       ADMIN_API_KEY: "${ADMIN_API_KEY:-}"
       DISCORD_REPORT_WEBHOOK_URL: "${DISCORD_REPORT_WEBHOOK_URL:-}"
+      DISCORD_CLIENT_ID: "${DISCORD_CLIENT_ID:-}"
+      DISCORD_CLIENT_SECRET: "${DISCORD_CLIENT_SECRET:-}"
+      DISCORD_REDIRECT_URI: "${DISCORD_REDIRECT_URI:-https://mp-api.cnabe.stream/api/auth/discord/callback}"
+      FRONTEND_ORIGIN: "${FRONTEND_ORIGIN:-https://mahjong-party.cnabe.stream}"
     volumes:
       - ./data:/app/data
     cpus: 0.75

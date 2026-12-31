@@ -38,6 +38,7 @@ import type {
 } from '../../../src/online/protocol.ts';
 import { INITIAL_RATING, INITIAL_TIER_CODE, type TierCode } from '../../../src/online/tierMeta.ts';
 import type {
+  AiDecisionContext,
   OnlineMatchMode,
   OnlineSeatRatingChange,
   OnlineTableStamp,
@@ -51,7 +52,11 @@ import {
   computePlacements,
   computeRankedRatingChanges,
 } from '../rating/ratingEngine.ts';
-import { DefaultServerAiProvider, type ServerAiChooser } from './serverAiProvider.ts';
+import {
+  DefaultServerAiProvider,
+  type ServerAiChooser,
+  buildServerAiContext,
+} from './serverAiProvider.ts';
 
 export interface OnlineRoomPlayerMeta {
   playerIdx: number;
@@ -120,6 +125,14 @@ export interface OnlineMatchRoomCallbacks {
   onCheckpoint?: (matchId: string, stateJson: string) => void;
   onMatchFinished?: (result: OnlineMatchFinalizedPayload) => void;
   getSpectatorCount?: (matchId: string) => number;
+  /** Delegate high-tier neural ONNX AI inference to a connected human client via public-key encrypted envelope */
+  requestDelegatedNeuralMove?: (params: {
+    matchId: string;
+    aiSeat: number;
+    preferredModelId: string;
+    ctx: AiDecisionContext;
+    candidateUserIds: string[];
+  }) => Promise<McrLegalAction | null>;
 }
 
 export interface OnlineMatchFinalizedPayload {
@@ -677,7 +690,7 @@ export class OnlineMatchRoom {
       return;
     }
 
-    // 2. AI seat -> server AI decision
+    // 2. AI seat -> Delegated Encrypted Local Neural Compute (for Ranked & High-Tier Neural seats) or server fallback
     if (!player.isHuman) {
       const delay = this.timing.aiActionDelayMs;
       this.seatDeadlines.set(absSeat, Date.now() + delay);
@@ -687,18 +700,47 @@ export class OnlineMatchRoom {
           if (this.engine.roundIndex !== expectedRound || this.currentActionSeq !== expectedSeq) return;
           const legalNow = this.engine.pendingActions.get(absSeat);
           if (!legalNow || legalNow.length === 0) return;
-          let chosen: McrLegalAction;
-          try {
-            chosen = await this.aiProvider.chooseAction(
-              player.aiModelId ?? 'builtin-tactical',
-              this.engine,
-              absSeat,
-            );
-          } catch {
-            chosen = this.pickFallbackAutoAction(absSeat, legalNow, true);
+
+          const modelId = player.aiModelId ?? 'kdens-s0';
+          const needsNeural = this.mode === 'ranked' || !modelId.startsWith('builtin-');
+          let chosen: McrLegalAction | null = null;
+
+          if (needsNeural && legalNow.length > 1 && this.cb.requestDelegatedNeuralMove) {
+            const candidateUserIds = this.players
+              .filter((p) => p.isHuman && p.userId && this.connStates[p.playerIdx] === 'online')
+              .map((p) => p.userId!);
+            if (candidateUserIds.length > 0) {
+              try {
+                const ctx = buildServerAiContext(this.engine, absSeat);
+                chosen = await this.cb.requestDelegatedNeuralMove({
+                  matchId: this.matchId,
+                  aiSeat: absSeat,
+                  preferredModelId: modelId.startsWith('builtin-') ? 'kdens-s0' : modelId,
+                  ctx,
+                  candidateUserIds,
+                });
+              } catch {
+                chosen = null;
+              }
+            }
           }
+
+          if (this.disposed || this.finished) return;
           if (this.engine.roundIndex !== expectedRound || this.currentActionSeq !== expectedSeq) return;
-          this.applyActionInternal(absSeat, chosen, 'ai');
+
+          if (!chosen) {
+            try {
+              chosen = await this.aiProvider.chooseAction(modelId, this.engine, absSeat);
+            } catch {
+              chosen = this.pickFallbackAutoAction(absSeat, legalNow, true);
+            }
+          }
+          // Server-side legality check: if delegated move was somehow invalid, safely fallback
+          const accepted = this.applyActionInternal(absSeat, chosen, 'ai');
+          if (!accepted && !this.disposed && !this.finished) {
+            const safeFallback = this.pickFallbackAutoAction(absSeat, legalNow, true);
+            this.applyActionInternal(absSeat, safeFallback, 'ai');
+          }
         });
       }, delay);
       this.decisionTimers.set(absSeat, timer);
