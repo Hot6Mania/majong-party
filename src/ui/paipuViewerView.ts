@@ -162,6 +162,8 @@ export class PaipuViewerController {
   private reviewProgressText = '';
   private uiMode: 'detail' | 'minimal' = 'detail';
   private blunderFilter: 'bad' | 'critical' | 'mismatch' = 'bad';
+  private mobFabMinimized = false;
+  private mobFabDrawerOpen = false;
   private compareCache = new Map<
     string,
     Array<{ id: string; name: string; shortName: string; color: string; output: AiDecisionOutput }>
@@ -201,16 +203,14 @@ export class PaipuViewerController {
       this.showAllHands = localStorage.getItem('mahjong_party_paipu_hands_v1') === '1';
       this.showDealInTiles = localStorage.getItem('mahjong_party_paipu_dealin_v1') === '1';
       this.showNicknames = localStorage.getItem('mahjong_party_paipu_nicks_v1') !== '0';
-      const isMobInit = typeof window !== 'undefined' && window.innerWidth <= 760;
+      const isMobInit = this.isMobileViewport();
       this.dockExpanded = isMobInit ? false : localStorage.getItem('mahjong_party_paipu_dock_exp_v1') === '1';
-      const savedMode = localStorage.getItem('mahjong_party_paipu_ui_mode_v2');
+      const modeKey = isMobInit ? 'mahjong_party_paipu_ui_mode_mob_v1' : 'mahjong_party_paipu_ui_mode_v2';
+      const savedMode = localStorage.getItem(modeKey);
       if (savedMode === 'minimal' || savedMode === 'detail') {
         this.uiMode = savedMode;
       } else {
-        const isMobile =
-          typeof window !== 'undefined' &&
-          (window.innerWidth <= 760 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches));
-        this.uiMode = isMobile ? 'minimal' : 'detail';
+        this.uiMode = isMobInit ? 'minimal' : 'detail';
       }
     } catch {
       this.fxEnabled = false;
@@ -218,8 +218,7 @@ export class PaipuViewerController {
       this.showDealInTiles = false;
       this.showNicknames = true;
       this.dockExpanded = false;
-      this.uiMode =
-        typeof window !== 'undefined' && window.innerWidth <= 760 ? 'minimal' : 'detail';
+      this.uiMode = this.isMobileViewport() ? 'minimal' : 'detail';
     }
     const human = match.players.find((p) => p.isHuman);
     this.focusPlayerIdx = human ? human.playerIdx : 0;
@@ -289,6 +288,13 @@ export class PaipuViewerController {
     window.addEventListener('keydown', this.keyHandler);
 
     void this.initModelsAndRender();
+  }
+
+  private isMobileViewport(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      (window.innerWidth <= 760 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches))
+    );
   }
 
   private async initModelsAndRender(): Promise<void> {
@@ -2149,6 +2155,68 @@ export class PaipuViewerController {
     `;
   }
 
+  /**
+   * paipu-review style Mobile-only Floating Control Bar for Detail UI (`<= 760px` & `uiMode === 'detail'`).
+   * Keeps 1-tap `단순` switch, expandable quick drawer (`⚙`), turn/blunder jump (`‹ 순 | ‹ 악수 | 악수 › | 순 ›`),
+   * and a collapse toggle (`▾` -> compact `조작 ▴` pill) pinned at the bottom while scrolling analysis cards.
+   */
+  private renderMobileDetailFabHtml(frame: ReplayStepFrame, viewerSeat: number): string {
+    if (this.uiMode !== 'detail') return '';
+    const rev = this.getActiveReviewForPov();
+    const filterMeta = this.getBlunderFilterMeta();
+    const hasNeural = this.availableModels.length > 0;
+    const canCompareNow = this.buildDecisionCtxForCurrentView(frame, viewerSeat) !== null;
+    const selectedModels = this.getSelectedModels();
+
+    if (this.mobFabMinimized) {
+      return `
+        <div class="rv-mob-fab-wrap is-minimized" id="rv-mob-fab-wrap" aria-label="모바일 플로팅 조작 바">
+          <div class="rv-mob-fab is-min">
+            <button type="button" class="rv-fab-btn is-simple" data-rv-uimode="minimal" title="단순 UI로 전환">단순</button>
+            <button type="button" class="rv-fab-btn is-expand" id="rv-fab-expand" title="플로팅 조작 바 펼치기">조작 ▴</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const drawerHtml = this.mobFabDrawerOpen
+      ? `
+        <div class="rv-fab-drawer" id="rv-fab-drawer">
+          <div class="rv-fab-drawer-row">
+            <button type="button" class="rv-fab-d-btn" id="rv-fab-prev-round">« 이전 국</button>
+            <button type="button" class="rv-fab-d-btn" id="rv-fab-next-round">다음 국 »</button>
+            <button type="button" class="rv-fab-d-btn" id="rv-fab-prev-step">◀ 이전 수</button>
+            <button type="button" class="rv-fab-d-btn" id="rv-fab-next-step">다음 수 ▶</button>
+          </div>
+          <div class="rv-fab-drawer-row">
+            <button type="button" class="rv-fab-d-btn is-accent" id="rv-fab-run-ai" ${this.reviewing || !hasNeural ? 'disabled' : ''}>${this.reviewing ? '복기 중…' : rev ? '재복기' : 'AI 복기'}</button>
+            <button type="button" class="rv-fab-d-btn" id="rv-fab-compare" ${this.comparingModels || !canCompareNow || selectedModels.length < 2 ? 'disabled' : ''}>비교 (${selectedModels.length})</button>
+            <button type="button" class="rv-fab-d-btn" id="rv-fab-studio">편집</button>
+            <button type="button" class="rv-fab-d-btn" id="rv-fab-nanikiru">이미지</button>
+            <button type="button" class="rv-fab-d-btn ${this.playing ? 'is-on' : ''}" id="rv-fab-play">${this.playing ? '⏸' : '▶'}</button>
+          </div>
+        </div>
+      `
+      : '';
+
+    return `
+      <div class="rv-mob-fab-wrap" id="rv-mob-fab-wrap" aria-label="모바일 플로팅 조작 바">
+        ${drawerHtml}
+        <div class="rv-mob-fab">
+          <button type="button" class="rv-fab-btn is-simple" data-rv-uimode="minimal" title="단순 UI로 전환">단순</button>
+          <button type="button" class="rv-fab-btn is-more ${this.mobFabDrawerOpen ? 'is-open' : ''}" id="rv-fab-more" title="국 이동 · AI 복기 · 편집 · 이미지" aria-expanded="${this.mobFabDrawerOpen ? 'true' : 'false'}">⚙</button>
+          <span class="rv-fab-sep" aria-hidden="true"></span>
+          <button type="button" class="rv-fab-btn" id="rv-fab-prev-turn" title="이전 순">‹ 순</button>
+          <button type="button" class="rv-fab-btn is-bad" id="rv-fab-prev-bad" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="이전 ${filterMeta.lbl}">‹ 악수</button>
+          <button type="button" class="rv-fab-btn is-bad" id="rv-fab-next-bad" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="다음 ${filterMeta.lbl}">악수 ›</button>
+          <button type="button" class="rv-fab-btn" id="rv-fab-next-turn" title="다음 순">순 ›</button>
+          <span class="rv-fab-sep" aria-hidden="true"></span>
+          <button type="button" class="rv-fab-btn is-min-btn" id="rv-fab-min" title="플로팅 바 접기">▾</button>
+        </div>
+      </div>
+    `;
+  }
+
   private persistCursor(): void {
     savePaipuCursor(this.match.id, {
       roundIdx: this.roundIdx,
@@ -2475,6 +2543,7 @@ export class PaipuViewerController {
           ${this.uiMode === 'detail' ? `<div class="rv-room-splitter" id="rv-room-splitter" role="separator" aria-orientation="vertical" title="드래그해 좌우 폭 조절 · 더블클릭으로 기본 크기 복원"></div>` : ''}
           ${this.renderSidePanelHtml(frame, viewerSeat, roundLabelKo)}
         </div>
+        ${this.renderMobileDetailFabHtml(frame, viewerSeat)}
       </div>
     `;
 
@@ -2486,8 +2555,8 @@ export class PaipuViewerController {
       const leftEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-left');
       const rightEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-right');
       if (topEl) { topEl.style.left = `${a.top.x}px`; topEl.style.top = `${a.top.y}px`; topEl.style.transform = 'translate(-50%, -50%)'; }
-      if (leftEl) { leftEl.style.left = `${a.left.x}px`; leftEl.style.top = `${a.left.y}px`; leftEl.style.transform = 'translate(-100%, -50%)'; }
-      if (rightEl) { rightEl.style.left = `${a.right.x}px`; rightEl.style.top = `${a.right.y}px`; rightEl.style.transform = 'translate(0, -50%)'; }
+      if (leftEl) { leftEl.style.left = `${a.left.x}px`; leftEl.style.top = `${a.left.y}px`; leftEl.style.transform = 'translate(0, -50%)'; }
+      if (rightEl) { rightEl.style.left = `${a.right.x}px`; rightEl.style.top = `${a.right.y}px`; rightEl.style.transform = 'translate(-100%, -50%)'; }
     };
 
     if (is3d) {
@@ -2720,20 +2789,92 @@ export class PaipuViewerController {
       }),
     );
 
-    // Simple UI <-> Detail UI switch (guaranteed working from HUD, right dock, and minimal deck!)
+    // Simple UI <-> Detail UI switch (guaranteed working from HUD, right dock, minimal deck, and mobile FAB!)
     this.container.querySelectorAll<HTMLButtonElement>('[data-rv-uimode]').forEach((b) => {
       b.addEventListener('click', () => {
         const nextMode = b.dataset.rvUimode === 'minimal' ? 'minimal' : 'detail';
         if (nextMode !== this.uiMode) {
           this.uiMode = nextMode;
+          this.mobFabDrawerOpen = false;
           try {
-            localStorage.setItem('mahjong_party_paipu_ui_mode_v2', this.uiMode);
+            const modeKey = this.isMobileViewport()
+              ? 'mahjong_party_paipu_ui_mode_mob_v1'
+              : 'mahjong_party_paipu_ui_mode_v2';
+            localStorage.setItem(modeKey, this.uiMode);
           } catch {
             // ignore
           }
           this.render();
         }
       });
+    });
+
+    // Mobile Detail UI Floating Control Bar (`.rv-mob-fab`) actions
+    this.container.querySelector('#rv-fab-more')?.addEventListener('click', () => {
+      this.mobFabDrawerOpen = !this.mobFabDrawerOpen;
+      this.render();
+    });
+    this.container.querySelector('#rv-fab-min')?.addEventListener('click', () => {
+      this.mobFabMinimized = true;
+      this.mobFabDrawerOpen = false;
+      this.render();
+    });
+    this.container.querySelector('#rv-fab-expand')?.addEventListener('click', () => {
+      this.mobFabMinimized = false;
+      this.render();
+    });
+    this.container.querySelector('#rv-fab-prev-turn')?.addEventListener('click', () => {
+      this.stopAutoPlay();
+      this.jumpTurn(-1);
+    });
+    this.container.querySelector('#rv-fab-next-turn')?.addEventListener('click', () => {
+      this.stopAutoPlay();
+      this.jumpTurn(1);
+    });
+    this.container.querySelector('#rv-fab-prev-bad')?.addEventListener('click', () => {
+      this.stopAutoPlay();
+      this.jumpBlunder(-1);
+    });
+    this.container.querySelector('#rv-fab-next-bad')?.addEventListener('click', () => {
+      this.stopAutoPlay();
+      this.jumpBlunder(1);
+    });
+    this.container.querySelector('#rv-fab-prev-round')?.addEventListener('click', () => {
+      this.stopAutoPlay();
+      this.mobFabDrawerOpen = false;
+      this.selectRound(this.roundIdx - 1);
+    });
+    this.container.querySelector('#rv-fab-next-round')?.addEventListener('click', () => {
+      this.stopAutoPlay();
+      this.mobFabDrawerOpen = false;
+      this.selectRound(this.roundIdx + 1);
+    });
+    this.container.querySelector('#rv-fab-prev-step')?.addEventListener('click', () => {
+      this.stopAutoPlay();
+      this.stepDelta(-1);
+    });
+    this.container.querySelector('#rv-fab-next-step')?.addEventListener('click', () => {
+      this.stopAutoPlay();
+      this.stepDelta(1);
+    });
+    this.container.querySelector('#rv-fab-run-ai')?.addEventListener('click', () => {
+      this.mobFabDrawerOpen = false;
+      void this.startAiReview();
+    });
+    this.container.querySelector('#rv-fab-compare')?.addEventListener('click', () => {
+      this.mobFabDrawerOpen = false;
+      void this.runMultiModelCompare();
+    });
+    this.container.querySelector('#rv-fab-studio')?.addEventListener('click', () => {
+      this.mobFabDrawerOpen = false;
+      this.openCurrentFrameInStudio();
+    });
+    this.container.querySelector('#rv-fab-nanikiru')?.addEventListener('click', () => {
+      this.mobFabDrawerOpen = false;
+      this.openCurrentFrameNanikiru();
+    });
+    this.container.querySelector('#rv-fab-play')?.addEventListener('click', () => {
+      this.toggleAutoPlay();
     });
 
     // Simple UI blunder filter cycle & AI model cycle buttons

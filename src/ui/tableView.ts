@@ -1733,12 +1733,12 @@ export class McrTableViewController {
     if (leftEl) {
       leftEl.style.left = `${anchors.left.x}px`;
       leftEl.style.top = `${anchors.left.y}px`;
-      leftEl.style.transform = 'translate(-100%, -50%)';
+      leftEl.style.transform = 'translate(0, -50%)';
     }
     if (rightEl) {
       rightEl.style.left = `${anchors.right.x}px`;
       rightEl.style.top = `${anchors.right.y}px`;
-      rightEl.style.transform = 'translate(0, -50%)';
+      rightEl.style.transform = 'translate(-100%, -50%)';
     }
     if (selfEl) {
       selfEl.style.left = `${anchors.self.x}px`;

@@ -49,6 +49,7 @@ import {
   type McrNanikiruSnapshot,
   openMcrNanikiruModal,
 } from './nanikiruShare.ts';
+import { openFullTableEditorModal } from './fullTableEditorModal.ts';
 
 function esc(s: unknown): string {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -429,10 +430,7 @@ export function openScenarioStudioModal(options: {
   });
 
   let state: StudioState = cloneStudioState(initialSeed);
-  const hasInitialRivers = initialSeed.rivers.some(
-    (r, idx) => idx !== initialSeed.viewerSeat && r.length > 0,
-  );
-  let mode: 'edit' | 'table3d' | 'playthrough' = hasInitialRivers ? 'table3d' : 'edit';
+  let mode: 'edit' | 'table3d' | 'playthrough' = 'edit';
   let addMode: 'hand' | 'river' | 'chi' | 'pon' | 'ankan' = 'hand';
   let editSeatIdx: number = state.viewerSeat;
   let riverTsumogiri = false;
@@ -963,7 +961,7 @@ export function openScenarioStudioModal(options: {
         <div class="st-top-bar">
           <div class="mp-seg-group">
             <button type="button" class="mp-seg-btn ${mode === 'edit' ? 'is-active' : ''}" data-st-mode="edit">평면 나니키루</button>
-            <button type="button" class="mp-seg-btn ${mode === 'table3d' ? 'is-active' : ''}" data-st-mode="table3d">입체 나니키루 (4인 탁자)</button>
+            <button type="button" class="mp-seg-btn" id="st-open-fulltable-btn" title="전용 전체 화면 창에서 4인 입체 나니키루 편집">입체 나니키루 (전용 창) ↗</button>
             <button type="button" class="mp-seg-btn ${mode === 'playthrough' ? 'is-active' : ''}" data-st-mode="playthrough">이어치기 (What-If)</button>
           </div>
 
@@ -1102,6 +1100,25 @@ export function openScenarioStudioModal(options: {
         }
       }
     }
+
+    // Dedicated full-screen 입체 나니키루 editor window (paipu-review /editor style!)
+    overlay.querySelector('#st-open-fulltable-btn')?.addEventListener('click', () => {
+      const curSeed = cloneStudioState(state);
+      disposePreviewRenderers();
+      overlay.remove();
+      openFullTableEditorModal({
+        aiProvider: options.aiProvider,
+        seed: curSeed,
+        onSwitchToFlat: (editedSeed) => {
+          openScenarioStudioModal({
+            aiProvider: options.aiProvider,
+            seed: editedSeed,
+            onClose: options.onClose,
+          });
+        },
+        onClose: options.onClose,
+      });
+    });
 
     // Bind events
     overlay.querySelector('#st-close-btn')?.addEventListener('click', close);

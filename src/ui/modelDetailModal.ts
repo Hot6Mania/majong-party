@@ -46,6 +46,8 @@ export function openModelDetailModal(
   window.addEventListener('keydown', onKey);
 
   const renderModal = () => {
+    const prevSwitcher = overlay.querySelector<HTMLElement>('.mdm-switcher');
+    const prevScrollLeft = prevSwitcher ? prevSwitcher.scrollLeft : 0;
     const entry: McrModelCatalogEntry =
       MCR_MODEL_MAP.get(currentId) ?? MCR_MODEL_CATALOG[0];
     const g = entry.detailedGuide;
@@ -221,6 +223,22 @@ export function openModelDetailModal(
         }
       });
     });
+
+    // Preserve horizontal scroll position of model switcher & keep active pill smoothly in view
+    const nextSwitcher = overlay.querySelector<HTMLElement>('.mdm-switcher');
+    if (nextSwitcher) {
+      nextSwitcher.scrollLeft = prevScrollLeft;
+      const activeTabEl = nextSwitcher.querySelector<HTMLElement>('.mdm-tab.is-active');
+      if (activeTabEl) {
+        const swRect = nextSwitcher.getBoundingClientRect();
+        const tabRect = activeTabEl.getBoundingClientRect();
+        if (tabRect.left < swRect.left) {
+          nextSwitcher.scrollLeft -= swRect.left - tabRect.left + 8;
+        } else if (tabRect.right > swRect.right) {
+          nextSwitcher.scrollLeft += tabRect.right - swRect.right + 8;
+        }
+      }
+    }
   };
 
   overlay.addEventListener('click', (e) => {

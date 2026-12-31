@@ -219,10 +219,10 @@ export async function renderHistoryView(
                       .join('');
 
                     const batchBtnLabel = isThisRunning
-                      ? 'AI 복기 분석 중…'
+                      ? '복기 중…'
                       : pendingCount > 0
-                        ? `선택 엔진 일괄 복기 (${pendingCount}종)`
-                        : `선택 엔진 재복기 (${selectedIds.length}종)`;
+                        ? `선택 복기 (${pendingCount}종)`
+                        : `재복기 (${selectedIds.length}종)`;
 
                     return `
                       <div class="mp-hist-card ${isThisRunning ? 'is-analyzing' : ''}">

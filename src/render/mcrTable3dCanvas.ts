@@ -2053,18 +2053,22 @@ export class McrTable3DRenderer {
    */
   getSeatPlateAnchors(): SeatPlateAnchors {
     const rect = this.canvas.getBoundingClientRect();
-    const cssW = Math.max(320, rect.width || this.canvas.clientWidth || 900);
-    const cssH = Math.max(240, rect.height || this.canvas.clientHeight || 560);
+    const cssW = Math.max(300, rect.width || this.canvas.clientWidth || 900);
+    const cssH = Math.max(220, rect.height || this.canvas.clientHeight || 560);
     const cam = createCamera(cssW, cssH);
     const b = computeCameraBasis(cam);
-    const pTop = projectWithBasis(b, 170, -242, 12);
-    const pLeft = projectWithBasis(b, -404, -22, 20);
-    const pRight = projectWithBasis(b, 404, -22, 20);
+    // Position plates cleanly in the 3 safe outer corners outside opponent hands & open melds:
+    //  - top (대면): top-right wood rim (melds extend toward top-left)
+    //  - left (상가): top-left wood rim (melds extend toward bottom-left)
+    //  - right (하가): bottom-right wood rim (melds extend toward top-right)
+    const pTop = projectWithBasis(b, 210, -310, 22);
+    const pLeft = projectWithBasis(b, -385, -210, 22);
+    const pRight = projectWithBasis(b, 385, 200, 22);
     const pSelf = projectWithBasis(b, -215, 226, 12);
     return {
-      top: { x: Math.max(120, Math.min(cssW - 90, pTop.sx)), y: Math.max(16, pTop.sy) },
-      left: { x: Math.max(14, Math.min(cssW * 0.34, pLeft.sx - 10)), y: Math.max(54, Math.min(cssH - 120, pLeft.sy)) },
-      right: { x: Math.max(cssW * 0.66, Math.min(cssW - 14, pRight.sx + 10)), y: Math.max(54, Math.min(cssH - 120, pRight.sy)) },
+      top: { x: Math.max(130, Math.min(cssW - 86, pTop.sx)), y: Math.max(16, Math.min(cssH * 0.16, pTop.sy)) },
+      left: { x: Math.max(8, Math.min(cssW * 0.24, pLeft.sx)), y: Math.max(42, Math.min(cssH * 0.34, pLeft.sy)) },
+      right: { x: Math.max(cssW * 0.76, Math.min(cssW - 8, pRight.sx)), y: Math.max(cssH * 0.56, Math.min(cssH - 26, pRight.sy)) },
       self: { x: Math.max(60, Math.min(cssW * 0.44, pSelf.sx)), y: Math.max(cssH * 0.56, Math.min(cssH - 18, pSelf.sy)) },
     };
   }
