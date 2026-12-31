@@ -22,7 +22,7 @@ import kotlin.math.max
  * Native Android ONNX Runtime (`onnxruntime-android`) MCR Inference Engine.
  *
  * Accelerates all 4 MCR model families (`resfused38`, `arthals60`, `mars_token`, `dealin_pc_v2`)
- * directly from `filesDir/models/*.onnx` (zero JS heap copy) using XNNPACK / NNAPI / ARM64 multi-thread CPU.
+ * directly from `filesDir/models/` ONNX files (zero JS heap copy) using XNNPACK / ARM64 multi-thread CPU.
  */
 object OnnxMcrEngine {
 

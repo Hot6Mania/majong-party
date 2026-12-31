@@ -250,7 +250,7 @@ class MainActivity : AppCompatActivity() {
     private val updateDownloadListener = object : UpdateDownloadService.Listener {
         override fun onProgress(version: String, pct: Int) {
             activeUpdateCbId?.let { cb ->
-                emitJsProgress(cb, pct, 100, "업데이트 다운로드 중… $pct%")
+                emitJsProgress(cb, pct.toLong(), 100L, "업데이트 다운로드 중… $pct%")
             }
             emitUpdateStateToJs()
         }
@@ -258,7 +258,7 @@ class MainActivity : AppCompatActivity() {
         override fun onReady(version: String, apkFile: File) {
             val cb = activeUpdateCbId
             activeUpdateCbId = null
-            if (cb != null) emitJsProgress(cb, 100, 100, "다운로드 완료")
+            if (cb != null) emitJsProgress(cb, 100L, 100L, "다운로드 완료")
             if (isActivityVisible) {
                 requestInstall(apkFile, cb)
             } else {
