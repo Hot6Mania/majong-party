@@ -7,6 +7,8 @@ public/models/*.npz
 public/models/*.pt
 public/models/*.pkl
 *.local.md
+AGENTS.md
+.wrangler/
 .DS_Store
 __pycache__/
 *.pyc
