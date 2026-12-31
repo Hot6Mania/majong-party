@@ -145,7 +145,9 @@ export class McrTableViewController {
   private activeStampTimer: ReturnType<typeof setTimeout> | null = null;
   private stampHudTopPct = 64;
   private suppressStampClickUntil = 0;
+  private suppressStampSendUntil = 0;
   private cleanupActiveStampDrag: (() => void) | null = null;
+  private cleanupStampScrollDrag: (() => void) | null = null;
   private cleanupActiveHandGesture: (() => void) | null = null;
   private suppressHandClickUntil = 0;
 
@@ -2371,7 +2373,11 @@ export class McrTableViewController {
     const totalLeftSec = baseSec + bankSec;
     baseEl.textContent = String(baseSec);
     bankEl.textContent = String(bankSec);
-    wrap.classList.toggle('is-bank-draining', baseSec === 0);
+    const bankGrp = wrap.querySelector<HTMLElement>('.mht-bank-grp');
+    if (bankGrp) {
+      bankGrp.style.display = bankSec > 0 ? '' : 'none';
+    }
+    wrap.classList.toggle('is-bank-draining', baseSec === 0 && bankSec > 0);
     wrap.classList.toggle('is-urgent', totalLeftSec <= 5 && totalLeftSec > 0);
   }
 
@@ -3515,6 +3521,56 @@ export class McrTableViewController {
         this.render();
       }
     });
+    const stampInner = this.container.querySelector<HTMLElement>('.msh-panel-inner');
+    if (stampInner) {
+      stampInner.addEventListener('pointerdown', (downEv) => {
+        if (downEv.button !== 0 && downEv.pointerType === 'mouse') return;
+        this.cleanupStampScrollDrag?.();
+        const pointerId = downEv.pointerId;
+        const startY = downEv.clientY;
+        const startScroll = stampInner.scrollTop;
+        const slop = downEv.pointerType === 'mouse' ? 5 : 7;
+        let moved = false;
+
+        const onMove = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
+          const dy = ev.clientY - startY;
+          const liveInner = this.container.querySelector<HTMLElement>('.msh-panel-inner');
+          if (!liveInner) return;
+          if (!moved) {
+            if (Math.abs(dy) < slop) return;
+            moved = true;
+            liveInner.classList.add('is-drag-scrolling');
+          }
+          ev.preventDefault();
+          liveInner.scrollTop = startScroll - dy;
+        };
+
+        const detach = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onEnd);
+          window.removeEventListener('pointercancel', onEnd);
+          this.container.querySelector<HTMLElement>('.msh-panel-inner')?.classList.remove('is-drag-scrolling');
+          if (this.cleanupStampScrollDrag === detach) {
+            this.cleanupStampScrollDrag = null;
+          }
+        };
+
+        const onEnd = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
+          detach();
+          if (moved) {
+            this.suppressStampSendUntil = performance.now() + 260;
+          }
+        };
+
+        this.cleanupStampScrollDrag = detach;
+        window.addEventListener('pointermove', onMove, { passive: false });
+        window.addEventListener('pointerup', onEnd);
+        window.addEventListener('pointercancel', onEnd);
+      });
+    }
+
     this.container.querySelectorAll<HTMLButtonElement>('[data-send-stamp]').forEach((btn) => {
       // Prevent browser focus auto-scroll from snapping 4th-row stamps back to the top!
       btn.addEventListener('mousedown', (ev) => {
@@ -3522,6 +3578,7 @@ export class McrTableViewController {
       });
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        if (performance.now() < this.suppressStampSendUntil) return;
         btn.blur();
         const sid = btn.dataset.sendStamp!;
         void this.session.dispatch({ type: 'send_stamp', stampId: sid });
@@ -3684,6 +3741,7 @@ export class McrTableViewController {
   dispose(): void {
     this.cleanupActiveHandGesture?.();
     this.cleanupActiveStampDrag?.();
+    this.cleanupStampScrollDrag?.();
     window.removeEventListener('keydown', this.keyHandler);
     playAudio.stopYakuSequence();
     if (this.onlineTimerTick) clearInterval(this.onlineTimerTick);

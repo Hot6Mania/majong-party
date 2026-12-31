@@ -495,7 +495,7 @@ export class OnlineMatchRoom {
       const elapsedMs = Math.max(0, now - this.turnStartedAt);
       this.telemetry[pIdx].thinkMsSum += elapsedMs;
       this.telemetry[pIdx].thinkCount += 1;
-      if (this.timing.timeBaseSec > 0) {
+      if (this.timing.timeBaseSec > 0 || this.timing.timeBankSec > 0) {
         const baseMs = this.timing.timeBaseSec * 1000;
         if (elapsedMs > baseMs) {
           this.bankRemainingMs[pIdx] = Math.max(0, this.bankRemainingMs[pIdx] - (elapsedMs - baseMs));
@@ -555,9 +555,11 @@ export class OnlineMatchRoom {
       return;
     }
 
-    // Refill per-round 20s bank for all 4 players!
+    // Refill per-round bank (e.g. 20s for 5+20, 60s for 0+60) for all 4 players & reset round clock!
     const bankRefill = this.timing.timeBankSec * 1000;
     this.bankRemainingMs = [bankRefill, bankRefill, bankRefill, bankRefill];
+    this.seatDeadlines.clear();
+    this.turnStartedAt = Date.now();
     this.currentActionSeq++;
     this.syncCanonicalEventsFromEngine();
     this.persistCheckpoint();
