@@ -322,6 +322,10 @@ export class McrTableViewController {
           this.triggerCallShout(kind === 'ankan' ? '안깡' : '깡', 'kan', pos);
         } else if (kind === 'tsumo' || kind === 'ron') {
           triggeredLiveHora = true;
+          // Pre-arm sequential reveal state BEFORE modal opens so zero 1-frame flash of yakus / 8-17 / ranks!
+          this.settleRevealDone = false;
+          this.settleRevealedCount = 0;
+          this.settleSpeakingIdx = -1;
           playAudio.playActionVoice(actSeat.voiceId, 'hu');
           const totalPts = snap.settlement?.totalPointsWithFlowers ?? 8;
           playAudio.playHoraImpact(kind, totalPts >= 16);
@@ -560,13 +564,13 @@ export class McrTableViewController {
       </div>
     `;
 
-    // paipu-review 2-stage floating tile animation:
-    // Rises 1 full tile height above the hand -> holds cleanly -> glides further upward & fades out!
+    // paipu-review 2-stage floating tile + rhythm-game key-beam + staggered (내 선택 -> AI 추천) flow!
     const floatTilesHtml =
       fb.verdict === 'match'
         ? `
           <div class="mcr-after-float-stage is-match">
-            <div class="maf-tile-unit is-best">
+            <div class="maf-tile-unit is-best is-solo">
+              <div class="maf-beam is-match" aria-hidden="true"><span class="mb-core"></span><span class="mb-glow"></span></div>
               <span class="maf-tag is-match">${vLabel}</span>
               <div class="maf-tile-box">${renderActionTileChipHtml(fb.actualAction, fb.actualLabel, 'hd')}</div>
               <span class="maf-pct">${Math.round(fb.actualProb * 100)}%</span>
@@ -574,13 +578,18 @@ export class McrTableViewController {
           </div>
         `
         : `
-          <div class="mcr-after-float-stage is-${fb.verdict}">
+          <div class="mcr-after-float-stage is-${fb.verdict} is-mismatch">
             <div class="maf-tile-unit is-wrong">
+              <div class="maf-beam is-${fb.verdict}" aria-hidden="true"><span class="mb-core"></span><span class="mb-glow"></span></div>
               <span class="maf-tag is-${fb.verdict}">내 선택 · ${Math.round(fb.actualProb * 100)}%</span>
               <div class="maf-tile-box">${renderActionTileChipHtml(fb.actualAction, fb.actualLabel, 'hd')}</div>
             </div>
-            <span class="maf-arrow" aria-hidden="true">→</span>
-            <div class="maf-tile-unit is-best">
+            <div class="maf-connector is-${fb.verdict}" aria-hidden="true">
+              <span class="mc-trail"></span>
+              <span class="mc-head">➜</span>
+            </div>
+            <div class="maf-tile-unit is-best is-delayed">
+              <div class="maf-beam is-match is-beam-delayed" aria-hidden="true"><span class="mb-core"></span><span class="mb-glow"></span></div>
               <span class="maf-tag is-match">AI 추천 · ${Math.round(fb.bestProb * 100)}%</span>
               <div class="maf-tile-box">${renderActionTileChipHtml(fb.bestAction, fb.bestLabel, 'hd')}</div>
             </div>
@@ -928,7 +937,7 @@ export class McrTableViewController {
     }
     const scoreRows = this.container.querySelectorAll<HTMLElement>('.settle-score-row');
     scoreRows.forEach((sr, idx) => {
-      sr.style.setProperty('--sr-delay', `${finalPop ? 110 + idx * 95 : 0}ms`);
+      sr.style.setProperty('--sr-delay', `${finalPop ? 560 + idx * 95 : 0}ms`);
       sr.classList.toggle('is-hidden', !this.settleRevealDone);
       sr.classList.toggle('is-revealed', this.settleRevealDone);
     });
