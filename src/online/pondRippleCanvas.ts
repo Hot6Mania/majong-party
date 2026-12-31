@@ -1211,14 +1211,34 @@ export class PondRippleCanvas {
         }
       }
 
-      // Subtle traditional kanji brush seal fades gracefully onto the front Washi wall
-      if (isBrighter && sinT > 0.28 && s >= 0.8) {
-        const faceW = Math.hypot(bPts[n][0] - bPts[i][0], bPts[n][1] - bPts[i][1]);
-        if (faceW > 14 * s) {
+      // Real brush ink kanji permanently locked to fixed opposing Washi faces (`i === 0` & `i === 2`)
+      // with exact affine wall-surface transform so it foreshortens & tilts seamlessly with the paper!
+      if ((i === 0 || i === 2) && sinT > 0.22 && s >= 0.75) {
+        const edgeX = ((bPts[n][0] - bPts[i][0]) + (tPts[n][0] - tPts[i][0])) * 0.5;
+        const edgeY = ((bPts[n][1] - bPts[i][1]) + (tPts[n][1] - tPts[i][1])) * 0.5;
+        const downX = ((bPts[i][0] - tPts[i][0]) + (bPts[n][0] - tPts[n][0])) * 0.5;
+        const downY = ((bPts[i][1] - tPts[i][1]) + (bPts[n][1] - tPts[n][1])) * 0.5;
+        const fullW = 2 * baseR;
+        const fullH = topZ - baseZ;
+        const facingRatio = Math.hypot(edgeX, edgeY) / Math.max(1, fullW);
+        // Smooth grazing-angle visibility fade (zero sudden pop as the wall rotates edge-on!)
+        const faceVis = Math.max(0, Math.min(1, (facingRatio - 0.22) / 0.45));
+        const pitchVis = Math.max(0, Math.min(1, (sinT - 0.22) / 0.35));
+        const inkAlpha = 0.36 * faceVis * pitchVis;
+        if (inkAlpha > 0.015) {
           ctx.save();
-          ctx.translate(cx, cy + 0.5 * s);
-          ctx.fillStyle = `rgba(124, 48, 22, ${(0.34 * Math.min(1, (sinT - 0.28) / 0.4)).toFixed(3)})`;
-          ctx.font = `700 ${Math.round(13.5 * s)}px 'Gowun Batang', 'Noto Serif KR', serif`;
+          // Ensure text reads left-to-right on the visible front face (flip horizontal basis if edgeX < 0)
+          const flipX = edgeX < 0 ? -1 : 1;
+          ctx.transform(
+            (edgeX / fullW) * flipX,
+            (edgeY / fullW) * flipX,
+            downX / fullH,
+            downY / fullH,
+            cx,
+            cy,
+          );
+          ctx.fillStyle = `rgba(116, 44, 18, ${inkAlpha.toFixed(3)})`;
+          ctx.font = `700 ${Math.round(16 * s)}px 'Gowun Batang', 'Noto Serif KR', serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(L.kanjiMark, 0, 0);
