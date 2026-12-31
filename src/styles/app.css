@@ -965,7 +965,16 @@ select {
 
 .hc-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+  flex-shrink: 0;
+}
+
+.hc-actions .mp-btn,
+.hc-actions .mp-select {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .hc-ranks {
@@ -10527,18 +10536,107 @@ html[data-theme='light'] .rv-min-tool.is-detail {
   border-color: var(--accent);
 }
 
-.mp-model-detail-backdrop {
+.mp-model-detail-overlay {
   z-index: 160;
 }
 
 .mp-model-detail-dialog {
-  width: min(640px, 94vw);
+  width: min(680px, 94vw);
   max-height: 88dvh;
   display: flex;
   flex-direction: column;
   gap: 10px;
   border-top: 3px solid var(--mdm-col, var(--accent));
   overflow: hidden;
+}
+
+.mdm-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.mdm-mode-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-sub);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.mdm-mode-btn:hover {
+  color: var(--text);
+}
+
+.mdm-mode-btn.is-active {
+  background: var(--mdm-col, var(--accent));
+  color: #ffffff;
+}
+
+.mdm-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mdm-ext-link {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent-strong, #93c5fd);
+  text-decoration: none;
+}
+
+.mdm-ext-link:hover {
+  text-decoration: underline;
+}
+
+.mdm-spec-table {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.mdm-spec-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+@media (max-width: 520px) {
+  .mdm-spec-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
+.mdm-spec-k {
+  font-weight: 800;
+  color: var(--text);
+}
+
+.mdm-spec-v {
+  color: var(--text-sub);
+  word-break: break-word;
 }
 
 .mdm-head {
@@ -10781,7 +10879,9 @@ html[data-theme='light'] .mdm-caveat strong {
 
 .mdm-foot {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
   padding-top: 6px;
   border-top: 1px solid var(--border);
 }

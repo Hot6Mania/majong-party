@@ -1,7 +1,11 @@
 /**
  * Reusable Detailed AI Model Info Modal (`modelDetailModal.ts`).
- * Lets users inspect in-depth explanations (기풍, 핵심 강점, 아키텍처/학습, 추천 용도, 주의사항)
- * and switch between all catalog models from Lobby, Models Vault, or Paipu Review.
+ *
+ * Uses `.mp-modal-overlay` (the app's real fixed backdrop class!) and provides
+ * two clean tabs per model:
+ *  - `쉬운 설명`: Toss-style plain Korean guide (기풍, 핵심 강점, 추천 활용, 참고)
+ *  - `심층 아키텍처 · 레포 분석`: Deep engineering & upstream repository report
+ *    (input tensors, backbone layers, training pipeline, ONNX quantization, repo link)
  */
 
 import {
@@ -14,16 +18,20 @@ function esc(s: unknown): string {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-export function openModelDetailModal(initialModelId: string): void {
+export function openModelDetailModal(
+  initialModelId: string,
+  options?: { initialTab?: 'easy' | 'deep' },
+): void {
   document.getElementById('mp-model-detail-modal')?.remove();
 
   let currentId = MCR_MODEL_MAP.has(initialModelId)
     ? initialModelId
     : MCR_MODEL_CATALOG[0].id;
+  let activeTab: 'easy' | 'deep' = options?.initialTab ?? 'easy';
 
   const overlay = document.createElement('div');
   overlay.id = 'mp-model-detail-modal';
-  overlay.className = 'mp-modal-backdrop mp-model-detail-backdrop';
+  overlay.className = 'mp-modal-overlay mp-model-detail-overlay';
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
   overlay.setAttribute('aria-label', 'AI 모델 상세 안내');
@@ -53,6 +61,105 @@ export function openModelDetailModal(initialModelId: string): void {
 
     const isNeural = entry.engine !== 'heuristic' && entry.engine !== 'botzone_bridge';
 
+    const easyTabHtml = `
+      <div class="mdm-hero">
+        <div class="mdm-style-tag">${esc(entry.styleTag)}</div>
+        <p class="mdm-friendly">${esc(entry.friendlyDesc)}</p>
+        <div class="mdm-badges">
+          <span class="mdm-chip ${isNeural ? 'is-ok' : 'is-warn'}">${isNeural ? '딥러닝 ONNX · 코칭/복기 가능' : entry.engine === 'heuristic' ? '규칙 기반 · 연습 대국 전용' : '외부 파이썬 브리지'}</span>
+          ${entry.id === 'mars-transformer-ppo' ? '<span class="mdm-chip is-accent">EV · 방총률 · 8점 달성률 지원</span>' : ''}
+          <span class="mdm-chip">라이선스: ${esc(entry.license)}</span>
+        </div>
+      </div>
+
+      <div class="mdm-section">
+        <h4>핵심 강점</h4>
+        <ul class="mdm-list">
+          ${g.strengths.map((st) => `<li>${esc(st)}</li>`).join('')}
+        </ul>
+      </div>
+
+      <div class="mdm-grid-2">
+        <div class="mdm-section">
+          <h4>대국 기풍</h4>
+          <p>${esc(g.playstyle)}</p>
+        </div>
+        <div class="mdm-section">
+          <h4>추천 활용</h4>
+          <p>${esc(g.bestFor)}</p>
+        </div>
+      </div>
+
+      <div class="mdm-section">
+        <h4>모델 구조 요약</h4>
+        <p>${esc(g.architecture)}</p>
+      </div>
+
+      ${
+        g.caveats
+          ? `<div class="mdm-caveat"><strong>참고</strong><span>${esc(g.caveats)}</span></div>`
+          : ''
+      }
+    `;
+
+    const deepSpecs = g.deepSpecs ?? [];
+    const repoNotes = g.repoNotes ?? [];
+    const deepTabHtml = `
+      <div class="mdm-section">
+        <div class="mdm-sec-head">
+          <h4>기술 사양 · 텐서 구조</h4>
+          ${
+            g.sourceUrl
+              ? `<a class="mdm-ext-link" href="${esc(g.sourceUrl)}" target="_blank" rel="noopener noreferrer">원본 레포지토리 열기 ↗</a>`
+              : ''
+          }
+        </div>
+        <div class="mdm-spec-table">
+          ${deepSpecs
+            .map(
+              (row) => `
+            <div class="mdm-spec-row">
+              <span class="mdm-spec-k">${esc(row.label)}</span>
+              <span class="mdm-spec-v">${esc(row.value)}</span>
+            </div>`,
+            )
+            .join('')}
+          <div class="mdm-spec-row">
+            <span class="mdm-spec-k">핵심 요약</span>
+            <span class="mdm-spec-v">${esc(entry.techSpec)}</span>
+          </div>
+          <div class="mdm-spec-row">
+            <span class="mdm-spec-k">출처 / 라이선스</span>
+            <span class="mdm-spec-v"><code>${esc(entry.sourceRepo)}</code> · ${esc(entry.license)}</span>
+          </div>
+          ${
+            entry.localFiles.length > 0
+              ? `<div class="mdm-spec-row">
+                  <span class="mdm-spec-k">모델 파일</span>
+                  <span class="mdm-spec-v"><code>${esc(entry.localFiles.join(', '))}</code> (${esc(entry.sizeLabel)})</span>
+                </div>`
+              : ''
+          }
+        </div>
+      </div>
+
+      ${
+        repoNotes.length > 0
+          ? `<div class="mdm-section">
+              <h4>원본 레포 · 학습 파이프라인 심층 분석</h4>
+              <ul class="mdm-list">
+                ${repoNotes.map((n) => `<li>${esc(n)}</li>`).join('')}
+              </ul>
+            </div>`
+          : ''
+      }
+
+      <div class="mdm-section">
+        <h4>아키텍처 해설</h4>
+        <p>${esc(g.architecture)}</p>
+      </div>
+    `;
+
     overlay.innerHTML = `
       <div class="mp-modal mp-model-detail-dialog" style="--mdm-col:${esc(entry.accentColor)}">
         <div class="mp-modal-head mdm-head">
@@ -66,53 +173,21 @@ export function openModelDetailModal(initialModelId: string): void {
 
         <div class="mdm-switcher" role="tablist" aria-label="AI 모델 전환">${switcherHtml}</div>
 
+        <div class="mdm-mode-tabs" role="tablist" aria-label="설명 보기 깊이">
+          <button type="button" class="mdm-mode-btn ${activeTab === 'easy' ? 'is-active' : ''}" data-mdm-tab="easy">쉬운 설명 (요약 · 기풍)</button>
+          <button type="button" class="mdm-mode-btn ${activeTab === 'deep' ? 'is-active' : ''}" data-mdm-tab="deep">심층 기술 · 레포 분석</button>
+        </div>
+
         <div class="mdm-body">
-          <div class="mdm-hero">
-            <div class="mdm-style-tag">${esc(entry.styleTag)}</div>
-            <p class="mdm-friendly">${esc(entry.friendlyDesc)}</p>
-            <div class="mdm-badges">
-              <span class="mdm-chip ${isNeural ? 'is-ok' : 'is-warn'}">${isNeural ? '딥러닝 ONNX · 코칭/복기 가능' : entry.engine === 'heuristic' ? '규칙 기반 · 연습 대국 전용' : '외부 파이썬 브리지'}</span>
-              ${entry.id === 'mars-transformer-ppo' ? '<span class="mdm-chip is-accent">EV · 방총률 · 8점 달성률 지원</span>' : ''}
-              <span class="mdm-chip">라이선스: ${esc(entry.license)}</span>
-            </div>
-          </div>
-
-          <div class="mdm-section">
-            <h4>핵심 강점</h4>
-            <ul class="mdm-list">
-              ${g.strengths.map((st) => `<li>${esc(st)}</li>`).join('')}
-            </ul>
-          </div>
-
-          <div class="mdm-grid-2">
-            <div class="mdm-section">
-              <h4>대국 기풍</h4>
-              <p>${esc(g.playstyle)}</p>
-            </div>
-            <div class="mdm-section">
-              <h4>추천 활용</h4>
-              <p>${esc(g.bestFor)}</p>
-            </div>
-          </div>
-
-          <div class="mdm-section">
-            <h4>모델 구조 · 학습 방식</h4>
-            <p>${esc(g.architecture)}</p>
-            <div class="mdm-tech-line">
-              <b>기술 사양</b>
-              <span>${esc(entry.techSpec)}</span>
-            </div>
-            <div class="mdm-repo-line">출처: <code>${esc(entry.sourceRepo)}</code></div>
-          </div>
-
-          ${
-            g.caveats
-              ? `<div class="mdm-caveat"><strong>참고</strong><span>${esc(g.caveats)}</span></div>`
-              : ''
-          }
+          ${activeTab === 'easy' ? easyTabHtml : deepTabHtml}
         </div>
 
         <div class="mdm-foot">
+          ${
+            activeTab === 'easy'
+              ? `<button type="button" class="mp-btn mp-btn-sm" id="mdm-jump-deep">심층 기술 · 레포 분석 보기 →</button>`
+              : `<button type="button" class="mp-btn mp-btn-sm" id="mdm-jump-easy">← 쉬운 설명으로</button>`
+          }
           <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="mdm-ok-btn">닫기</button>
         </div>
       </div>
@@ -120,6 +195,23 @@ export function openModelDetailModal(initialModelId: string): void {
 
     overlay.querySelector('#mdm-close-btn')?.addEventListener('click', close);
     overlay.querySelector('#mdm-ok-btn')?.addEventListener('click', close);
+    overlay.querySelector('#mdm-jump-deep')?.addEventListener('click', () => {
+      activeTab = 'deep';
+      renderModal();
+    });
+    overlay.querySelector('#mdm-jump-easy')?.addEventListener('click', () => {
+      activeTab = 'easy';
+      renderModal();
+    });
+    overlay.querySelectorAll<HTMLButtonElement>('[data-mdm-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.mdmTab === 'deep' ? 'deep' : 'easy';
+        if (t !== activeTab) {
+          activeTab = t;
+          renderModal();
+        }
+      });
+    });
     overlay.querySelectorAll<HTMLButtonElement>('[data-mdm-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextId = btn.dataset.mdmId;
