@@ -32,6 +32,13 @@ export const ONLINE_STAMPS = [
 
 export type OnlineStampId = (typeof ONLINE_STAMPS)[number]['id'];
 
+export interface ActiveMatchSummaryInfo {
+  matchId: string;
+  mode: OnlineMatchMode;
+  matchLength: MatchLength;
+  playerNames: string[];
+}
+
 export interface OnlineUserProfile {
   id: string;
   friendCode: string;
@@ -58,6 +65,7 @@ export interface OnlineUserProfile {
   matchBanUntil: number;
   nicknameNextChangeAt: number;
   activeMatchId: string | null;
+  activeMatchInfo?: ActiveMatchSummaryInfo | null;
 }
 
 export type PresenceStatus = 'offline' | 'lobby' | 'queue' | 'friend_room' | 'in_match' | 'spectating';
@@ -226,6 +234,7 @@ export type ClientWsMessage =
   | { type: 'match_next_round'; matchId: string; roundIndex: number }
   | { type: 'match_stamp'; matchId: string; stampId: string }
   | { type: 'match_cancel_afk'; matchId: string }
+  | { type: 'match_end_vote'; matchId: string; vote: 'propose' | 'accept' | 'decline' }
   | { type: 'friend_room_subscribe'; roomCode: string }
   | { type: 'friend_room_unsubscribe'; roomCode: string }
   | { type: 'spectate_subscribe'; matchId: string }
@@ -299,6 +308,26 @@ export type ServerWsMessage =
       matchId: string;
       ratingChanges: OnlineSeatRatingChange[];
       paipuMatchId: string;
+    }
+  | {
+      type: 'match_end_vote_state';
+      matchId: string;
+      proposerUserId: string;
+      proposerName: string;
+      acceptedUserIds: string[];
+      requiredHumans: number;
+      expiresAt: number;
+    }
+  | {
+      type: 'match_end_vote_cleared';
+      matchId: string;
+      reason: 'declined' | 'expired' | 'aborted';
+      byName?: string;
+    }
+  | {
+      type: 'match_aborted';
+      matchId: string;
+      reason: string;
     }
   | { type: 'friend_room_update'; room: FriendRoomView }
   | { type: 'friend_invite'; fromUser: { id: string; nickname: string; tierCode: TierCode }; roomCode: string; title: string }

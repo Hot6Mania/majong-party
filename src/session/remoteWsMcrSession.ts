@@ -52,7 +52,7 @@ function makePlaceholderSnapshot(
   mode: OnlineMatchMode,
   matchLength: MatchLength,
   isSpectator: boolean,
-  spectateDelaySec = 600,
+  spectateDelaySec = 420,
 ): McrTableSnapshot {
   const totalRounds =
     matchLength === 'one_round' ? 1 : matchLength === 'east' ? 4 : matchLength === 'half' ? 8 : 16;
@@ -212,6 +212,7 @@ export class RemoteWsMcrSession implements McrGameSession {
     if (msg.type === 'match_ended') {
       this.snapshot = {
         ...this.snapshot,
+        onlineEndVote: null,
         onlineSettlement: {
           ratingChanges: msg.ratingChanges,
           paipuMatchId: msg.paipuMatchId,
@@ -219,7 +220,48 @@ export class RemoteWsMcrSession implements McrGameSession {
         version: this.snapshot.version + 1,
       };
       this.emit();
+      return;
     }
+
+    if (msg.type === 'match_end_vote_state') {
+      this.snapshot = {
+        ...this.snapshot,
+        onlineEndVote: {
+          proposerUserId: msg.proposerUserId,
+          proposerName: msg.proposerName,
+          acceptedUserIds: msg.acceptedUserIds,
+          requiredHumans: msg.requiredHumans,
+          expiresAt: msg.expiresAt,
+        },
+        version: this.snapshot.version + 1,
+      };
+      this.emit();
+      return;
+    }
+
+    if (msg.type === 'match_end_vote_cleared') {
+      this.snapshot = {
+        ...this.snapshot,
+        onlineEndVote: null,
+        version: this.snapshot.version + 1,
+      };
+      this.emit();
+      return;
+    }
+
+    if (msg.type === 'match_aborted') {
+      this.snapshot = {
+        ...this.snapshot,
+        onlineEndVote: null,
+        abortedReason: msg.reason,
+        version: this.snapshot.version + 1,
+      };
+      this.emit();
+    }
+  }
+
+  sendEndVote(vote: 'propose' | 'accept' | 'decline'): void {
+    this.client.sendWs({ type: 'match_end_vote', matchId: this.matchId, vote });
   }
 
   getSnapshot(): McrTableSnapshot {
@@ -349,7 +391,7 @@ export class SpectatorWsMcrSession implements McrGameSession {
   private players: McrPlayerConfig[] = [];
   private matchLength: MatchLength = 'full';
   private onlineMode: OnlineMatchMode = 'ranked';
-  private spectateDelaySec = 600;
+  private spectateDelaySec = 420;
   private spectatorCount = 1;
   private waitAvailableAt = 0;
 
@@ -362,6 +404,8 @@ export class SpectatorWsMcrSession implements McrGameSession {
   private playbackTimer: ReturnType<typeof setInterval> | null = null;
   private waitTicker: ReturnType<typeof setInterval> | null = null;
   private unsubMsg: (() => void) | null = null;
+  private unsubState: (() => void) | null = null;
+  private subscribedOnce = false;
   private version = 0;
   private disposed = false;
 
@@ -387,7 +431,16 @@ export class SpectatorWsMcrSession implements McrGameSession {
     };
 
     this.unsubMsg = this.client.subscribeMessages((msg) => this.handleServerMessage(msg));
-    this.client.sendWs({ type: 'spectate_subscribe', matchId: this.matchId });
+    if (this.client.getState().wsState === 'connected') {
+      this.client.sendWs({ type: 'spectate_subscribe', matchId: this.matchId });
+    }
+    this.unsubState = this.client.subscribeState((st) => {
+      if (this.disposed) return;
+      if (st.wsState === 'connected' && !this.subscribedOnce) {
+        this.subscribedOnce = true;
+        this.client.sendWs({ type: 'spectate_subscribe', matchId: this.matchId });
+      }
+    });
 
     this.playbackTimer = setInterval(() => this.pumpQueueStep(), 420);
     this.waitTicker = setInterval(() => this.tickWaitCountdown(), 1000);
@@ -417,13 +470,26 @@ export class SpectatorWsMcrSession implements McrGameSession {
       return;
     }
 
+    if (msg.type === 'error' && msg.code === 'SPECTATE_ERROR') {
+      this.snapshot = {
+        ...this.snapshot,
+        abortedReason: msg.message,
+        version: ++this.version,
+      };
+      this.emit();
+      return;
+    }
+
     if (msg.type === 'spectate_init') {
       this.waitAvailableAt = 0;
       this.onlineMode = msg.mode;
       this.spectateDelaySec = msg.spectateDelaySec;
       this.spectatorCount = msg.spectatorCount;
-      // Fast-forward all already-elapsed historical events up to the last 8 steps, then animate the tail smoothly
-      const cutoff = Math.max(0, msg.events.length - 8);
+      // ALWAYS apply through the first `round_start` immediately so the 4-seat board renders right away,
+      // and fast-forward historical steps up to the last 4 moves for smooth live catch-up!
+      let firstRoundStartIdx = msg.events.findIndex((e) => e.kind === 'round_start');
+      if (firstRoundStartIdx < 0) firstRoundStartIdx = 0;
+      const cutoff = Math.min(msg.events.length, Math.max(firstRoundStartIdx + 1, msg.events.length - 4));
       for (let i = 0; i < cutoff; i++) {
         this.applyCanonicalEvent(msg.events[i]);
       }
@@ -467,11 +533,12 @@ export class SpectatorWsMcrSession implements McrGameSession {
         this.engine = new McrGameEngine({
           matchLength: this.matchLength,
           players: this.players.length === 4 ? this.players : undefined,
+          autoFlowerForHuman: false,
           _skipInitialStart: true,
         });
       }
-      // Start this exact round with the canonical recorded wall!
-      (this.engine as any).startRound(ev.roundIndex, ev.initialWall);
+      // Start this exact round with the canonical recorded wall using official MCR 3x4 stack deal!
+      this.engine.startRound(ev.roundIndex, ev.initialWall, true);
       return;
     }
 
@@ -491,7 +558,23 @@ export class SpectatorWsMcrSession implements McrGameSession {
     }
   }
 
+  private resolveAllPendingSkips(engine: McrGameEngine): void {
+    if (engine.phase !== 'claim' && engine.phase !== 'robbing_kong') return;
+    const seats = Array.from(engine.pendingActions.keys());
+    for (const s of seats) {
+      const acts = engine.pendingActions.get(s);
+      const sk = acts?.find((a) => a.type === 'skip');
+      if (sk) engine.submitAction(s, sk);
+    }
+  }
+
   private applyBotzoneStepToEngine(engine: McrGameEngine, step: BotzoneStepEvent): void {
+    if (step.type === 'draw' || step.type === 'play' || step.type === 'flower') {
+      // If a previous discard opened a claim window that everyone skipped, advance out of claim phase cleanly!
+      if (engine.phase === 'claim' || engine.phase === 'robbing_kong') {
+        this.resolveAllPendingSkips(engine);
+      }
+    }
     const legal = engine.pendingActions.get(step.seat);
     if (!legal || legal.length === 0) return;
     if (step.type === 'play' && step.tile !== undefined) {
@@ -666,6 +749,7 @@ export class SpectatorWsMcrSession implements McrGameSession {
     this.disposed = true;
     this.client.sendWs({ type: 'spectate_unsubscribe', matchId: this.matchId });
     this.unsubMsg?.();
+    this.unsubState?.();
     if (this.playbackTimer) clearInterval(this.playbackTimer);
     if (this.waitTicker) clearInterval(this.waitTicker);
     this.listeners.clear();

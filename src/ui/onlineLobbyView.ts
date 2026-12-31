@@ -34,7 +34,10 @@ import type {
 } from '../online/protocol.ts';
 import { renderRippleIcon } from '../online/rippleIcons.ts';
 import {
+  AI_FILL_RATING_CAP,
   CURRENT_SEASON,
+  INITIAL_RATING,
+  TIER_LADDER,
   computeTierProgress,
   getTierByCode,
   renderTierEmblemSvg,
@@ -66,6 +69,7 @@ function fmtDate(ts: number): string {
 export type OnlineLobbyScene =
   | 'home'
   | 'ranked'
+  | 'rules'
   | 'tournament'
   | 'tournament_create'
   | 'friend_hub'
@@ -79,12 +83,13 @@ export type OnlineLobbyScene =
 const SCENE_TITLES: Record<OnlineLobbyScene, string> = {
   home: '온라인 대전',
   ranked: '단위전 · 5+20초',
+  rules: '단위전 규칙 · 레이팅 안내',
   tournament: '대회전',
   tournament_create: '새 대회 개설',
   friend_hub: '우인전',
   friend_room: '우인전 대기실',
   friends: '친구',
-  spectate: '실시간 관전 · 10분 딜레이',
+  spectate: '실시간 관전 · 7분 딜레이',
   paipu: '온라인 패보 · AI 복기',
   rank: `${CURRENT_SEASON.fullLabelKo} 순위`,
   profile: '내 프로필 · Discord 연동',
@@ -462,6 +467,42 @@ export class OnlineLobbyController {
     if (aiEl && this.aiFillOffer) {
       aiEl.textContent = `${Math.max(0, Math.ceil((this.aiFillOffer.expiresAt - now) / 1000))}초`;
     }
+    if (this.scene === 'spectate') {
+      this.container.querySelectorAll<HTMLElement>('[data-spec-card]').forEach((card) => {
+        const availAt = Number(card.dataset.specAvailableAt || 0);
+        const startedAt = Number(card.dataset.specStartedAt || 0);
+        const remSec = Math.max(0, Math.ceil((availAt - now) / 1000));
+        const elapsedSec = Math.max(0, Math.floor((now - startedAt) / 1000));
+        const fmtClock = (s: number) =>
+          `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+
+        const elapsedEl = card.querySelector<HTMLElement>('[data-spec-elapsed]');
+        if (elapsedEl) elapsedEl.textContent = fmtClock(elapsedSec);
+
+        const pillEl = card.querySelector<HTMLElement>('[data-spec-pill]');
+        const btnEl = card.querySelector<HTMLButtonElement>('[data-spec-id]');
+        if (remSec > 0) {
+          const clk = fmtClock(remSec);
+          if (pillEl) {
+            pillEl.classList.remove('is-ok');
+            pillEl.textContent = `딜레이 대기 · ${clk} 남음`;
+          }
+          if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = `${clk} 후 관전 가능`;
+          }
+        } else {
+          if (pillEl) {
+            pillEl.classList.add('is-ok');
+            pillEl.textContent = '바로 관전 가능';
+          }
+          if (btnEl && btnEl.disabled) {
+            btnEl.disabled = false;
+            btnEl.textContent = '관전 입장';
+          }
+        }
+      });
+    }
   }
 
   private getLogoSrc(): string {
@@ -580,7 +621,7 @@ export class OnlineLobbyController {
             <span class="orb-corner tl" aria-hidden="true"></span>
             <span class="orb-corner br" aria-hidden="true"></span>
             <div class="orb-content">
-              <img src="/online/title-ranked.png?v=2" alt="단위전" class="orb-title-img" draggable="false" />
+              <img src="/online/title-ranked.png?v=3" alt="단위전" class="orb-title-img" draggable="false" />
               <div class="orb-meta">
                 <span class="orb-kicker">5+20초 · 레이팅 단일 매칭 · 대기 <b id="ol-total-qcnt">${totalQueued}</b>명</span>
                 <small>일장전(16국) 원칙 · 반장전 · 동풍전 · 2분 초과 AI 보충 동의</small>
@@ -600,7 +641,7 @@ export class OnlineLobbyController {
             <span class="orb-corner tl" aria-hidden="true"></span>
             <span class="orb-corner br" aria-hidden="true"></span>
             <div class="orb-content">
-              <img src="/online/title-tournament.png?v=2" alt="대회전" class="orb-title-img" draggable="false" />
+              <img src="/online/title-tournament.png?v=3" alt="대회전" class="orb-title-img" draggable="false" />
               <div class="orb-meta">
                 <span class="orb-kicker">공식 · 커스텀 대회 · 코드 참가</span>
                 <small>연속 3전 · 5전 최고 합계 · 실시간 대회 순위표</small>
@@ -620,7 +661,7 @@ export class OnlineLobbyController {
             <span class="orb-corner tl" aria-hidden="true"></span>
             <span class="orb-corner br" aria-hidden="true"></span>
             <div class="orb-content">
-              <img src="/online/title-friend.png?v=2" alt="우인전" class="orb-title-img" draggable="false" />
+              <img src="/online/title-friend.png?v=3" alt="우인전" class="orb-title-img" draggable="false" />
               <div class="orb-meta">
                 <span class="orb-kicker">6자리 방 코드 · 빈자리 AI 채우기</span>
                 <small>대국 길이 · 시간제 · 관전 딜레이 자유 설정</small>
@@ -648,9 +689,9 @@ export class OnlineLobbyController {
 
     if (this.scene === 'ranked') {
       const lengthDefs: Array<{ id: MatchLength; name: string; sub: string; badge: string }> = [
-        { id: 'full', name: '일장전 (16국)', sub: '공식 국표마작 표준 · 레이팅 100% 반영 (K=36)', badge: '원칙 추천' },
-        { id: 'half', name: '반장전 (8국)', sub: '25분대 템포 · 레이팅 55% 반영 (K=20)', badge: '55%' },
-        { id: 'east', name: '동풍전 (4국)', sub: '빠른 워밍업 · 레이팅 28% 반영 (K=10 · 다이아+ 15%)', badge: '28%' },
+        { id: 'full', name: '일장전 (16국)', sub: '공식 국표마작 표준 · 레이팅 100% 반영 (K=36)', badge: 'Default' },
+        { id: 'half', name: '반장전 (8국)', sub: '25분대 템포 · 레이팅 42% 반영 (K=15 · 일장전 우대)', badge: '42%' },
+        { id: 'east', name: '동풍전 (4국)', sub: '빠른 워밍업 · 레이팅 18% 반영 (K=6.5 · 다이아+ 10%)', badge: '18%' },
       ];
       return `
         <div class="ol-scene-card">
@@ -717,9 +758,153 @@ export class OnlineLobbyController {
 
           <div class="ol-scene-actions">
             <button type="button" class="mp-btn" data-go-scene="home">← 로비로</button>
+            <button type="button" class="mp-btn" data-go-scene="rules">${renderRippleIcon('shield', 14)} 규칙 · 레이팅 계산 안내</button>
             <button type="button" class="mp-btn mp-btn-primary mp-btn-lg" id="ol-start-ranked-queue" ${this.queueState.inQueue || !this.rankedReadiness.allReady ? 'disabled' : ''}>
               ${this.queueState.inQueue ? '매칭 대기 중…' : !this.rankedReadiness.allReady ? '고급 이상 모델 전부 설치 후 참가 가능' : '단위전 매칭 시작'}
             </button>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.scene === 'rules') {
+      const myTierCode = prog.tier.code;
+      return `
+        <div class="ol-scene-card ol-rules-scene">
+          <div class="ol-scene-title-row">
+            <div>
+              <h3>${renderRippleIcon('shield', 18)} ${esc(CURRENT_SEASON.fullLabelKo)} 단위전 규칙 · 레이팅 상세 안내</h3>
+              <p class="mp-sub" style="margin:4px 0 0">작연 온라인 단위전은 중국 국표마작(MCR · 8점 기화) 공식 표준점수(4·2·1·0)와 4인 Plackett-Luce 레이팅 시스템을 기반으로 공정하게 산정됩니다.</p>
+            </div>
+            <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-go-scene="ranked">단위전 매칭하러 가기</button>
+          </div>
+
+          <div class="ol-rules-grid">
+            <section class="ol-rule-card">
+              <h4>1. 대국 기본 규칙 · 5+20초 시간제</h4>
+              <ul class="ol-rule-list">
+                <li><b>규칙 기준</b>: 중국 국표마작(MCR) 공식 81역 · 최소 8점 기화 · 화패 보너스 적용.</li>
+                <li><b>기본 시간제</b>: <b>5초 + 20초 뱅크</b> (매 턴 5초 무료, 초과 시 뱅크 차감 · 매 국 시작 시 20초 전액 리필).</li>
+                <li><b>후로 · 화료 판단</b>: 치·퐁·깡·론 응답에도 동일한 5+20초 규칙이 적용되며, 내 차례일 때만 손패 우측 상단에 타이머가 표시됩니다.</li>
+                <li><b>온라인 기본 시점</b>: 온라인 대국 및 관전은 <b>3D 탁자</b>가 기본 시점으로 적용됩니다 (설정에서 2D 전환 가능).</li>
+                <li><b>관전 고스팅 방지</b>: 단위전·대회전 관전은 <b>7분(420초) 딜레이</b> 송출이 기본 적용됩니다.</li>
+              </ul>
+            </section>
+
+            <section class="ol-rule-card">
+              <h4>2. 번개맨(연결 끊김) 보호 · 이탈 패널티</h4>
+              <ul class="ol-rule-list">
+                <li><b>8초 재접속 유예</b>: 네트워크가 끊겨도 8초간 턴을 기다린 뒤 보호 모드로 전환됩니다.</li>
+                <li><b>번개맨 자동 보호</b>: 끊긴 동안 8점 이상 화료 기회가 오면 <b>자동 화료</b>하고, 그 외에는 <b>1.2초 빠른 쯔모기리</b>로 타가 대기를 최소화합니다.</li>
+                <li><b>즉시 복귀</b>: 로비 상단 복귀 배너로 언제든 진행 중인 대국에 바로 돌아올 수 있습니다.</li>
+                <li><b>자리비움 대행</b>: 2회 연속 타임아웃 시 자리비움 대행 모드로 전환되며, <b>복귀하기</b> 버튼으로 즉시 해제됩니다.</li>
+                <li><b>고의 이탈 패널티</b>: 장시간 미복귀·탈주 확정 시 이탈자 단독 <b>-15 R</b> 차감 및 매칭 쿨다운이 적용됩니다.</li>
+              </ul>
+            </section>
+          </div>
+
+          <section class="ol-rule-card is-wide">
+            <h4>3. 공식 4·2·1·0 표준점수(MP) &amp; Plackett-Luce 레이팅 변동 공식</h4>
+            <div class="ol-formula-box">
+              <div class="ofb-line"><code>ΔR = 반올림( K_길이 × 배치배수 × AI보충배수 × (실제 MP - 기대 MP) / 2.25 + 점수차 보너스 )</code></div>
+              <small>시작 레이팅 <b>${INITIAL_RATING} R (실버 II)</b> · 하한 800 R · 첫 10판 배치 부스트 <b>1.4×</b> 적용</small>
+            </div>
+            <div class="ol-rule-subgrid">
+              <div>
+                <strong>국표 공식 순위점수 (MP)</strong>
+                <p>대국 종료 최종 점수 순위에 따라 <b>1위 4 / 2위 2 / 3위 1 / 4위 0 MP</b>를 부여합니다 (동점 시 해당 순위 MP를 균등 분배, 4인 합계 항상 7.0 · 평균 1.75).</p>
+              </div>
+              <div>
+                <strong>상대 레이팅 보정 (Plackett-Luce)</strong>
+                <p>4명의 현재 레이팅 차이를 바탕으로 24가지(4!) 순위 확률을 정밀 계산해 <b>기대 순위점수 E(MP)</b>를 산출합니다. 강한 상대를 이기면 더 크게 오르고, 약한 상대에게 지면 더 크게 내려갑니다.</p>
+              </div>
+              <div>
+                <strong>마작 점수차 보너스 (제로섬)</strong>
+                <p>순위 외에도 4인 평균 대비 최종 마작 점수 차이를 <code>±3 R × 길이배율</code> 한도 내에서 추가 반영합니다 (동일 레이팅 4인 일장전 기준: <b>1위 약 +36 R · 2위 +4 R · 3위 -12 R · 4위 -28 R</b>).</p>
+              </div>
+            </div>
+          </section>
+
+          <div class="ol-rules-grid">
+            <section class="ol-rule-card">
+              <h4>4. 대국 길이별 레이팅 반영률</h4>
+              <table class="ol-rule-table">
+                <thead>
+                  <tr><th>대국 길이</th><th>국수</th><th>비중 (K)</th><th>비고</th></tr>
+                </thead>
+                <tbody>
+                  <tr class="is-highlight">
+                    <td><b>일장전</b> <span class="mp-pill">Default</span></td>
+                    <td>16국</td>
+                    <td><b>100%</b> (K=36)</td>
+                    <td>국표 공식 표준 · 최우선 매칭</td>
+                  </tr>
+                  <tr>
+                    <td><b>반장전</b></td>
+                    <td>8국</td>
+                    <td><b>42%</b> (K=15)</td>
+                    <td>일장전 가치 보존 (50% 미만)</td>
+                  </tr>
+                  <tr>
+                    <td><b>동풍전</b></td>
+                    <td>4국</td>
+                    <td><b>18%</b> (K=6.5)</td>
+                    <td>다이아 III 이상 <b>10%</b> (K=3.6)</td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+
+            <section class="ol-rule-card">
+              <h4>5. 2분 초과 고급 AI 보충 규칙</h4>
+              <table class="ol-rule-table">
+                <thead>
+                  <tr><th>구성 (인간 + AI)</th><th>변동폭 배율</th><th>적용 조건</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>인간 4명</td><td><b>100%</b></td><td>기본 단위전 (제한 없음)</td></tr>
+                  <tr><td>인간 3명 + 고급 AI 1</td><td><b>70%</b></td><td rowspan="3">2분 대기 초과 · 전원 동의<br/>고급 이상 딥러닝 AI만 투입<br/><b>${AI_FILL_RATING_CAP} R</b> 이상 상승 상한</td></tr>
+                  <tr><td>인간 2명 + 고급 AI 2</td><td><b>45%</b></td></tr>
+                  <tr><td>인간 1명 + 고급 AI 3</td><td><b>25%</b></td></tr>
+                </tbody>
+              </table>
+              <p class="mp-sub" style="margin:8px 0 0">초급·중급·전술형 봇은 단위전에 절대 투입되지 않으며, AI 보충 대국에서는 ${AI_FILL_RATING_CAP} R(플래티넘 III)을 초과하는 레이팅 상승이 제한됩니다.</p>
+            </section>
+          </div>
+
+          <section class="ol-rule-card is-wide">
+            <div class="ol-rule-sec-head">
+              <h4>6. 등급(티어) 기준표 &amp; 강등 완충 시스템</h4>
+              <span class="mp-pill">승급 즉시 반영 · 강등 25R 완충 (작성 40R)</span>
+            </div>
+            <p class="mp-sub" style="margin:0 0 10px">승급 기준 레이팅에 도달하면 즉시 승급하며, 승급 직후 1~2판 패배로 바로 떨어지지 않도록 <b>25 R(작성 40 R) 강등 보호 구간</b>이 적용됩니다.</p>
+            <div class="ol-tier-grid">
+              ${TIER_LADDER.slice()
+                .reverse()
+                .map((t) => {
+                  const isMine = t.code === myTierCode;
+                  const demoteTxt = t.demoteBelow < 0 ? '강등 없음' : `${t.demoteBelow} R 미만 시 강등`;
+                  return `<div class="ol-tier-row-card ${isMine ? 'is-mine' : ''}">
+                    <div class="otrc-emblem">${renderTierEmblemSvg(t.code, 34)}</div>
+                    <div class="otrc-body">
+                      <div class="otrc-top">
+                        <strong style="color:${t.accentColor}">${esc(t.labelKo)}</strong>
+                        ${isMine ? '<span class="mp-pill is-ok">내 등급</span>' : ''}
+                      </div>
+                      <div class="otrc-meta">
+                        <span>승급 <b>${t.minRating === 0 ? '시작' : `${t.minRating} R+`}</b></span>
+                        <small>${demoteTxt}</small>
+                      </div>
+                    </div>
+                  </div>`;
+                })
+                .join('')}
+            </div>
+          </section>
+
+          <div class="ol-scene-actions">
+            <button type="button" class="mp-btn" data-go-scene="home">← 온라인 로비로</button>
+            <button type="button" class="mp-btn mp-btn-primary" data-go-scene="ranked">단위전 시작하기</button>
           </div>
         </div>
       `;
@@ -804,7 +989,7 @@ export class OnlineLobbyController {
         <div class="ol-scene-card is-narrow">
           <div class="ol-scene-title-row">
             <h3>새 대회 개설</h3>
-            <span class="mp-pill">5+20초 · 10분 딜레이 관전</span>
+            <span class="mp-pill">5+20초 · 7분 딜레이 관전</span>
           </div>
           <div class="mp-form-stack">
             <label>대회 제목 (2~40자)
@@ -888,7 +1073,8 @@ export class OnlineLobbyController {
                 <div class="mp-form-row">
                   <label>관전 딜레이
                     <select id="ol-fr-delay" class="mp-select">
-                      <option value="600" selected>10분 딜레이 (기본)</option>
+                      <option value="420" selected>7분 딜레이 (기본)</option>
+                      <option value="600">10분 딜레이</option>
                       <option value="180">3분 딜레이</option>
                       <option value="0">실시간 (딜레이 없음)</option>
                     </select>
@@ -1070,10 +1256,24 @@ export class OnlineLobbyController {
 
     if (this.scene === 'spectate') {
       const now = onlineClient.getServerNow();
+      const fmtClock = (s: number) =>
+        `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      const fmtStartClock = (ts: number) => {
+        try {
+          return new Date(ts).toLocaleTimeString('ko-KR', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+          });
+        } catch {
+          return '';
+        }
+      };
       return `
         <div class="ol-scene-card">
           <div class="ol-scene-title-row">
-            <h3>${renderRippleIcon('spectate', 18)} 실시간 관전 · 10분 딜레이 보호</h3>
+            <h3>${renderRippleIcon('spectate', 18)} 실시간 관전 · 7분 딜레이 보호</h3>
             <button type="button" class="mp-btn mp-btn-xs" id="ol-refresh-spectate">새로고침</button>
           </div>
           ${
@@ -1082,12 +1282,14 @@ export class OnlineLobbyController {
               : `<div class="os-list">${this.spectateList
                   .map((m) => {
                     const remSec = Math.max(0, Math.ceil((m.availableAt - now) / 1000));
+                    const elapsedSec = Math.max(0, Math.floor((now - m.startedAt) / 1000));
                     const modeTxt = m.mode === 'ranked' ? '단위전' : m.mode === 'tournament' ? '대회전' : '우인전';
+                    const delayMin = Math.round((m.spectateDelaySec ?? 420) / 60);
                     const statusPill =
                       remSec > 0
-                        ? `<span class="mp-pill">10분 딜레이 대기 (${Math.ceil(remSec / 60)}분 후 송출)</span>`
-                        : `<span class="mp-pill is-ok">바로 관전 가능</span>`;
-                    return `<div class="os-card">
+                        ? `<span class="mp-pill" data-spec-pill>딜레이 대기 · ${fmtClock(remSec)} 남음</span>`
+                        : `<span class="mp-pill is-ok" data-spec-pill>바로 관전 가능</span>`;
+                    return `<div class="os-card" data-spec-card="${esc(m.matchId)}" data-spec-available-at="${m.availableAt}" data-spec-started-at="${m.startedAt}">
                       <div class="os-top">
                         <span class="mp-pill">${modeTxt} · ${MATCH_LENGTH_LABELS[m.matchLength]}</span>
                         <span>평균 <b>${m.avgRating} R</b> · ${m.roundIndex + 1}/${m.totalRounds}국</span>
@@ -1097,8 +1299,8 @@ export class OnlineLobbyController {
                         ${m.players.map((p) => `<span>${esc(p.name)} <b>${p.score >= 0 ? `+${p.score}` : p.score}</b></span>`).join('')}
                       </div>
                       <div class="os-foot">
-                        <small>관전자 ${m.spectatorCount}명 · ID ${esc(m.matchId)}</small>
-                        <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-spec-id="${esc(m.matchId)}">관전 입장</button>
+                        <small>시작 ${esc(fmtStartClock(m.startedAt))} (경과 <b data-spec-elapsed>${fmtClock(elapsedSec)}</b>) · ${delayMin > 0 ? `${delayMin}분 딜레이` : '실시간'} · 관전 ${m.spectatorCount}명</small>
+                        <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-spec-id="${esc(m.matchId)}" ${remSec > 0 ? 'disabled' : ''}>${remSec > 0 ? `${fmtClock(remSec)} 후 관전 가능` : '관전 입장'}</button>
                       </div>
                     </div>`;
                   })
@@ -1156,9 +1358,12 @@ export class OnlineLobbyController {
         <div class="ol-scene-card">
           <div class="ol-scene-title-row">
             <h3>${renderRippleIcon('rank', 18)} ${esc(CURRENT_SEASON.fullLabelKo)} 레이팅 순위</h3>
-            <div class="mp-seg-group">
-              <button type="button" class="mp-seg-btn ${this.leaderboardMode === 'overall' ? 'is-active' : ''}" data-lb-mode="overall">전체 랭킹</button>
-              <button type="button" class="mp-seg-btn ${this.leaderboardMode === 'full_only' ? 'is-active' : ''}" data-lb-mode="full_only">일장전 전문</button>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <button type="button" class="mp-btn mp-btn-xs" data-go-scene="rules">${renderRippleIcon('shield', 13)} 등급 · 레이팅 규칙</button>
+              <div class="mp-seg-group">
+                <button type="button" class="mp-seg-btn ${this.leaderboardMode === 'overall' ? 'is-active' : ''}" data-lb-mode="overall">전체 랭킹</button>
+                <button type="button" class="mp-seg-btn ${this.leaderboardMode === 'full_only' ? 'is-active' : ''}" data-lb-mode="full_only">일장전 전문</button>
+              </div>
             </div>
           </div>
           ${
@@ -1333,10 +1538,24 @@ export class OnlineLobbyController {
         : '';
 
     const activeMatchBanner = user.activeMatchId
-      ? `<div class="ol-resume-banner">
-          <span>${renderRippleIcon('bolt', 15)} 진행 중인 온라인 대국(<code>${esc(user.activeMatchId)}</code>)이 있어요.</span>
-          <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="ol-resume-active-match">대국 즉시 복귀</button>
-        </div>`
+      ? (() => {
+          const info = user.activeMatchInfo;
+          const modeKo =
+            info?.mode === 'friend'
+              ? '우인전'
+              : info?.mode === 'tournament'
+                ? '대회전'
+                : '단위전';
+          const lenKo = info?.matchLength ? ` · ${MATCH_LENGTH_LABELS[info.matchLength]}` : '';
+          const membersTxt =
+            info?.playerNames && info.playerNames.length > 0
+              ? ` (${info.playerNames.map((n) => esc(n)).join(', ')})`
+              : '';
+          return `<div class="ol-resume-banner">
+            <span>${renderRippleIcon('bolt', 15)} 진행 중인 <b>${modeKo}${lenKo}</b>${membersTxt}이 있어요.</span>
+            <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="ol-resume-active-match">대국 즉시 복귀</button>
+          </div>`;
+        })()
       : '';
 
     const queueFloatingBar = this.queueState.inQueue
@@ -1389,6 +1608,9 @@ export class OnlineLobbyController {
               <span class="ol-dot ${this.clientState.connected ? 'is-on' : ''}" id="ol-conn-dot"></span>
               <span>접속 <b id="ol-online-cnt">${this.clientState.onlineCount}</b> · 대국 <b id="ol-playing-cnt">${this.clientState.playingCount}</b></span>
             </div>
+            <button type="button" class="ol-top-ico-btn" data-go-scene="rules" title="단위전 규칙 · 레이팅 변동 상세 안내">
+              <span>규칙 · 레이팅</span>
+            </button>
             <button type="button" class="ol-top-ico-btn" id="ol-top-feedback" title="버그 제보 · 대국 진단 로그 전달">
               <span>피드백</span>
             </button>
@@ -1419,7 +1641,6 @@ export class OnlineLobbyController {
           </button>
           <button type="button" class="ol-dock-item ${this.scene === 'spectate' ? 'is-active' : ''}" data-go-scene="spectate" aria-label="관전">
             <img src="/online/dock-spectate.png" alt="관전" class="odi-calli-img" draggable="false" />
-            <span class="odi-sub-tag">10분</span>
           </button>
           <button type="button" class="ol-dock-item ${this.scene === 'paipu' ? 'is-active' : ''}" data-go-scene="paipu" aria-label="패보">
             <img src="/online/dock-paipu.png" alt="패보" class="odi-calli-img" draggable="false" />
@@ -1514,8 +1735,8 @@ export class OnlineLobbyController {
       if (!user.activeMatchId) return;
       this.cb.onEnterOnlineMatch({
         matchId: user.activeMatchId,
-        mode: 'ranked',
-        matchLength: 'full',
+        mode: user.activeMatchInfo?.mode ?? 'ranked',
+        matchLength: user.activeMatchInfo?.matchLength ?? 'full',
       });
     });
     this.container.querySelector('#ol-accept-invite')?.addEventListener('click', async () => {
@@ -1847,7 +2068,15 @@ export class OnlineLobbyController {
     this.container.querySelectorAll<HTMLButtonElement>('[data-spec-id]').forEach((b) => {
       b.addEventListener('click', () => {
         const target = this.spectateList.find((x) => x.matchId === b.dataset.specId);
-        if (target) this.cb.onEnterSpectate(target);
+        if (!target) return;
+        const remSec = Math.max(0, Math.ceil((target.availableAt - onlineClient.getServerNow()) / 1000));
+        if (remSec > 0) {
+          const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+          const ss = String(remSec % 60).padStart(2, '0');
+          this.showToast(`${mm}:${ss} 후부터 관전 입장할 수 있어요.`);
+          return;
+        }
+        this.cb.onEnterSpectate(target);
       });
     });
 

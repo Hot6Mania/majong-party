@@ -9,7 +9,7 @@
  */
 
 import { createHash, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
-import type { OnlineUserProfile } from '../../../src/online/protocol.ts';
+import type { ActiveMatchSummaryInfo, OnlineUserProfile } from '../../../src/online/protocol.ts';
 import { CURRENT_SEASON, INITIAL_RATING, INITIAL_TIER_CODE, type TierCode } from '../../../src/online/tierMeta.ts';
 import type { OnlineDatabase } from '../db/database.ts';
 
@@ -94,10 +94,18 @@ interface UserRow {
 export class AuthService {
   private readonly store: OnlineDatabase;
   private getActiveMatchIdForUser?: (userId: string) => string | null;
+  private getActiveMatchInfoForUser?: (userId: string) => ActiveMatchSummaryInfo | null;
 
-  constructor(store: OnlineDatabase, opts?: { getActiveMatchIdForUser?: (userId: string) => string | null }) {
+  constructor(
+    store: OnlineDatabase,
+    opts?: {
+      getActiveMatchIdForUser?: (userId: string) => string | null;
+      getActiveMatchInfoForUser?: (userId: string) => ActiveMatchSummaryInfo | null;
+    },
+  ) {
     this.store = store;
     this.getActiveMatchIdForUser = opts?.getActiveMatchIdForUser;
+    this.getActiveMatchInfoForUser = opts?.getActiveMatchInfoForUser;
   }
 
   setActiveMatchResolver(fn: (userId: string) => string | null): void {
@@ -167,6 +175,7 @@ export class AuthService {
       matchBanUntil: row.match_ban_until,
       nicknameNextChangeAt: row.nickname_changed_at > 0 ? row.nickname_changed_at + NICKNAME_COOLDOWN_MS : 0,
       activeMatchId: this.getActiveMatchIdForUser?.(row.id) ?? null,
+      activeMatchInfo: this.getActiveMatchInfoForUser?.(row.id) ?? null,
     };
   }
 

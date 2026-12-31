@@ -46,10 +46,10 @@ export interface RatingComputationInput {
 }
 
 export const LENGTH_K_FACTOR: Record<MatchLength, number> = {
-  one_round: 4, // Not used in ranked, kept for completeness
-  east: 9,      // 4 rounds (0.25x)
-  half: 20,     // 8 rounds (0.55x)
-  full: 36,     // 16 rounds — official MCR standard (1.00x)
+  one_round: 3, // Not used in ranked, kept for completeness
+  east: 6.5,    // 4 rounds (18% of full)
+  half: 15,     // 8 rounds (42% of full — strictly < 50% so 16-round Full stays premier!)
+  full: 36,     // 16 rounds — official MCR Default standard (100%)
 };
 
 /** Official MCR Rule 3.9.2 Table Points (표준 점수): 4, 2, 1, 0 (average = 1.75, sum = 7.0) */
@@ -114,9 +114,9 @@ export function computeExpectedMcrTablePoints(
 }
 
 export const LENGTH_BONUS_SCALE: Record<MatchLength, number> = {
-  one_round: 0.1,
-  east: 0.28,
-  half: 0.55,
+  one_round: 0.08,
+  east: 0.18,
+  half: 0.42,
   full: 1.0,
 };
 
@@ -213,13 +213,13 @@ export function computeRankedRatingChanges(input: RatingComputationInput): Onlin
     //    Equal-rating full match (K=36): 1st +36R, 2nd +4R, 3rd -12R, 4th -28R (exact zero-sum!)
     const mpDiffNorm = (tablePoints[i] - expectedTablePoints[i]) / 2.25;
 
-    // 2. High-tier east-match anti-farming throttle (Diamond+ east = 0.15x instead of 0.25x)
+    // 2. High-tier east-match anti-farming throttle (Diamond+ east = 10% instead of 18%)
     let kEff = baseK;
     let bScaleEff = bonusScale;
     const curTier = getTierByCode(p.tierCode);
     if (input.matchLength === 'east' && curTier.index >= 12) {
-      kEff = 5.5;
-      bScaleEff = 0.15;
+      kEff = 3.6;
+      bScaleEff = 0.1;
     }
 
     // 3. Placement boost for first 10 ranked games

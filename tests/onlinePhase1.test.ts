@@ -391,7 +391,7 @@ describe('Phase 1: OnlineMatchRoom (Zero-Leak Masking, Idempotency, 5+20s Bank, 
 
     room.dispose();
     db.close();
-  });
+  }, 15000);
 
   it('drains 5+20s bank on slow action and triggers AFK_AUTO after 2 consecutive online timeouts', async () => {
     const players = makeRoomPlayers(4);

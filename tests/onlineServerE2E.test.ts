@@ -138,7 +138,7 @@ describe('Phase 2 E2E: Live HTTP + WebSocket OnlinePartyServer (Season 0)', () =
       const snap0 = await waitForMsg(clients[0].msgs, 'match_snapshot');
       expect(snap0.snapshot.sessionKind).toBe('remote_ws');
       expect(snap0.snapshot.coachHints).toBeNull();
-      expect(snap0.snapshot.spectateDelaySec).toBe(600);
+      expect(snap0.snapshot.spectateDelaySec).toBe(420);
 
       // 6. Report submission during live match + duplicate block
       const rep1 = await fetch(`${baseUrl}/api/reports`, {

@@ -3,7 +3,7 @@
 // - Never interferes with `/api/*` proxies or large ONNX weights (cached in OPFS/IndexedDB Vault)
 // - Network-first for HTML navigation so fresh Cloudflare Pages deployments load immediately
 
-const CACHE_NAME = 'jakyeon-pwa-shell-v3';
+const CACHE_NAME = 'jakyeon-pwa-shell-v4';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',

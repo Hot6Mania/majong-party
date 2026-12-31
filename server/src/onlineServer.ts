@@ -169,6 +169,18 @@ export class OnlinePartyServer {
     this.aiCrypto = new ServerAiCryptoBox();
     this.auth = new AuthService(this.db, {
       getActiveMatchIdForUser: (uid) => this.userToActiveMatch.get(uid) ?? null,
+      getActiveMatchInfoForUser: (uid) => {
+        const mid = this.userToActiveMatch.get(uid);
+        if (!mid) return null;
+        const room = this.activeMatches.get(mid);
+        if (!room) return null;
+        return {
+          matchId: room.matchId,
+          mode: room.mode,
+          matchLength: room.matchLength,
+          playerNames: room.players.map((p) => p.name),
+        };
+      },
     });
     this.social = new SocialService(this.db, {
       getPresence: (uid) => this.getUserPresence(uid),
@@ -191,7 +203,7 @@ export class OnlinePartyServer {
             aiCount: req.aiCount,
             timeBaseSec: 5,
             timeBankSec: 20,
-            spectateDelaySec: 600, // Strict 10-minute delay for Ranked & Tournament!
+            spectateDelaySec: 420, // Strict 7-minute delay for Ranked & Tournament!
           });
         },
         isUserInActiveMatch: (uid) => this.userToActiveMatch.has(uid),
@@ -434,7 +446,7 @@ export class OnlinePartyServer {
     const matchId = this.generateMatchId(params.mode);
     const humanCount = params.players.filter((p) => p.isHuman).length;
     const allowSpectate = params.spectateDelaySec >= 0;
-    const spectateDelaySec = allowSpectate ? params.spectateDelaySec : 600;
+    const spectateDelaySec = allowSpectate ? params.spectateDelaySec : 420;
 
     this.db.createMatchRecord({
       matchId,
@@ -474,6 +486,7 @@ export class OnlinePartyServer {
         onCheckpoint: (mid, stateJson) => this.db.saveActiveCheckpoint(mid, stateJson),
         getSpectatorCount: (mid) => this.spectators.getSpectatorCount(mid),
         onMatchFinished: (payload) => this.handleMatchFinalized(payload),
+        onMatchAborted: (mid) => this.handleMatchAborted(mid),
         requestDelegatedNeuralMove: (req) => this.delegateNeuralAiCompute(req),
       },
     });
@@ -562,6 +575,26 @@ export class OnlinePartyServer {
       if (action) return action;
     }
     return null;
+  }
+
+  private handleMatchAborted(matchId: string): void {
+    const room = this.activeMatches.get(matchId);
+    if (!room) return;
+    this.activeMatches.delete(matchId);
+    this.spectators.unregisterMatch(matchId);
+    this.db.deleteActiveCheckpoint(matchId);
+    this.db.db
+      .prepare('UPDATE matches SET status = ?, finished_at = ? WHERE id = ?')
+      .run('aborted', Date.now(), matchId);
+    for (const p of room.players) {
+      if (p.isHuman && p.userId) {
+        if (this.userToActiveMatch.get(p.userId) === matchId) {
+          this.userToActiveMatch.delete(p.userId);
+        }
+        this.notifyFriendsPresence(p.userId);
+      }
+    }
+    room.dispose();
   }
 
   private handleMatchFinalized(payload: OnlineMatchFinalizedPayload): void {
@@ -871,6 +904,12 @@ export class OnlinePartyServer {
         const room = this.activeMatches.get(msg.matchId);
         if (!room) return;
         void room.handleSendStamp(userId, msg.stampId);
+        return;
+      }
+      case 'match_end_vote': {
+        const room = this.activeMatches.get(msg.matchId);
+        if (!room) return;
+        void room.handleEndVote(userId, msg.vote);
         return;
       }
       case 'match_cancel_afk': {

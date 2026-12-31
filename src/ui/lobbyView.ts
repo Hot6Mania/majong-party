@@ -122,7 +122,7 @@ const DEFAULT_LOBBY_PREFS: LobbyMatchPrefs = {
   tableUiLayout: 'sidebar', // 데스크톱 기본 우측 패널(paipu-review 스타일), 모바일 전체 화면
   aiDelayMs: 420,
   aiPace: 'normal',
-  coachModelId: 'mars-transformer-ppo', // EV·방총·8점·타점 멀티헤드 추천 기본 코치!
+  coachModelId: DEFAULT_COACH_MODEL_ID, // Aug-BC (추천 코치 1순위 · 교과서 최상위!)
 };
 
 export function loadLobbyPrefs(): LobbyMatchPrefs {
@@ -416,9 +416,9 @@ export async function renderLobbyView(
         ? `data-coach-pill="${esc(m.id)}"`
         : `data-seat-pill="${opts.seatIdx}" data-model-id="${esc(m.id)}"`;
       const recMark =
-        (opts.coachOnly && m.id === 'mars-transformer-ppo') ||
+        (opts.coachOnly && m.id === DEFAULT_COACH_MODEL_ID) ||
         (!opts.coachOnly && m.id === 'kdens-s0')
-          ? `<span class="tc-star" aria-hidden="true">★</span>`
+          ? `<span class="tc-star" aria-hidden="true">추천 ★</span>`
           : '';
       const dlMark = !m.ready && !m.isHeur && !m.isBridge ? `<span class="tc-dl" aria-hidden="true">⬇</span>` : '';
       return `
@@ -869,67 +869,123 @@ export async function renderLobbyView(
               </label>
             </div>
 
-            <div class="mp-assist-box">
-              <div class="mp-assist-title">편의 기능 · 실시간 AI 어시스트</div>
-              <div class="mp-ai-mode-row">
-                <span class="mp-ai-mode-lbl"><b>실시간 AI 가이드</b></span>
-                <div class="mp-seg-group" id="opt-ai-mode-seg">
-                  <button type="button" class="mp-seg-btn ${prefs.aiCoachMode === 'off' ? 'is-active' : ''}" data-ai-mode="off">OFF</button>
-                  <button type="button" class="mp-seg-btn ${prefs.aiCoachMode === 'after' ? 'is-active' : ''}" data-ai-mode="after">버린 직후</button>
-                  <button type="button" class="mp-seg-btn ${prefs.aiCoachMode === 'always' ? 'is-active' : ''}" data-ai-mode="always">항상 보기</button>
+            <div class="mp-toss-assist">
+              <div class="mta-head">
+                <span class="mta-title">플레이 환경 · 실시간 AI 어시스트</span>
+                <span class="mta-sub">필요한 기능만 가볍게 켜고 끌 수 있어요</span>
+              </div>
+
+              <div class="mta-seg-cards">
+                <div class="mta-seg-card">
+                  <div class="mta-seg-meta">
+                    <strong>실시간 AI 가이드</strong>
+                    <span>대국 중 딥러닝 추천 표시 시점</span>
+                  </div>
+                  <div class="mp-toss-seg" id="opt-ai-mode-seg">
+                    <button type="button" class="mp-seg-btn ${prefs.aiCoachMode === 'off' ? 'is-active' : ''}" data-ai-mode="off">OFF</button>
+                    <button type="button" class="mp-seg-btn ${prefs.aiCoachMode === 'after' ? 'is-active' : ''}" data-ai-mode="after">버린 직후</button>
+                    <button type="button" class="mp-seg-btn ${prefs.aiCoachMode === 'always' ? 'is-active' : ''}" data-ai-mode="always">항상 보기</button>
+                  </div>
+                </div>
+
+                <div class="mta-seg-card">
+                  <div class="mta-seg-meta">
+                    <strong>타패 방식</strong>
+                    <span>기본 · PC 원클릭 / 모바일 투탭</span>
+                  </div>
+                  <div class="mp-toss-seg" id="opt-discard-mode-seg">
+                    <button type="button" class="mp-seg-btn ${prefs.oneClickDiscard ? 'is-active' : ''}" data-discard-mode="one">원클릭</button>
+                    <button type="button" class="mp-seg-btn ${!prefs.oneClickDiscard ? 'is-active' : ''}" data-discard-mode="two">투클릭 · 투탭</button>
+                  </div>
+                </div>
+
+                <div class="mta-seg-card">
+                  <div class="mta-seg-meta">
+                    <strong>인게임 레이아웃</strong>
+                    <span>AI 패널 고정 또는 넓은 전체 화면</span>
+                  </div>
+                  <div class="mp-toss-seg" id="opt-ui-layout-seg">
+                    <button type="button" class="mp-seg-btn ${prefs.tableUiLayout === 'sidebar' ? 'is-active' : ''}" data-ui-layout="sidebar" title="오른쪽 패널에 AI 선택지 · 설정을 깔끔하게 배치">우측 패널</button>
+                    <button type="button" class="mp-seg-btn ${prefs.tableUiLayout === 'overlay' ? 'is-active' : ''}" data-ui-layout="overlay" title="탁자를 화면 전체로 넓게 보고 설정은 상단 팝오버로 열기">전체 화면</button>
+                  </div>
                 </div>
               </div>
-              <div class="mp-ai-mode-row" style="margin-top:8px">
-                <span class="mp-ai-mode-lbl"><b>타패 방식</b> <small style="color:var(--text-sub);font-weight:500">(기본: PC 원클릭 · 모바일 투탭)</small></span>
-                <div class="mp-seg-group" id="opt-discard-mode-seg">
-                  <button type="button" class="mp-seg-btn ${prefs.oneClickDiscard ? 'is-active' : ''}" data-discard-mode="one">원클릭</button>
-                  <button type="button" class="mp-seg-btn ${!prefs.oneClickDiscard ? 'is-active' : ''}" data-discard-mode="two">투클릭 · 투탭</button>
+
+              <div class="mta-group-grid">
+                <div class="mta-group">
+                  <div class="mta-group-lbl">정보 · AI 어시스트</div>
+                  <div class="mta-switch-list">
+                    <label class="mta-switch-row">
+                      <span class="mta-sw-copy">
+                        <b>대기패 · 바닥 동일패 안내</b>
+                        <small>남은 매수 · 쯔모·론 점수</small>
+                      </span>
+                      <span class="mta-sw-pill"><input type="checkbox" id="opt-tenpai-assist" ${prefs.showTenpaiAssist ? 'checked' : ''} /><i></i></span>
+                    </label>
+                    <label class="mta-switch-row">
+                      <span class="mta-sw-copy">
+                        <b>방총률 · 위험도 막대</b>
+                        <small>손패 아래 8점 론 위험 표시</small>
+                      </span>
+                      <span class="mta-sw-pill"><input type="checkbox" id="opt-dealin-bar" ${prefs.showDealInBar ? 'checked' : ''} /><i></i></span>
+                    </label>
+                    <label class="mta-switch-row">
+                      <span class="mta-sw-copy">
+                        <b>목표 역 로드맵</b>
+                        <small>가까운 8점+ 역 경로 안내</small>
+                      </span>
+                      <span class="mta-sw-pill"><input type="checkbox" id="opt-yaku-roadmap" ${prefs.showYakuRoadmap ? 'checked' : ''} /><i></i></span>
+                    </label>
+                    <label class="mta-switch-row">
+                      <span class="mta-sw-copy">
+                        <b>쯔모기리 · 테다시 구분</b>
+                        <small>버림패 음영으로 구분</small>
+                      </span>
+                      <span class="mta-sw-pill"><input type="checkbox" id="opt-tsumogiri" ${prefs.showTsumogiri ? 'checked' : ''} /><i></i></span>
+                    </label>
+                  </div>
                 </div>
-              </div>
-              <div class="mp-ai-mode-row" style="margin-top:8px">
-                <span class="mp-ai-mode-lbl"><b>인게임 UI 레이아웃</b></span>
-                <div class="mp-seg-group" id="opt-ui-layout-seg">
-                  <button type="button" class="mp-seg-btn ${prefs.tableUiLayout === 'sidebar' ? 'is-active' : ''}" data-ui-layout="sidebar" title="오른쪽 패널에 AI 선택지 · 설정을 깔끔하게 배치">우측 패널 (AI · 설정)</button>
-                  <button type="button" class="mp-seg-btn ${prefs.tableUiLayout === 'overlay' ? 'is-active' : ''}" data-ui-layout="overlay" title="탁자를 화면 전체로 넓게 보고 설정은 상단 팝오버로 열기">전체 화면</button>
+
+                <div class="mta-group">
+                  <div class="mta-group-lbl">편의 조작 · 자동화</div>
+                  <div class="mta-switch-list">
+                    <label class="mta-switch-row">
+                      <span class="mta-sw-copy">
+                        <b>손패 자동 정리</b>
+                        <small>끄면 드래그로 직접 리패</small>
+                      </span>
+                      <span class="mta-sw-pill"><input type="checkbox" id="opt-auto-sort" ${prefs.autoSort ? 'checked' : ''} /><i></i></span>
+                    </label>
+                    <label class="mta-switch-row">
+                      <span class="mta-sw-copy">
+                        <b>우클릭 쯔모기리 · 패스</b>
+                        <small>우클릭으로 즉시 진행</small>
+                      </span>
+                      <span class="mta-sw-pill"><input type="checkbox" id="opt-right-click" ${prefs.rightClickPass ? 'checked' : ''} /><i></i></span>
+                    </label>
+                    <label class="mta-switch-row">
+                      <span class="mta-sw-copy">
+                        <b>더블탭 쯔모기리 · 패스</b>
+                        <small>탁자 빈 곳 두 번 눌러 진행</small>
+                      </span>
+                      <span class="mta-sw-pill"><input type="checkbox" id="opt-double-tap" ${prefs.doubleTapPass ? 'checked' : ''} /><i></i></span>
+                    </label>
+                    <label class="mta-switch-row">
+                      <span class="mta-sw-copy">
+                        <b>자동 보화</b>
+                        <small>화패 들어오면 즉시 교체</small>
+                      </span>
+                      <span class="mta-sw-pill"><input type="checkbox" id="opt-auto-flower" ${prefs.autoFlowerForHuman ? 'checked' : ''} /><i></i></span>
+                    </label>
+                    <label class="mta-switch-row">
+                      <span class="mta-sw-copy">
+                        <b>자동 화료</b>
+                        <small>8점 이상 화료 가능 시 선언</small>
+                      </span>
+                      <span class="mta-sw-pill"><input type="checkbox" id="opt-auto-hu" ${prefs.autoHuForHuman ? 'checked' : ''} /><i></i></span>
+                    </label>
+                  </div>
                 </div>
-              </div>
-              <div class="mp-toggle-grid">
-                <label class="mp-toggle">
-                  <input type="checkbox" id="opt-auto-sort" ${prefs.autoSort ? 'checked' : ''} />
-                  <span><b>자동 정리</b> · 끄면 손패를 좌우로 드래그해 부드럽게 리패할 수 있어요</span>
-                </label>
-                <label class="mp-toggle">
-                  <input type="checkbox" id="opt-tenpai-assist" ${prefs.showTenpaiAssist ? 'checked' : ''} />
-                  <span><b>어시스트</b> · 바닥 동일패 강조 · 대기패 남은 매수 · 쯔모·론 점수 안내</span>
-                </label>
-                <label class="mp-toggle">
-                  <input type="checkbox" id="opt-dealin-bar" ${prefs.showDealInBar ? 'checked' : ''} />
-                  <span><b>방총률 · 위험도 표시</b> · 손패 아래에 패별 8점 론 방총률 막대를 표시해요</span>
-                </label>
-                <label class="mp-toggle">
-                  <input type="checkbox" id="opt-yaku-roadmap" ${prefs.showYakuRoadmap ? 'checked' : ''} />
-                  <span><b>목표 역 로드맵</b> · 현재 손패에서 가장 가까운 8점+ 역 경로를 안내해요</span>
-                </label>
-                <label class="mp-toggle">
-                  <input type="checkbox" id="opt-tsumogiri" ${prefs.showTsumogiri ? 'checked' : ''} />
-                  <span><b>쯔모기리 · 테다시 구분</b> · 버림패 음영으로 쯔모기리를 구분해요</span>
-                </label>
-                <label class="mp-toggle">
-                  <input type="checkbox" id="opt-right-click" ${prefs.rightClickPass ? 'checked' : ''} />
-                  <span><b>우클릭 쯔모기리 · 패스</b> · 우클릭으로 바로 쯔모기리하거나 후로를 패스해요</span>
-                </label>
-                <label class="mp-toggle">
-                  <input type="checkbox" id="opt-double-tap" ${prefs.doubleTapPass ? 'checked' : ''} />
-                  <span><b>더블탭 쯔모기리 · 패스</b> · 탁자 빈 곳을 두 번 눌러 쯔모기리·패스해요</span>
-                </label>
-                <label class="mp-toggle">
-                  <input type="checkbox" id="opt-auto-flower" ${prefs.autoFlowerForHuman ? 'checked' : ''} />
-                  <span><b>자동 보화</b> · 화패가 들어오면 바로 교체해요</span>
-                </label>
-                <label class="mp-toggle">
-                  <input type="checkbox" id="opt-auto-hu" ${prefs.autoHuForHuman ? 'checked' : ''} />
-                  <span><b>자동 화료</b> · 최소 8점을 채워 화료 가능할 때 바로 선언해요</span>
-                </label>
               </div>
             </div>
 

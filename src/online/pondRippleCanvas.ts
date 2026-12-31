@@ -1,34 +1,36 @@
 /**
- * Interactive Still-Water Pond Ripple Canvas Engine (`pondRippleCanvas.ts`) for 작연(雀宴) Online Lobby.
+ * Fluid Clear-Pond Water Ripple Engine (`pondRippleCanvas.ts`) for 작연(雀宴) Online Lobby.
  *
- * Implements:
- *  - Organic randomized-cadence concentric ripples emanating from the Jakyeon center crest
- *  - Dramatic multi-ring cascading burst ("촥촥") when clicking the Jakyeon crest
- *  - Smooth cursor-following water-trail ripples on mouse/pointer movement
- *  - Crisp dual-ring click ripples anywhere on the online lobby
- *  - Dedicated orb-enter ripple bursts aligned directly to `.orb-enter`
+ * Renders realistic multi-band fluid water wave packets (bright specular moonlight crest,
+ * soft refractive dark trough, and trailing dispersive capillary harmonics) across a
+ * crystal-clear jade pond surface:
+ *  - Organic randomized-cadence ripples radiating from the Jakyeon center crest
+ *  - Dramatic cascading splash ("촥촥") when clicking the Jakyeon crest
+ *  - Smooth cursor-following water-wake ripples on pointer movement
+ *  - Crisp dispersive click ripples anywhere on the online lobby
+ *  - Independent harmonious-period waves anchored to the EXACT center of each `.orb-enter`
+ *    (단위전 3.2s / 대회전 4.5s / 우인전 5.9s)
  */
 
-interface WaterRing {
+interface FluidWavePacket {
   x: number;
   y: number;
-  r: number;
   maxR: number;
   bornAt: number;
   durationMs: number;
-  lineWidth: number;
+  crestWidth: number;
   colorRgb: string;
   peakAlpha: number;
-  doubleRing?: boolean;
+  harmonics: number; // 1..3 trailing capillary wave rings
 }
 
 export class PondRippleCanvas {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D | null;
   private host: HTMLElement;
-  private rings: WaterRing[] = [];
+  private waves: FluidWavePacket[] = [];
   private rafId: number | null = null;
-  private ambientTimer: ReturnType<typeof setTimeout> | null = null;
+  private timers: Array<ReturnType<typeof setTimeout>> = [];
   private disposed = false;
 
   private lastTrailX = -999;
@@ -56,12 +58,29 @@ export class PondRippleCanvas {
     this.host.addEventListener('pointermove', this.boundMove, { passive: true });
     this.host.addEventListener('pointerdown', this.boundDown, { passive: true });
 
-    // Seed initial gentle rings from center crest
-    setTimeout(() => {
-      if (!this.disposed) this.emitAmbientCrestRipple();
-    }, 180);
-    this.scheduleNextAmbient();
+    // Opening clear-pond ripples from the Jakyeon center crest
+    this.scheduleTimeout(() => this.emitAmbientCrestRipple(true), 120);
+    this.scheduleTimeout(() => this.emitAmbientCrestRipple(false), 680);
+    this.scheduleNextAmbientCrest();
+
+    // Distinct mystical wave cadences anchored directly on `.orb-enter`
+    this.startOrbPulseLoop('#ol-btn-ranked .orb-enter', 3200, 400, '166, 232, 246');
+    this.startOrbPulseLoop('#ol-btn-tournament .orb-enter', 4500, 1550, '248, 208, 148');
+    this.startOrbPulseLoop('#ol-btn-friend .orb-enter', 5900, 2750, '142, 238, 218');
+
     this.loop();
+  }
+
+  private scheduleTimeout(fn: () => void, ms: number): void {
+    const id = setTimeout(() => {
+      this.timers = this.timers.filter((t) => t !== id);
+      if (!this.disposed) fn();
+    }, ms);
+    this.timers.push(id);
+  }
+
+  private isLightTheme(): boolean {
+    return typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
   }
 
   private resize(): void {
@@ -77,153 +96,188 @@ export class PondRippleCanvas {
     }
   }
 
-  private getCrestCenter(): { x: number; y: number } {
+  private getElementCenter(selector: string): { x: number; y: number } | null {
+    const el = this.host.querySelector<HTMLElement>(selector);
+    if (!el) return null;
     const hostRect = this.host.getBoundingClientRect();
-    const crest = this.host.querySelector<HTMLElement>('#ol-center-crest');
-    if (crest) {
-      const r = crest.getBoundingClientRect();
-      if (r.width > 10 && r.height > 10) {
-        return {
-          x: r.left - hostRect.left + r.width / 2,
-          y: r.top - hostRect.top + r.height / 2,
-        };
-      }
-    }
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) return null;
     return {
-      x: (this.host.clientWidth || window.innerWidth) * 0.28,
-      y: (this.host.clientHeight || window.innerHeight) * 0.5,
+      x: r.left - hostRect.left + r.width / 2,
+      y: r.top - hostRect.top + r.height / 2,
     };
   }
 
-  private addRing(ring: Omit<WaterRing, 'r' | 'bornAt'> & { delayMs?: number }): void {
-    const delay = ring.delayMs ?? 0;
+  private addWave(w: Omit<FluidWavePacket, 'bornAt'> & { delayMs?: number }): void {
+    const delay = w.delayMs ?? 0;
     if (delay > 0) {
-      setTimeout(() => {
-        if (!this.disposed) {
-          this.addRing({ ...ring, delayMs: 0 });
-        }
-      }, delay);
+      this.scheduleTimeout(() => this.addWave({ ...w, delayMs: 0 }), delay);
       return;
     }
-    if (this.rings.length > 72) {
-      this.rings.shift();
+    if (this.waves.length > 64) {
+      this.waves.shift();
     }
-    this.rings.push({
-      x: ring.x,
-      y: ring.y,
-      r: 4,
-      maxR: ring.maxR,
+    this.waves.push({
+      x: w.x,
+      y: w.y,
+      maxR: w.maxR,
       bornAt: performance.now(),
-      durationMs: ring.durationMs,
-      lineWidth: ring.lineWidth,
-      colorRgb: ring.colorRgb,
-      peakAlpha: ring.peakAlpha,
-      doubleRing: ring.doubleRing,
+      durationMs: w.durationMs,
+      crestWidth: w.crestWidth,
+      colorRgb: w.colorRgb,
+      peakAlpha: w.peakAlpha,
+      harmonics: w.harmonics,
     });
   }
 
-  /** Dramatic cascading burst ("촥촥") when clicking the Jakyeon crest icon */
+  /** Dramatic cascading water-stone splash ("촥촥") when clicking the Jakyeon crest */
   emitCrestBurst(clientX?: number, clientY?: number): void {
     const hostRect = this.host.getBoundingClientRect();
     const base =
       clientX !== undefined && clientY !== undefined
         ? { x: clientX - hostRect.left, y: clientY - hostRect.top }
-        : this.getCrestCenter();
+        : this.getElementCenter('#ol-center-crest') ?? {
+            x: (this.host.clientWidth || window.innerWidth) * 0.28,
+            y: (this.host.clientHeight || window.innerHeight) * 0.48,
+          };
 
-    const palette = [
-      { rgb: '242, 226, 186', maxR: 340, dur: 2200, lw: 1.7, alpha: 0.48, delay: 0 },
-      { rgb: '217, 56, 41', maxR: 250, dur: 1950, lw: 1.3, alpha: 0.34, delay: 95 },
-      { rgb: '176, 214, 226', maxR: 460, dur: 2700, lw: 1.45, alpha: 0.36, delay: 200 },
-      { rgb: '234, 220, 192', maxR: 580, dur: 3250, lw: 1.15, alpha: 0.25, delay: 340 },
-      { rgb: '148, 196, 214', maxR: 680, dur: 3700, lw: 0.95, alpha: 0.18, delay: 500 },
-    ];
+    const light = this.isLightTheme();
+    const palette = light
+      ? [
+          { rgb: '24, 124, 138', maxR: 300, dur: 2100, cw: 14, alpha: 0.44, delay: 0, h: 3 },
+          { rgb: '196, 62, 48', maxR: 220, dur: 1850, cw: 10, alpha: 0.32, delay: 95, h: 2 },
+          { rgb: '38, 148, 162', maxR: 440, dur: 2650, cw: 18, alpha: 0.34, delay: 200, h: 3 },
+          { rgb: '16, 108, 124', maxR: 600, dur: 3300, cw: 22, alpha: 0.24, delay: 350, h: 2 },
+        ]
+      : [
+          { rgb: '214, 248, 244', maxR: 310, dur: 2150, cw: 16, alpha: 0.52, delay: 0, h: 3 },
+          { rgb: '244, 224, 182', maxR: 230, dur: 1850, cw: 12, alpha: 0.36, delay: 90, h: 2 },
+          { rgb: '148, 232, 236', maxR: 460, dur: 2700, cw: 20, alpha: 0.4, delay: 195, h: 3 },
+          { rgb: '176, 238, 232', maxR: 640, dur: 3450, cw: 24, alpha: 0.28, delay: 340, h: 3 },
+        ];
+
     for (const p of palette) {
-      this.addRing({
+      this.addWave({
         x: base.x,
         y: base.y,
         maxR: p.maxR,
         durationMs: p.dur,
-        lineWidth: p.lw,
+        crestWidth: p.cw,
         colorRgb: p.rgb,
         peakAlpha: p.alpha,
+        harmonics: p.h,
         delayMs: p.delay,
-        doubleRing: true,
       });
     }
   }
 
-  /** Emit a ripple directly from an arbitrary element's center (e.g. `.orb-enter`) */
-  emitFromElement(el: Element, colorRgb = '238, 224, 196'): void {
+  emitFromElement(el: Element, colorRgb = '204, 244, 242'): void {
     const hostRect = this.host.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     const x = r.left - hostRect.left + r.width / 2;
     const y = r.top - hostRect.top + r.height / 2;
-    this.addRing({ x, y, maxR: 150, durationMs: 1450, lineWidth: 1.5, colorRgb, peakAlpha: 0.42 });
-    this.addRing({
+    this.addWave({
       x,
       y,
-      maxR: 220,
-      durationMs: 1900,
-      lineWidth: 1.05,
-      colorRgb: '165, 208, 222',
-      peakAlpha: 0.26,
-      delayMs: 140,
+      maxR: 155,
+      durationMs: 1650,
+      crestWidth: 14,
+      colorRgb: this.isLightTheme() ? '24, 124, 138' : colorRgb,
+      peakAlpha: 0.48,
+      harmonics: 3,
     });
   }
 
-  private emitAmbientCrestRipple(): void {
-    const c = this.getCrestCenter();
-    // Subtle random offset around the Jakyeon crest so ripples feel alive & organic
-    const jitterX = (Math.random() - 0.5) * 34;
-    const jitterY = (Math.random() - 0.5) * 34;
-    const isWarm = Math.random() < 0.38;
-    const maxR = 240 + Math.random() * 280;
-    const dur = 3600 + Math.random() * 2400;
-    this.addRing({
-      x: c.x + jitterX,
-      y: c.y + jitterY,
-      maxR,
-      durationMs: dur,
-      lineWidth: 1.1 + Math.random() * 0.45,
-      colorRgb: isWarm ? '234, 214, 174' : '156, 202, 218',
-      peakAlpha: 0.2 + Math.random() * 0.12,
-      doubleRing: Math.random() < 0.55,
-    });
-  }
-
-  private scheduleNextAmbient(): void {
-    if (this.disposed) return;
-    const nextMs = 1150 + Math.random() * 2100;
-    this.ambientTimer = setTimeout(() => {
+  private startOrbPulseLoop(
+    selector: string,
+    periodMs: number,
+    initialDelayMs: number,
+    colorRgb: string,
+  ): void {
+    const tick = () => {
       if (this.disposed) return;
       if (document.visibilityState !== 'hidden') {
-        this.emitAmbientCrestRipple();
+        const c = this.getElementCenter(selector);
+        if (c) {
+          this.addWave({
+            x: c.x,
+            y: c.y,
+            maxR: 118 + Math.random() * 24,
+            durationMs: Math.min(periodMs * 0.85, 3100),
+            crestWidth: 13,
+            colorRgb: this.isLightTheme() ? '24, 118, 132' : colorRgb,
+            peakAlpha: 0.42,
+            harmonics: 2,
+          });
+        }
       }
-      this.scheduleNextAmbient();
+      const jitter = periodMs * (0.92 + Math.random() * 0.16);
+      this.scheduleTimeout(tick, jitter);
+    };
+    this.scheduleTimeout(tick, initialDelayMs);
+  }
+
+  private emitAmbientCrestRipple(exactCenter = false): void {
+    const c = this.getElementCenter('#ol-center-crest');
+    if (!c) return;
+    const angle = Math.random() * Math.PI * 2;
+    const dist = exactCenter ? 0 : Math.random() * 34;
+    const x = c.x + Math.cos(angle) * dist;
+    const y = c.y + Math.sin(angle) * dist;
+    const light = this.isLightTheme();
+    const isWarm = Math.random() < 0.35;
+    this.addWave({
+      x,
+      y,
+      maxR: 240 + Math.random() * 290,
+      durationMs: 3400 + Math.random() * 2200,
+      crestWidth: 18 + Math.random() * 8,
+      colorRgb: light
+        ? isWarm
+          ? '128, 102, 58'
+          : '24, 126, 140'
+        : isWarm
+          ? '236, 224, 192'
+          : '158, 234, 236',
+      peakAlpha: light ? 0.28 : 0.3,
+      harmonics: 3,
+    });
+  }
+
+  private scheduleNextAmbientCrest(): void {
+    if (this.disposed) return;
+    const nextMs = 950 + Math.random() * 1450;
+    this.scheduleTimeout(() => {
+      if (document.visibilityState !== 'hidden') {
+        this.emitAmbientCrestRipple(Math.random() < 0.38);
+      }
+      this.scheduleNextAmbientCrest();
     }, nextMs);
   }
 
   private handlePointerMove(e: PointerEvent): void {
     if (e.pointerType === 'touch') return;
     const now = performance.now();
-    if (now - this.lastTrailAt < 68) return;
+    if (now - this.lastTrailAt < 48) return;
     const hostRect = this.host.getBoundingClientRect();
     const x = e.clientX - hostRect.left;
     const y = e.clientY - hostRect.top;
     const dist = Math.hypot(x - this.lastTrailX, y - this.lastTrailY);
-    if (dist < 24) return;
+    if (dist < 18) return;
     this.lastTrailX = x;
     this.lastTrailY = y;
     this.lastTrailAt = now;
 
-    this.addRing({
+    const light = this.isLightTheme();
+    this.addWave({
       x,
       y,
-      maxR: 54 + Math.random() * 34,
-      durationMs: 1150 + Math.random() * 380,
-      lineWidth: 1.0,
-      colorRgb: '182, 216, 228',
-      peakAlpha: 0.22,
+      maxR: 64 + Math.random() * 34,
+      durationMs: 1150 + Math.random() * 340,
+      crestWidth: 10,
+      colorRgb: light ? '34, 132, 148' : '176, 238, 242',
+      peakAlpha: light ? 0.28 : 0.3,
+      harmonics: 2,
     });
   }
 
@@ -240,25 +294,47 @@ export class PondRippleCanvas {
     const hostRect = this.host.getBoundingClientRect();
     const x = e.clientX - hostRect.left;
     const y = e.clientY - hostRect.top;
-    this.addRing({
+    const light = this.isLightTheme();
+    this.addWave({
       x,
       y,
-      maxR: 135,
-      durationMs: 1350,
-      lineWidth: 1.4,
-      colorRgb: '240, 225, 194',
-      peakAlpha: 0.36,
+      maxR: 155,
+      durationMs: 1500,
+      crestWidth: 14,
+      colorRgb: light ? '24, 128, 142' : '212, 246, 244',
+      peakAlpha: light ? 0.42 : 0.48,
+      harmonics: 3,
     });
-    this.addRing({
-      x,
-      y,
-      maxR: 195,
-      durationMs: 1750,
-      lineWidth: 1.0,
-      colorRgb: '164, 206, 222',
-      peakAlpha: 0.22,
-      delayMs: 120,
-    });
+  }
+
+  /** Renders a realistic radial water wave band (bright moonlight crest + shaded trough + capillary harmonics) */
+  private drawWaterBand(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    radius: number,
+    bandW: number,
+    colorRgb: string,
+    alpha: number,
+    light: boolean,
+  ): void {
+    const innerR = Math.max(1, radius - bandW);
+    const outerR = radius + bandW * 0.65;
+    const grad = ctx.createRadialGradient(x, y, innerR, x, y, outerR);
+    const troughRgb = light ? '14, 52, 64' : '2, 12, 18';
+
+    // Subtle shaded water trough behind the crest -> bright refracted specular crest -> smooth fade
+    grad.addColorStop(0, `rgba(${troughRgb}, 0)`);
+    grad.addColorStop(0.28, `rgba(${troughRgb}, ${(alpha * 0.34).toFixed(4)})`);
+    grad.addColorStop(0.62, `rgba(${colorRgb}, ${(alpha * 0.72).toFixed(4)})`);
+    grad.addColorStop(0.76, `rgba(255, 255, 255, ${(alpha * (light ? 0.45 : 0.62)).toFixed(4)})`);
+    grad.addColorStop(0.9, `rgba(${colorRgb}, ${(alpha * 0.25).toFixed(4)})`);
+    grad.addColorStop(1, `rgba(${colorRgb}, 0)`);
+
+    ctx.beginPath();
+    ctx.arc(x, y, outerR, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
   }
 
   private loop(): void {
@@ -272,32 +348,41 @@ export class PondRippleCanvas {
     ctx.clearRect(0, 0, w, h);
 
     const now = performance.now();
-    for (let i = this.rings.length - 1; i >= 0; i--) {
-      const ring = this.rings[i];
-      const t = (now - ring.bornAt) / ring.durationMs;
+    const light = this.isLightTheme();
+
+    for (let i = this.waves.length - 1; i >= 0; i--) {
+      const wave = this.waves[i];
+      const t = (now - wave.bornAt) / wave.durationMs;
       if (t >= 1) {
-        this.rings.splice(i, 1);
+        this.waves.splice(i, 1);
         continue;
       }
-      // Smooth cubic ease-out expansion for natural still-water physics
-      const ease = 1 - Math.pow(1 - t, 3);
-      const radius = 5 + ease * ring.maxR;
-      const fadeIn = Math.min(1, t * 7);
-      const fadeOut = Math.pow(1 - t, 1.55);
-      const alpha = ring.peakAlpha * fadeIn * fadeOut;
+      // Natural shallow-water dispersion easing
+      const ease = 1 - Math.pow(1 - t, 2.75);
+      const leadR = 8 + ease * wave.maxR;
+      const fadeIn = Math.min(1, t * 7.5);
+      const fadeOut = Math.pow(1 - t, 1.5);
+      const baseAlpha = wave.peakAlpha * fadeIn * fadeOut;
+      const bandW = wave.crestWidth * (0.65 + 0.55 * ease);
 
-      ctx.beginPath();
-      ctx.arc(ring.x, ring.y, radius, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${ring.colorRgb}, ${alpha.toFixed(4)})`;
-      ctx.lineWidth = Math.max(0.5, ring.lineWidth * (1 - t * 0.45));
-      ctx.stroke();
+      // Leading main wave crest + trough
+      this.drawWaterBand(ctx, wave.x, wave.y, leadR, bandW, wave.colorRgb, baseAlpha, light);
 
-      if (ring.doubleRing && radius > 18) {
-        ctx.beginPath();
-        ctx.arc(ring.x, ring.y, radius * 0.78, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(${ring.colorRgb}, ${(alpha * 0.48).toFixed(4)})`;
-        ctx.lineWidth = Math.max(0.4, ring.lineWidth * 0.55);
-        ctx.stroke();
+      // Trailing dispersive capillary harmonics (makes it look like real clear pond water!)
+      for (let k = 1; k < wave.harmonics; k++) {
+        const subR = leadR - bandW * (1.28 * k);
+        if (subR > 10) {
+          this.drawWaterBand(
+            ctx,
+            wave.x,
+            wave.y,
+            subR,
+            bandW * (0.72 - k * 0.14),
+            wave.colorRgb,
+            baseAlpha * (0.58 - k * 0.16),
+            light,
+          );
+        }
       }
     }
   }
@@ -305,7 +390,8 @@ export class PondRippleCanvas {
   dispose(): void {
     this.disposed = true;
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-    if (this.ambientTimer !== null) clearTimeout(this.ambientTimer);
+    for (const t of this.timers) clearTimeout(t);
+    this.timers = [];
     window.removeEventListener('resize', this.boundResize);
     this.host.removeEventListener('pointermove', this.boundMove);
     this.host.removeEventListener('pointerdown', this.boundDown);

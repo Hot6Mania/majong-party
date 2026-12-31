@@ -125,6 +125,7 @@ export interface OnlineMatchRoomCallbacks {
   onCanonicalEvent?: (matchId: string, event: CanonicalMatchEvent) => void;
   onCheckpoint?: (matchId: string, stateJson: string) => void;
   onMatchFinished?: (result: OnlineMatchFinalizedPayload) => void;
+  onMatchAborted?: (matchId: string, reason: string) => void;
   getSpectatorCount?: (matchId: string) => number;
   /** Delegate high-tier neural ONNX AI inference to a connected human client via public-key encrypted envelope */
   requestDelegatedNeuralMove?: (params: {
@@ -237,6 +238,13 @@ export class OnlineMatchRoom {
   private finished = false;
   private disposed = false;
   private finalSettlementPayload: OnlineMatchFinalizedPayload | null = null;
+  private endVote: {
+    proposerUserId: string;
+    proposerName: string;
+    acceptedUserIds: Set<string>;
+    expiresAt: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
 
   /** Serial execution chain to guarantee zero race conditions inside a room */
   private serialQueue: Promise<void> = Promise.resolve();
@@ -1286,12 +1294,122 @@ export class OnlineMatchRoom {
     };
   }
 
+  /** Friend Room (`우인전`) early-end vote among real human players */
+  handleEndVote(userId: string, vote: 'propose' | 'accept' | 'decline'): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.finished || this.disposed) return;
+      if (this.mode !== 'friend') {
+        this.cb.sendToUser(userId, {
+          type: 'error',
+          code: 'VOTE_ONLY_FRIEND',
+          message: '대국 종료 투표는 우인전에서만 사용할 수 있어요.',
+        });
+        return;
+      }
+      const pIdx = this.getPlayerIdxByUserId(userId);
+      if (pIdx < 0) return;
+      const actor = this.players[pIdx];
+      const realHumans = this.players.filter((p) => p.isHuman && p.userId);
+      const requiredHumans = realHumans.length;
+
+      if (vote === 'decline') {
+        if (!this.endVote) return;
+        clearTimeout(this.endVote.timer);
+        this.endVote = null;
+        for (const h of realHumans) {
+          this.cb.sendToUser(h.userId!, {
+            type: 'match_end_vote_cleared',
+            matchId: this.matchId,
+            reason: 'declined',
+            byName: actor.name,
+          });
+        }
+        return;
+      }
+
+      // Single real player vs AI in friend room -> abort immediately!
+      if (requiredHumans <= 1) {
+        this.abortByVote(`${actor.name}님이 우인전 대국을 종료했어요.`);
+        return;
+      }
+
+      if (!this.endVote) {
+        const expiresAt = Date.now() + 30_000;
+        const acceptedUserIds = new Set<string>([userId]);
+        const timer = setTimeout(() => {
+          if (!this.endVote || this.finished || this.disposed) return;
+          this.endVote = null;
+          for (const h of realHumans) {
+            this.cb.sendToUser(h.userId!, {
+              type: 'match_end_vote_cleared',
+              matchId: this.matchId,
+              reason: 'expired',
+            });
+          }
+        }, 30_000);
+        this.endVote = {
+          proposerUserId: userId,
+          proposerName: actor.name,
+          acceptedUserIds,
+          expiresAt,
+          timer,
+        };
+      } else {
+        this.endVote.acceptedUserIds.add(userId);
+      }
+
+      const acceptedArr = Array.from(this.endVote.acceptedUserIds);
+      if (acceptedArr.length >= requiredHumans) {
+        clearTimeout(this.endVote.timer);
+        this.endVote = null;
+        this.abortByVote('모든 플레이어의 동의로 우인전 대국이 종료되었어요.');
+        return;
+      }
+
+      for (const h of realHumans) {
+        this.cb.sendToUser(h.userId!, {
+          type: 'match_end_vote_state',
+          matchId: this.matchId,
+          proposerUserId: this.endVote.proposerUserId,
+          proposerName: this.endVote.proposerName,
+          acceptedUserIds: acceptedArr,
+          requiredHumans,
+          expiresAt: this.endVote.expiresAt,
+        });
+      }
+    });
+  }
+
+  private abortByVote(reason: string): void {
+    if (this.finished || this.disposed) return;
+    this.finished = true;
+    this.clearAllDecisionTimers();
+    if (this.roundEndTimer) {
+      clearTimeout(this.roundEndTimer);
+      this.roundEndTimer = null;
+    }
+    for (const p of this.players) {
+      if (p.isHuman && p.userId) {
+        this.cb.sendToUser(p.userId, {
+          type: 'match_aborted',
+          matchId: this.matchId,
+          reason,
+        });
+      }
+    }
+    this.cb.onMatchAborted?.(this.matchId, reason);
+  }
+
   dispose(): void {
     this.disposed = true;
     this.clearAllDecisionTimers();
     if (this.roundEndTimer) {
       clearTimeout(this.roundEndTimer);
       this.roundEndTimer = null;
+    }
+    if (this.endVote) {
+      clearTimeout(this.endVote.timer);
+      this.endVote = null;
     }
     for (const t of this.reconnectGraceTimers.values()) clearTimeout(t);
     this.reconnectGraceTimers.clear();

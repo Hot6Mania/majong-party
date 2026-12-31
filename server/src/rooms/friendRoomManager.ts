@@ -103,9 +103,12 @@ export class FriendRoomManager {
         ? Math.floor(input.timeBankSec)
         : 20;
     const spectateDelaySec =
-      input.spectateDelaySec === 0 || input.spectateDelaySec === 180 || input.spectateDelaySec === 600
+      input.spectateDelaySec === 0 ||
+      input.spectateDelaySec === 180 ||
+      input.spectateDelaySec === 420 ||
+      input.spectateDelaySec === 600
         ? input.spectateDelaySec
-        : 600;
+        : 420;
 
     const emptySeat = (slot: number): FriendRoomSeatView => ({
       slot,

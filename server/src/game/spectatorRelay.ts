@@ -56,6 +56,15 @@ export class SpectatorRelay {
     if (st) st.finishedAt = this.nowFn();
   }
 
+  unregisterMatch(matchId: string): void {
+    const st = this.rooms.get(matchId);
+    if (!st) return;
+    for (const uid of st.subscribers.keys()) {
+      this.userToMatch.delete(uid);
+    }
+    this.rooms.delete(matchId);
+  }
+
   getSpectatorCount(matchId: string): number {
     return this.rooms.get(matchId)?.subscribers.size ?? 0;
   }

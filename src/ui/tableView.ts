@@ -26,6 +26,7 @@ import {
 import { McrTable3DRenderer } from '../render/mcrTable3dCanvas.ts';
 import { playAudio } from '../render/playAudio.ts';
 import { aiPaceToBaseDelayMs } from '../session/localMcrSession.ts';
+import { RemoteWsMcrSession } from '../session/remoteWsMcrSession.ts';
 import type { AiCandidateHint, AiPaceMode, McrGameSession, McrTableSnapshot } from '../session/types.ts';
 import {
   DEFAULT_COACH_MODEL_ID,
@@ -214,6 +215,16 @@ export class McrTableViewController {
     this.container = container;
     this.session = session;
     this.lobbyPrefs = { ...lobbyPrefs, noCallForHuman: false };
+    // Online matches & spectate default to 3D tabletop unless user explicitly chose 2D in online mode.
+    if (session.kind === 'remote_ws') {
+      try {
+        if (localStorage.getItem('mp_online_2d_explicit') !== '1') {
+          this.appearancePrefs = { ...this.appearancePrefs, mode: '3d' };
+        }
+      } catch {
+        this.appearancePrefs = { ...this.appearancePrefs, mode: '3d' };
+      }
+    }
     if (!isCoachAndReviewAllowedModelId(this.lobbyPrefs.coachModelId)) {
       this.lobbyPrefs.coachModelId = DEFAULT_COACH_MODEL_ID;
     }
@@ -1753,23 +1764,23 @@ export class McrTableViewController {
     const rightEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-right');
     const selfEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-self');
     if (topEl) {
-      topEl.style.left = `${anchors.top.x}px`;
-      topEl.style.top = `${anchors.top.y}px`;
+      topEl.style.left = `${Math.round(anchors.top.x)}px`;
+      topEl.style.top = `${Math.round(anchors.top.y)}px`;
       topEl.style.transform = 'translate(-50%, -50%)';
     }
     if (leftEl) {
-      leftEl.style.left = `${anchors.left.x}px`;
-      leftEl.style.top = `${anchors.left.y}px`;
+      leftEl.style.left = `${Math.round(anchors.left.x)}px`;
+      leftEl.style.top = `${Math.round(anchors.left.y)}px`;
       leftEl.style.transform = 'translate(0, -50%)';
     }
     if (rightEl) {
-      rightEl.style.left = `${anchors.right.x}px`;
-      rightEl.style.top = `${anchors.right.y}px`;
+      rightEl.style.left = `${Math.round(anchors.right.x)}px`;
+      rightEl.style.top = `${Math.round(anchors.right.y)}px`;
       rightEl.style.transform = 'translate(-100%, -50%)';
     }
     if (selfEl) {
-      selfEl.style.left = `${anchors.self.x}px`;
-      selfEl.style.top = `${anchors.self.y}px`;
+      selfEl.style.left = `${Math.round(anchors.self.x)}px`;
+      selfEl.style.top = `${Math.round(anchors.self.y)}px`;
       selfEl.style.transform = 'translate(-50%, -50%)';
     }
   }
@@ -1832,7 +1843,7 @@ export class McrTableViewController {
     if (isOnline) {
       const modeLabel =
         snap.isSpectator
-          ? '10분 딜레이 관전'
+          ? `${Math.round((snap.spectateDelaySec ?? 420) / 60)}분 딜레이 관전`
           : snap.onlineMode === 'ranked'
             ? '단위전 · 5+20초'
             : snap.onlineMode === 'tournament'
@@ -2047,15 +2058,18 @@ export class McrTableViewController {
     if (snap.sessionKind !== 'remote_ws') return '';
     const parts: string[] = [];
 
-    // 1. Live 5+20s Timer Pill
-    if (snap.turnTimer && !snap.isSpectator && snap.phase !== 'round_end' && snap.phase !== 'match_end') {
-      const myTurn = snap.turnTimer.activeSeats.includes(snap.viewerSeat);
+    // 1. Friend Room (`우인전`) Early-End Vote Banner (among real human players)
+    if (snap.onlineEndVote && !snap.isSpectator && snap.onlineMode === 'friend') {
+      const ev = snap.onlineEndVote;
+      const myUid = onlineClient.getState().user?.id ?? '';
+      const iVoted = Boolean(myUid && ev.acceptedUserIds.includes(myUid));
       parts.push(`
-        <div class="mcr-online-timer ${myTurn ? 'is-my-turn' : ''}" id="mcr-online-timer" aria-live="off">
-          <span class="ot-who">${myTurn ? '내 차례' : `${WIND_NAMES_KO[snap.turnTimer.activeSeats[0] ?? snap.currentSeat]}가`}</span>
-          <span class="ot-base" id="ot-base-sec">-</span>
-          <span class="ot-plus">+</span>
-          <span class="ot-bank" id="ot-bank-sec">-</span>
+        <div class="mcr-online-banner is-vote" id="mcr-end-vote-banner">
+          <span><b>${esc(ev.proposerName)}</b>님이 우인전 대국 종료를 제안했어요 (${ev.acceptedUserIds.length}/${ev.requiredHumans})</span>
+          <div class="mvb-actions">
+            <button type="button" class="mp-btn mp-btn-danger mp-btn-xs" id="btn-vote-end-accept" ${iVoted ? 'disabled' : ''}>${iVoted ? '동의 완료' : '종료 동의'}</button>
+            <button type="button" class="mp-btn mp-btn-xs" id="btn-vote-end-decline">계속 대국</button>
+          </div>
         </div>
       `);
     }
@@ -2078,7 +2092,7 @@ export class McrTableViewController {
 
     // 3. Spectator 10-minute delay bar + waiting countdown
     if (snap.isSpectator) {
-      const delayMin = Math.round((snap.spectateDelaySec ?? 600) / 60);
+      const delayMin = Math.round((snap.spectateDelaySec ?? 420) / 60);
       parts.push(`
         <div class="mcr-spectate-bar">
           <span class="sp-badge">${renderRippleIcon('spectate', 14)} ${delayMin > 0 ? `${delayMin}분 딜레이 관전` : '실시간 관전'} · ${snap.spectatorCount ?? 1}명</span>
@@ -2092,8 +2106,10 @@ export class McrTableViewController {
                 )
                 .join('')}
             </div>
-            <button type="button" class="mp-btn mp-btn-xs" id="sp-toggle-pause">${snap.spectatePaused ? '재생' : '일시정지'}</button>
-            <button type="button" class="mp-btn mp-btn-xs" id="sp-toggle-speed">${(snap.spectateSpeed ?? 1) >= 2 ? '2×' : '1×'}</button>
+            <div class="sp-play-row">
+              <button type="button" class="mp-btn mp-btn-xs" id="sp-toggle-pause">${snap.spectatePaused ? '재생' : '일시정지'}</button>
+              <button type="button" class="mp-btn mp-btn-xs" id="sp-toggle-speed">${(snap.spectateSpeed ?? 1) >= 2 ? '2×' : '1×'}</button>
+            </div>
           </div>
         </div>
       `);
@@ -2105,9 +2121,9 @@ export class McrTableViewController {
           <div class="mcr-spectate-wait-overlay">
             <div class="sw-wait-card">
               <span class="mp-pill">공정 관전 보호</span>
-              <h3>10분 딜레이 대기 중</h3>
+              <h3>${delayMin}분 딜레이 대기 중</h3>
               <div class="sw-wait-clock">${mm}:${ss}</div>
-              <p>부정행위(고스팅) 방지를 위해 단위전·대회전 관전은 10분 지연 송출됩니다.<br/>카운트다운이 끝나면 동1국 1순부터 자동으로 재생돼요.</p>
+              <p>부정행위(고스팅) 방지를 위해 단위전·대회전 관전은 ${delayMin}분 지연 송출됩니다.<br/>카운트다운이 끝나면 동1국 1순부터 자동으로 재생돼요.</p>
             </div>
           </div>
         `);
@@ -2188,6 +2204,30 @@ export class McrTableViewController {
     return parts.join('');
   }
 
+  private renderMyHandTimerHtml(snap: McrTableSnapshot): string {
+    if (
+      snap.sessionKind !== 'remote_ws' ||
+      snap.isSpectator ||
+      !snap.turnTimer ||
+      snap.phase === 'round_end' ||
+      snap.phase === 'match_end'
+    ) {
+      return '';
+    }
+    const tt = snap.turnTimer;
+    if (tt.baseTotalMs <= 0 || tt.deadlineAt <= 0) return '';
+    // Strictly show ONLY when it is the local player's own turn/claim — never show opponents' 5+20!
+    if (!tt.activeSeats.includes(snap.viewerSeat)) return '';
+    return `
+      <div class="mcr-hand-timer-typo" id="mcr-online-timer" aria-live="off">
+        <span class="mht-base" id="ot-base-sec">-</span>
+        <span class="mht-bank-grp">
+          <span class="mht-plus">+</span><span class="mht-bank" id="ot-bank-sec">-</span>
+        </span>
+      </div>
+    `;
+  }
+
   private refreshOnlineTimerDom(): void {
     const snap = this.lastSnap;
     if (!snap || snap.sessionKind !== 'remote_ws' || !snap.turnTimer) return;
@@ -2197,19 +2237,15 @@ export class McrTableViewController {
     if (!wrap || !baseEl || !bankEl) return;
 
     const tt = snap.turnTimer;
-    if (tt.baseTotalMs <= 0 || tt.deadlineAt <= 0) {
-      baseEl.textContent = '무제한';
-      bankEl.textContent = '∞';
-      wrap.classList.remove('is-urgent');
+    if (tt.baseTotalMs <= 0 || tt.deadlineAt <= 0 || !tt.activeSeats.includes(snap.viewerSeat)) {
+      wrap.style.display = 'none';
       return;
     }
+    wrap.style.display = '';
 
     const now = onlineClient.getServerNow();
     const elapsedMs = Math.max(0, now - tt.turnStartedAt);
-    const targetSeat = tt.activeSeats.includes(snap.viewerSeat)
-      ? snap.viewerSeat
-      : (tt.activeSeats[0] ?? snap.currentSeat);
-    const bankStart = tt.bankRemainingMs[targetSeat] ?? 0;
+    const bankStart = tt.bankRemainingMs[snap.viewerSeat] ?? 0;
 
     let baseLeftMs = Math.max(0, tt.baseTotalMs - elapsedMs);
     let bankLeftMs = bankStart;
@@ -2217,10 +2253,13 @@ export class McrTableViewController {
       baseLeftMs = 0;
       bankLeftMs = Math.max(0, bankStart - (elapsedMs - tt.baseTotalMs));
     }
-    const totalLeftSec = Math.ceil((baseLeftMs + bankLeftMs) / 1000);
-    baseEl.textContent = `${Math.ceil(baseLeftMs / 1000)}초`;
-    bankEl.textContent = `${Math.ceil(bankLeftMs / 1000)}초`;
-    wrap.classList.toggle('is-urgent', totalLeftSec <= 3 && totalLeftSec > 0);
+    const baseSec = Math.ceil(baseLeftMs / 1000);
+    const bankSec = Math.ceil(bankLeftMs / 1000);
+    const totalLeftSec = baseSec + bankSec;
+    baseEl.textContent = String(baseSec);
+    bankEl.textContent = String(bankSec);
+    wrap.classList.toggle('is-bank-draining', baseSec === 0);
+    wrap.classList.toggle('is-urgent', totalLeftSec <= 5 && totalLeftSec > 0);
   }
 
   private render(): void {
@@ -2258,6 +2297,21 @@ export class McrTableViewController {
     const handDealIn = !isOnline && this.lobbyPrefs.showDealInBar ? snap.coachEval?.handDealIn : undefined;
     const hasDealInRow = Boolean(handDealIn && Object.keys(handDealIn).length > 0 && canDiscard);
 
+    const preAnchors = is3d ? this.renderer3d?.getSeatPlateAnchors() ?? null : null;
+    const plateInlineStyle = (cls: string): string => {
+      if (!preAnchors) return '';
+      if (cls === 'hud-top') {
+        return `style="left:${Math.round(preAnchors.top.x)}px;top:${Math.round(preAnchors.top.y)}px;transform:translate(-50%,-50%)"`;
+      }
+      if (cls === 'hud-left') {
+        return `style="left:${Math.round(preAnchors.left.x)}px;top:${Math.round(preAnchors.left.y)}px;transform:translate(0,-50%)"`;
+      }
+      if (cls === 'hud-right') {
+        return `style="left:${Math.round(preAnchors.right.x)}px;top:${Math.round(preAnchors.right.y)}px;transform:translate(-100%,-50%)"`;
+      }
+      return `style="left:${Math.round(preAnchors.self.x)}px;top:${Math.round(preAnchors.self.y)}px;transform:translate(-50%,-50%)"`;
+    };
+
     const oppHudHtml = is3d
       ? [
           { rel: 2, cls: 'hud-top' },
@@ -2269,7 +2323,6 @@ export class McrTableViewController {
             const abs = (snap.viewerSeat + rel) % 4;
             const st = snap.seats[abs];
             const isTurn = snap.currentSeat === abs && snap.phase === 'turn';
-            const isThink = snap.aiThinkingSeat === abs;
             const tier = isOnline && st.tierCode ? getTierByCode(st.tierCode) : null;
             const connTag =
               st.connectionState === 'disconnected'
@@ -2280,14 +2333,13 @@ export class McrTableViewController {
                     ? `<span class="mcr-conn-reconn" title="재접속 대기 중">…</span>`
                     : '';
             const inspectAttr = isOnline && rel !== 0 ? `data-inspect-seat="${abs}" title="클릭해 프로필·친구추가·신고"` : '';
-            return `<div class="mcr-3d-plate ${cls} ${isTurn ? 'is-turn' : ''} ${isOnline && rel !== 0 ? 'is-clickable-plate' : ''}" ${inspectAttr}>
+            return `<div class="mcr-3d-plate ${cls} ${isTurn ? 'is-turn' : ''} ${isOnline && rel !== 0 ? 'is-clickable-plate' : ''}" ${inspectAttr} ${plateInlineStyle(cls)}>
               <span class="mcr-wind-chip">${WIND_NAMES_KO[abs]}가</span>
               ${tier ? `<span class="mcr-tier-pill" style="background:${tier.color}">${tier.shortKo}</span>` : renderAiBadgeHtml(st.isHuman)}
               <span class="p-name">${esc(st.name)}</span>
               ${connTag}
               <span class="p-score ${st.score > 0 ? 'pos' : st.score < 0 ? 'neg' : ''}">${st.score > 0 ? `+${st.score}` : st.score}</span>
               ${renderFlowerBadgeHtml(st.flowers.length)}
-              ${isThink ? `<span class="mcr-thinking-dot">•••</span>` : ''}
             </div>`;
           })
           .join('')
@@ -2391,6 +2443,13 @@ export class McrTableViewController {
         <div class="mcr-hud-bar">
           <div class="hud-left-grp">
             <button class="mp-btn mp-btn-sm" id="tb-exit">← 로비</button>
+            ${
+              isOnline && !isSpectator && snap.onlineMode === 'friend' && snap.phase !== 'match_end'
+                ? `<button class="mp-btn mp-btn-sm mp-btn-danger" id="tb-friend-end-vote" title="우인전 실제 플레이어 투표를 통해 대국을 조기 종료합니다">${
+                    snap.seats.filter((s) => s.isHuman).length <= 1 ? '대국 종료' : '종료 투표'
+                  }</button>`
+                : ''
+            }
             <div class="hud-round-pill">
               <b>${WIND_CHARS[snap.roundWind]}${snap.roundNumber}局</b>
               <span>${snap.roundIndex + 1}/${snap.totalRounds}국</span>
@@ -2447,6 +2506,7 @@ export class McrTableViewController {
             </div>
 
             <div class="mcr-self-dock ${hasDealInRow ? 'has-dealin' : ''} ${aiMode === 'always' ? 'has-ai-bars' : ''}">
+              ${this.renderMyHandTimerHtml(snap)}
               ${this.renderYakuRoadmapHtml(snap)}
               <div class="self-hand-row">
                 ${
@@ -2634,9 +2694,30 @@ export class McrTableViewController {
   }
 
   private bindEvents(snap: McrTableSnapshot, canDiscard: boolean): void {
+    if (snap.abortedReason) {
+      playAudio.stopYakuSequence();
+      this.onExitLobby();
+      return;
+    }
+
     this.container.querySelector('#tb-exit')?.addEventListener('click', () => {
       playAudio.stopYakuSequence();
       this.onExitLobby();
+    });
+    this.container.querySelector('#tb-friend-end-vote')?.addEventListener('click', () => {
+      if (this.session instanceof RemoteWsMcrSession) {
+        this.session.sendEndVote('propose');
+      }
+    });
+    this.container.querySelector('#btn-vote-end-accept')?.addEventListener('click', () => {
+      if (this.session instanceof RemoteWsMcrSession) {
+        this.session.sendEndVote('accept');
+      }
+    });
+    this.container.querySelector('#btn-vote-end-decline')?.addEventListener('click', () => {
+      if (this.session instanceof RemoteWsMcrSession) {
+        this.session.sendEndVote('decline');
+      }
     });
 
     this.container.querySelector('#tb-toggle-3d')?.addEventListener('click', () => {
@@ -2675,7 +2756,16 @@ export class McrTableViewController {
       });
     });
 
-    bindAppearanceControls(this.container, this.appearancePrefs, () => this.render());
+    bindAppearanceControls(this.container, this.appearancePrefs, () => {
+      if (this.session.kind === 'remote_ws') {
+        try {
+          localStorage.setItem('mp_online_2d_explicit', this.appearancePrefs.mode === '2d' ? '1' : '0');
+        } catch {
+          // ignore
+        }
+      }
+      this.render();
+    });
 
     this.container.querySelectorAll<HTMLButtonElement>('[data-pop-discard-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {

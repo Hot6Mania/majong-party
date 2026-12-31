@@ -124,8 +124,18 @@ export interface OnlineTableStamp {
   ts: number;
 }
 
+export interface OnlineEndVoteState {
+  proposerUserId: string;
+  proposerName: string;
+  acceptedUserIds: string[];
+  requiredHumans: number;
+  expiresAt: number;
+}
+
 export interface McrTableSnapshot {
   sessionKind: 'local' | 'remote_ws';
+  onlineEndVote?: OnlineEndVoteState | null;
+  abortedReason?: string | null;
   matchLength: MatchLength;
   totalRounds: number;
   roundIndex: number;
