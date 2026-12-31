@@ -26,10 +26,19 @@ import {
   isHeuristicModelId,
 } from '../storage/mcrModelCatalog.ts';
 import {
+  getNativeAppInfo,
+  hasNativeModelFile,
+  isNativeApp,
+  isNativeOnnxAvailable,
+} from '../native/androidBridge.ts';
+import {
   listVaultModels,
   loadModelBytesFromVault,
   resolveModelFileBytes,
 } from '../storage/mcrModelVault.ts';
+import { NativeOnnxBackend } from './backends/nativeOnnxBackend.ts';
+import type { BackendModelFile, McrInferenceBackend } from './backends/types.ts';
+import { WebWorkerOnnxBackend } from './backends/webWorkerBackend.ts';
 import { formatActionLabelKo, logitsToRankedCandidates } from './features/action235.ts';
 import { encodeArthals60 } from './features/arthals60.ts';
 import { encodeCaiest38 } from './features/caiest38.ts';
@@ -53,12 +62,6 @@ export function setBotzoneBridgeUrl(url: string): void {
   } catch {
     // ignore
   }
-}
-
-interface PendingRpc {
-  resolve: (val: Record<string, unknown>) => void;
-  reject: (err: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
 }
 
 function sigmoid(x: number): number {
@@ -91,63 +94,41 @@ function softmax5(arr: Float32Array, offset: number): [number, number, number, n
 const DEALIN_MODEL_KEY = '__aux_dealin_pc_v2__';
 
 export class LiveMcrAiPool implements McrAiDecisionProvider {
-  private worker: Worker | null = null;
-  private nextId = 1;
-  private pending = new Map<number, PendingRpc>();
+  private webBackend: WebWorkerOnnxBackend | null = null;
+  private nativeBackend: NativeOnnxBackend | null = null;
+  private modelBackends = new Map<string, McrInferenceBackend>();
+  private modelProviders = new Map<string, string[]>();
   private loadedKeys = new Set<string>();
   private loadingPromises = new Map<string, Promise<string[]>>();
   private customMetaCache = new Map<string, { engine: McrAiEngineKind; vaultKey: string; fileName: string }>();
   private dealInLoadTried = false;
   private dealInAvailable = false;
 
-  private ensureWorker(): Worker {
-    if (this.worker) return this.worker;
-    const w = new Worker(new URL('./engines/onnxMcrWorker.ts', import.meta.url), {
-      type: 'module',
-    });
-    w.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
-      const msg = ev.data;
-      const id = Number(msg.id);
-      const p = this.pending.get(id);
-      if (!p) return;
-      clearTimeout(p.timer);
-      this.pending.delete(id);
-      if (msg.ok) p.resolve(msg);
-      else p.reject(new Error(String(msg.error || 'Worker inference error')));
-    };
-    w.onerror = (ev) => {
-      const err = new Error(ev.message || 'ONNX worker crashed');
-      for (const p of this.pending.values()) {
-        clearTimeout(p.timer);
-        p.reject(err);
-      }
-      this.pending.clear();
-      this.loadedKeys.clear();
-      this.worker = null;
-    };
-    this.worker = w;
-    return w;
+  private getWebBackend(): WebWorkerOnnxBackend {
+    if (!this.webBackend) this.webBackend = new WebWorkerOnnxBackend();
+    return this.webBackend;
   }
 
-  private rpc(
-    payload: Record<string, unknown>,
-    transfer: Transferable[] = [],
-    timeoutMs = 30_000,
-  ): Promise<Record<string, unknown>> {
-    const w = this.ensureWorker();
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.pending.delete(id)) {
-          reject(new Error(`AI worker timeout (${timeoutMs}ms)`));
-        }
-      }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
-      w.postMessage({ ...payload, id }, transfer);
-    });
+  private getNativeBackend(): NativeOnnxBackend | null {
+    if (!isNativeOnnxAvailable()) return null;
+    if (!this.nativeBackend) this.nativeBackend = new NativeOnnxBackend();
+    return this.nativeBackend;
   }
 
-  /** Resolve catalog or custom model files and load into the warm ONNX/NPZ worker */
+  private getBackendForModel(modelKey: string): McrInferenceBackend {
+    return this.modelBackends.get(modelKey) ?? this.getWebBackend();
+  }
+
+  getActiveProviderLabel(): string {
+    for (const provs of this.modelProviders.values()) {
+      if (provs.length > 0 && provs[0] !== 'wasm') return provs[0];
+    }
+    const nativeInfo = getNativeAppInfo();
+    if (nativeInfo?.providerLabel) return nativeInfo.providerLabel;
+    return 'WASM SIMD';
+  }
+
+  /** Resolve catalog or custom model files and load into native ORT or Web Worker backend */
   async ensureModelLoaded(modelId: string): Promise<{ loaded: boolean; engine: McrAiEngineKind; providers: string[] }> {
     const cat = MCR_MODEL_MAP.get(modelId);
     if (cat?.engine === 'heuristic') {
@@ -159,7 +140,7 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
 
     if (this.loadedKeys.has(modelId)) {
       const eng = cat?.engine ?? this.customMetaCache.get(modelId)?.engine ?? 'resfused38';
-      return { loaded: true, engine: eng, providers: ['cached'] };
+      return { loaded: true, engine: eng, providers: this.modelProviders.get(modelId) ?? ['cached'] };
     }
 
     const existingPromise = this.loadingPromises.get(modelId);
@@ -170,51 +151,80 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
     }
 
     const loadTask = (async (): Promise<string[]> => {
-      const resolvedFiles: Array<{ bytes: ArrayBuffer; format: 'onnx' | 'npz' }> = [];
+      const nativeBe = this.getNativeBackend();
+      const files: BackendModelFile[] = [];
+      let allOnnx = true;
 
       if (cat) {
-        // Try localFiles (ONNX) first, then remoteUrls filenames in Vault (NPZ)
         for (let i = 0; i < cat.localFiles.length; i++) {
-          let found = await resolveModelFileBytes(cat.localFiles[i]);
+          const localName = cat.localFiles[i];
+          // Fast zero-copy path on Native App: file already resides on OS disk (`models/<fileName>`)
+          if (nativeBe && localName.endsWith('.onnx') && (await hasNativeModelFile(localName))) {
+            files.push({ fileName: localName, format: 'onnx' });
+            continue;
+          }
+          let found = await resolveModelFileBytes(localName);
           if (!found && cat.remoteUrls?.[i]) {
-            const npzName = cat.remoteUrls[i].split('/').pop()!;
-            found = await resolveModelFileBytes(npzName);
+            const fallbackName = cat.remoteUrls[i].split('/').pop()!;
+            found = await resolveModelFileBytes(fallbackName);
           }
           if (!found) {
-            throw new Error(`모델 파일이 준비되지 않았습니다: ${cat.localFiles[i]}`);
+            throw new Error(`모델 파일이 준비되지 않았습니다: ${localName}`);
           }
-          const copy = new Uint8Array(found.bytes.byteLength);
-          copy.set(found.bytes);
-          resolvedFiles.push({ bytes: copy.buffer, format: found.format });
+          if (found.format !== 'onnx') allOnnx = false;
+          files.push({ fileName: localName, format: found.format, bytes: found.bytes });
         }
       } else {
-        // Custom uploaded model in Vault
         const all = await listVaultModels();
         const foundMeta = all.find((m) => m.customModelId === modelId || m.key === modelId);
         if (!foundMeta) throw new Error(`등록되지 않은 모델: ${modelId}`);
-        const bytes = await loadModelBytesFromVault(foundMeta.key);
-        if (!bytes) throw new Error(`모델 바이트 로드 실패: ${foundMeta.fileName}`);
         this.customMetaCache.set(modelId, {
           engine: foundMeta.customEngine ?? 'resfused38',
           vaultKey: foundMeta.key,
           fileName: foundMeta.fileName,
         });
-        const copy = new Uint8Array(bytes.byteLength);
-        copy.set(bytes);
-        resolvedFiles.push({
-          bytes: copy.buffer,
-          format: foundMeta.fileName.endsWith('.npz') ? 'npz' : 'onnx',
-        });
+        const fmt = foundMeta.fileName.endsWith('.npz') ? 'npz' : 'onnx';
+        if (fmt !== 'onnx') allOnnx = false;
+        const diskFileName = foundMeta.key.replace(/[^a-zA-Z0-9._-]/g, '_');
+        if (nativeBe && fmt === 'onnx' && (await hasNativeModelFile(diskFileName))) {
+          files.push({ fileName: diskFileName, format: 'onnx' });
+        } else {
+          const bytes = await loadModelBytesFromVault(foundMeta.key);
+          if (!bytes) throw new Error(`모델 바이트 로드 실패: ${foundMeta.fileName}`);
+          files.push({ fileName: diskFileName, format: fmt, bytes });
+        }
       }
 
-      const transfers = resolvedFiles.map((f) => f.bytes);
-      const res = await this.rpc(
-        { kind: 'load', modelKey: modelId, files: resolvedFiles },
-        transfers,
-        60_000,
-      );
+      // Prefer Native ONNX Runtime (DirectML / CoreML / NNAPI / XNNPACK / Multi-thread CPU)
+      if (nativeBe && allOnnx) {
+        try {
+          const providers = await nativeBe.loadModel(modelId, files);
+          this.modelBackends.set(modelId, nativeBe);
+          this.modelProviders.set(modelId, providers);
+          this.loadedKeys.add(modelId);
+          return providers;
+        } catch (nativeErr) {
+          console.warn(
+            `[LiveMcrAiPool] Native ONNX load failed for ${modelId}, falling back to Web Worker ONNX:`,
+            nativeErr,
+          );
+          // Populate missing bytes before Web Worker fallback (never fall back to heuristic!)
+          for (const f of files) {
+            if (!f.bytes) {
+              const loaded = await resolveModelFileBytes(f.fileName);
+              if (!loaded) throw nativeErr;
+              f.bytes = loaded.bytes;
+            }
+          }
+        }
+      }
+
+      const webBe = this.getWebBackend();
+      const providers = await webBe.loadModel(modelId, files);
+      this.modelBackends.set(modelId, webBe);
+      this.modelProviders.set(modelId, providers);
       this.loadedKeys.add(modelId);
-      return (res.providers as string[]) ?? ['wasm'];
+      return providers;
     })();
 
     this.loadingPromises.set(modelId, loadTask);
@@ -291,25 +301,15 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
       }
     }
 
-    // Neural model inference in Web Worker
+    // Neural model inference via active backend (Native ORT or Web Worker)
     const start = performance.now();
     try {
       const { engine } = await this.ensureModelLoaded(modelId);
+      const backend = this.getBackendForModel(modelId);
 
       if (engine === 'resfused38') {
         const enc = encodeCaiest38(ctx);
-        const obsCopy = new Float32Array(enc.obs);
-        const maskCopy = new Float32Array(enc.mask);
-        const res = await this.rpc(
-          {
-            kind: 'infer_resfused38',
-            modelKey: modelId,
-            obs: obsCopy.buffer,
-            mask: maskCopy.buffer,
-          },
-          [obsCopy.buffer, maskCopy.buffer],
-        );
-        const logits = new Float32Array(res.logits as ArrayBuffer);
+        const logits = await backend.inferResfused38(modelId, enc.obs, enc.mask);
         const candidates = logitsToRankedCandidates(logits, enc.idxToAction);
         return {
           chosen: candidates[0]?.action ?? ctx.legalActions[0],
@@ -321,20 +321,7 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
 
       if (engine === 'arthals60') {
         const enc = encodeArthals60(ctx);
-        const obsCopy = new Float32Array(enc.obs);
-        const vecCopy = new Float32Array(enc.vec);
-        const maskCopy = new Float32Array(enc.mask);
-        const res = await this.rpc(
-          {
-            kind: 'infer_arthals60',
-            modelKey: modelId,
-            obs: obsCopy.buffer,
-            vec: vecCopy.buffer,
-            mask: maskCopy.buffer,
-          },
-          [obsCopy.buffer, vecCopy.buffer, maskCopy.buffer],
-        );
-        const logits = new Float32Array(res.logits as ArrayBuffer);
+        const logits = await backend.inferArthals60(modelId, enc.obs, enc.vec, enc.mask);
         const candidates = logitsToRankedCandidates(logits, enc.idxToAction);
         return {
           chosen: candidates[0]?.action ?? ctx.legalActions[0],
@@ -346,30 +333,21 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
 
       if (engine === 'mars_token') {
         const enc = encodeMarsTokenV2(ctx);
-        const fCopy = new Float32Array(enc.features);
-        const fmCopy = new Float32Array(enc.featureMask);
-        const aCopy = new Float32Array(enc.actions);
-        const amCopy = new Float32Array(enc.actionMask);
-        const atmCopy = new Float32Array(enc.actionTokenMask);
-        const res = await this.rpc(
-          {
-            kind: 'infer_mars_token',
-            modelKey: modelId,
-            features: fCopy.buffer,
-            featureMask: fmCopy.buffer,
-            actions: aCopy.buffer,
-            actionMask: amCopy.buffer,
-            actionTokenMask: atmCopy.buffer,
-            numActions: enc.legalActions.length,
-          },
-          [fCopy.buffer, fmCopy.buffer, aCopy.buffer, amCopy.buffer, atmCopy.buffer],
+        const res = await backend.inferMarsToken(
+          modelId,
+          enc.features,
+          enc.featureMask,
+          enc.actions,
+          enc.actionMask,
+          enc.actionTokenMask,
+          enc.legalActions.length,
         );
-        const logits = new Float32Array(res.logits as ArrayBuffer);
-        const valueArr = res.value ? new Float32Array(res.value as ArrayBuffer) : null;
-        const outcomeArr = res.outcome ? new Float32Array(res.outcome as ArrayBuffer) : null;
-        const fanArr = res.fanLogits ? new Float32Array(res.fanLogits as ArrayBuffer) : null;
-        const actOutArr = res.actionOutcome ? new Float32Array(res.actionOutcome as ArrayBuffer) : null;
-        const actFanArr = res.actionFanLogits ? new Float32Array(res.actionFanLogits as ArrayBuffer) : null;
+        const logits = res.logits;
+        const valueArr = res.value ?? null;
+        const outcomeArr = res.outcome ?? null;
+        const fanArr = res.fanLogits ?? null;
+        const actOutArr = res.actionOutcome ?? null;
+        const actFanArr = res.actionFanLogits ?? null;
 
         // Compute softmax probabilities & attach per-candidate EV / win / deal-in / 8-fan / fanBuckets
         const n = enc.legalActions.length;
@@ -444,20 +422,36 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
     if (this.dealInLoadTried) return false;
     this.dealInLoadTried = true;
     try {
-      const found = await resolveModelFileBytes('dealin_pc_v2.fp16.onnx');
+      const fileName = 'dealin_pc_v2.fp16.onnx';
+      const nativeBe = this.getNativeBackend();
+      if (nativeBe && (await hasNativeModelFile(fileName))) {
+        const providers = await nativeBe.loadModel(DEALIN_MODEL_KEY, [
+          { fileName, format: 'onnx' },
+        ]);
+        this.modelBackends.set(DEALIN_MODEL_KEY, nativeBe);
+        this.modelProviders.set(DEALIN_MODEL_KEY, providers);
+        this.loadedKeys.add(DEALIN_MODEL_KEY);
+        this.dealInAvailable = true;
+        return true;
+      }
+
+      const found = await resolveModelFileBytes(fileName);
       if (!found) return false;
-      const copy = new Uint8Array(found.bytes.byteLength);
-      copy.set(found.bytes);
-      await this.rpc(
-        { kind: 'load', modelKey: DEALIN_MODEL_KEY, files: [{ bytes: copy.buffer, format: 'onnx' }] },
-        [copy.buffer],
-        60_000,
-      );
+      const targetBe = nativeBe ?? this.getWebBackend();
+      const providers = await targetBe.loadModel(DEALIN_MODEL_KEY, [
+        { fileName, format: 'onnx', bytes: found.bytes },
+      ]);
+      this.modelBackends.set(DEALIN_MODEL_KEY, targetBe);
+      this.modelProviders.set(DEALIN_MODEL_KEY, providers);
       this.loadedKeys.add(DEALIN_MODEL_KEY);
       this.dealInAvailable = true;
       return true;
     } catch (err) {
-      console.warn('[LiveMcrAiPool] DealIn-PC-V2 load skipped:', err);
+      if (isNativeApp()) {
+        console.warn('[LiveMcrAiPool] Native DealIn-PC-V2 load skipped:', err);
+      } else {
+        console.warn('[LiveMcrAiPool] DealIn-PC-V2 load skipped:', err);
+      }
       return false;
     }
   }
@@ -492,11 +486,8 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
       }
     }
 
-    const res = await this.rpc(
-      { kind: 'infer_dealin_pc_v2', modelKey: DEALIN_MODEL_KEY, obsBatch: obsBatch.buffer, batchSize: B },
-      [obsBatch.buffer],
-    );
-    const probs = new Float32Array(res.probs as ArrayBuffer);
+    const backend = this.getBackendForModel(DEALIN_MODEL_KEY);
+    const probs = await backend.inferDealInBatch(DEALIN_MODEL_KEY, obsBatch, B);
     const out: Record<number, number> = {};
     for (let bi = 0; bi < B; bi++) {
       out[discardTiles[bi]] = Math.max(0, Math.min(1, probs[bi]));
@@ -552,15 +543,12 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
   }
 
   dispose(): void {
-    if (this.worker) {
-      this.worker.terminate();
-      this.worker = null;
-    }
-    for (const p of this.pending.values()) {
-      clearTimeout(p.timer);
-      p.reject(new Error('Pool disposed'));
-    }
-    this.pending.clear();
+    this.webBackend?.dispose();
+    this.webBackend = null;
+    this.nativeBackend?.dispose();
+    this.nativeBackend = null;
+    this.modelBackends.clear();
+    this.modelProviders.clear();
     this.loadedKeys.clear();
     this.loadingPromises.clear();
   }

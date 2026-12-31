@@ -38,13 +38,22 @@ const LOBBY_PREF_KEY = 'mahjong_party_lobby_prefs_v2';
 
 export type LiveAiCoachMode = 'off' | 'after' | 'always';
 export type TableUiLayoutMode = 'sidebar' | 'overlay';
+export type HumanStartSeatPref = 'random' | 0 | 1 | 2 | 3;
+export type RandomPickTier = '최상급' | '고급' | '중급' | '초급';
+
+const ALL_RANDOM_TIERS: readonly RandomPickTier[] = ['최상급', '고급', '중급', '초급'];
+const DEFAULT_RANDOM_TIERS: RandomPickTier[] = ['최상급', '고급'];
+const WIND_NAMES_KO = ['동가', '남가', '서가', '북가'] as const;
 
 export interface LobbyMatchPrefs {
   matchLength: MatchLength;
+  humanStartSeat: HumanStartSeatPref;
   playerName: string;
   humanVoiceId: string;
-  seatModels: [string, string, string]; // S, W, N
+  seatModels: [string, string, string]; // 하가, 대면, 상가 (내 위치 기준 상대 순서)
   seatVoices: [string, string, string];
+  randomPickTiers: RandomPickTier[];
+  randomPickInstalledOnly: boolean;
   autoSort: boolean;
   autoFlowerForHuman: boolean;
   autoHuForHuman: boolean;
@@ -90,10 +99,13 @@ export function getDefaultTableUiLayout(): TableUiLayoutMode {
 
 const DEFAULT_LOBBY_PREFS: LobbyMatchPrefs = {
   matchLength: 'full', // 일장전(북4국까지) 기본값
+  humanStartSeat: 'random', // 기본: 내 시작 자리 랜덤 (동/남/서/북 선택 가능)
   playerName: '나',
   humanVoiceId: 'zundamon',
   seatModels: ['kdens-s0', 'mars-transformer-ppo', 'arthals-resnet20'],
   seatVoices: ['kasukabe_tsumugi', 'shikoku_metan', 'meimei_himari'],
+  randomPickTiers: [...DEFAULT_RANDOM_TIERS], // 기본: 연습 봇 제외 (고급 이상 딥러닝 AI만)
+  randomPickInstalledOnly: false,
   autoSort: true,
   autoFlowerForHuman: true,
   autoHuForHuman: false,
@@ -152,9 +164,26 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
       (parsed.tableUiLayout === 'sidebar' || parsed.tableUiLayout === 'overlay')
         ? parsed.tableUiLayout
         : defaultLayout;
+    const humanStartSeat: HumanStartSeatPref =
+      parsed.humanStartSeat === 'random' ||
+      parsed.humanStartSeat === 0 ||
+      parsed.humanStartSeat === 1 ||
+      parsed.humanStartSeat === 2 ||
+      parsed.humanStartSeat === 3
+        ? parsed.humanStartSeat
+        : DEFAULT_LOBBY_PREFS.humanStartSeat;
+    const rawRandTiers = Array.isArray(parsed.randomPickTiers)
+      ? parsed.randomPickTiers.filter((t): t is RandomPickTier =>
+          ALL_RANDOM_TIERS.includes(t as RandomPickTier),
+        )
+      : [];
+    const randomPickTiers = rawRandTiers.length > 0 ? rawRandTiers : [...DEFAULT_RANDOM_TIERS];
     return {
       ...DEFAULT_LOBBY_PREFS,
       ...parsed,
+      humanStartSeat,
+      randomPickTiers,
+      randomPickInstalledOnly: Boolean(parsed.randomPickInstalledOnly),
       noCallForHuman: false, // 후로 끄기는 디폴트 OFF (국 단위 임시 토글)
       aiCoachMode,
       aiPace,
@@ -444,37 +473,32 @@ export async function renderLobbyView(
       ? shuffleThreePairs(prefs.seatModels, prefs.seatVoices, false)
       : { models: prefs.seatModels, voices: prefs.seatVoices };
 
-    const players: McrPlayerConfig[] = [
-      {
-        playerIdx: 0,
-        name: prefs.playerName || '나',
-        isHuman: true,
-        voiceId: prefs.humanVoiceId,
-      },
-      {
-        playerIdx: 1,
-        name: getModelShort(finalSeats.models[0]),
-        isHuman: false,
-        aiModelId: finalSeats.models[0],
-        voiceId: finalSeats.voices[0],
-      },
-      {
-        playerIdx: 2,
-        name: getModelShort(finalSeats.models[1]),
-        isHuman: false,
-        aiModelId: finalSeats.models[1],
-        voiceId: finalSeats.voices[1],
-      },
-      {
-        playerIdx: 3,
-        name: getModelShort(finalSeats.models[2]),
-        isHuman: false,
-        aiModelId: finalSeats.models[2],
-        voiceId: finalSeats.voices[2],
-      },
-    ];
+    const humanSeatIdx =
+      prefs.humanStartSeat === 'random'
+        ? Math.floor(Math.random() * 4)
+        : prefs.humanStartSeat;
 
-    onStartMatch({ prefs: { ...prefs }, players });
+    // Place human at `humanSeatIdx` (0=東, 1=南, 2=西, 3=北) and seat opponents in exact
+    // relative order: 하가 (+1), 대면 (+2), 상가 (+3).
+    const playersByIdx: McrPlayerConfig[] = new Array(4);
+    playersByIdx[humanSeatIdx] = {
+      playerIdx: humanSeatIdx,
+      name: prefs.playerName || '나',
+      isHuman: true,
+      voiceId: prefs.humanVoiceId,
+    };
+    for (let rel = 0; rel < 3; rel++) {
+      const pIdx = (humanSeatIdx + rel + 1) % 4;
+      playersByIdx[pIdx] = {
+        playerIdx: pIdx,
+        name: getModelShort(finalSeats.models[rel]),
+        isHuman: false,
+        aiModelId: finalSeats.models[rel],
+        voiceId: finalSeats.voices[rel],
+      };
+    }
+
+    onStartMatch({ prefs: { ...prefs }, players: playersByIdx });
   };
 
   const updateDownloadProgressDom = () => {
@@ -662,11 +686,38 @@ export async function renderLobbyView(
       ? '/brand/jakyeon-logo-lightmode.png?v=2'
       : '/brand/jakyeon-logo-darkmode.png?v=2';
 
-    const seatMeta = [
-      { idx: 0, label: '하가 · 초기 남가' },
-      { idx: 1, label: '대면 · 초기 서가' },
-      { idx: 2, label: '상가 · 초기 북가' },
-    ];
+    const seatMeta =
+      prefs.humanStartSeat === 'random'
+        ? [
+            { idx: 0, label: '하가 · 랜덤 시작풍' },
+            { idx: 1, label: '대면 · 랜덤 시작풍' },
+            { idx: 2, label: '상가 · 랜덤 시작풍' },
+          ]
+        : [
+            { idx: 0, label: `하가 · 초기 ${WIND_NAMES_KO[(prefs.humanStartSeat + 1) % 4]}` },
+            { idx: 1, label: `대면 · 초기 ${WIND_NAMES_KO[(prefs.humanStartSeat + 2) % 4]}` },
+            { idx: 2, label: `상가 · 초기 ${WIND_NAMES_KO[(prefs.humanStartSeat + 3) % 4]}` },
+          ];
+
+    const getRandomCandidateIds = (): string[] => {
+      const allowedTiers = new Set<string>(prefs.randomPickTiers);
+      const fromCatalog = statuses
+        .filter((s) => {
+          if (s.entry.engine === 'botzone_bridge') return false;
+          if (!allowedTiers.has(s.entry.tier)) return false;
+          if (prefs.randomPickInstalledOnly && !s.ready) return false;
+          return true;
+        })
+        .map((s) => s.entry.id);
+      const includeCustom = allowedTiers.has('고급') || allowedTiers.has('최상급');
+      const fromCustom = includeCustom
+        ? customModels.map((cm) => cm.customModelId).filter((id): id is string => Boolean(id))
+        : [];
+      return [...fromCatalog, ...fromCustom];
+    };
+    const randomCandidates = getRandomCandidateIds();
+    const includesPracticeInRandom =
+      prefs.randomPickTiers.includes('초급') || prefs.randomPickTiers.includes('중급');
 
     const missingSeats = prefs.seatModels.filter((id) => {
       const st = statusMap.get(id);
@@ -785,7 +836,27 @@ export async function renderLobbyView(
                 .join('')}
             </div>
 
-            <div class="mp-form-row" style="margin-top:14px">
+            <div class="mp-ai-mode-row" style="margin-top:12px">
+              <span class="mp-ai-mode-lbl"><b>내 시작 자리</b> <small style="color:var(--text-sub);font-weight:500">(동1국 시작풍)</small></span>
+              <div class="mp-seg-group" id="opt-start-seat-seg">
+                ${(
+                  [
+                    ['random', '랜덤'],
+                    ['0', '동가 (東)'],
+                    ['1', '남가 (南)'],
+                    ['2', '서가 (西)'],
+                    ['3', '북가 (北)'],
+                  ] as Array<[string, string]>
+                )
+                  .map(([val, lbl]) => {
+                    const active = String(prefs.humanStartSeat) === val;
+                    return `<button type="button" class="mp-seg-btn ${active ? 'is-active' : ''}" data-start-seat="${val}">${lbl}</button>`;
+                  })
+                  .join('')}
+              </div>
+            </div>
+
+            <div class="mp-form-row" style="margin-top:12px">
               <label>내 닉네임
                 <input id="lobby-name" class="mp-input" maxlength="16" value="${esc(prefs.playerName)}" />
               </label>
@@ -906,12 +977,39 @@ export async function renderLobbyView(
             <div class="mp-panel-head mp-opp-head">
               <div>
                 <h3>2. 대국할 AI 상대 고르기</h3>
-                <span class="mp-sub">모델마다 고유 색상으로 구분돼요 · 마우스를 올리면 설명을 바로 볼 수 있어요</span>
+                <span class="mp-sub">하가·대면·상가 순서로 배치돼요 · 마우스를 올리면 모델 설명이 바로 나와요</span>
               </div>
               <div class="mp-opp-tools">
                 <button type="button" class="mp-btn mp-btn-sm" id="lobby-shuffle-seats" title="선택한 3명의 AI를 하가·대면·상가에 랜덤 재배치">🔀 자리 셔플</button>
-                <button type="button" class="mp-btn mp-btn-sm" id="lobby-random-pick" title="딥러닝 AI 3명을 랜덤으로 조합">🎲 랜덤 3인</button>
+                <button type="button" class="mp-btn mp-btn-sm" id="lobby-random-pick" title="아래 필터 조건에 맞는 AI 3명을 랜덤으로 조합 (기본: 연습 봇 제외)">🎲 랜덤 3인</button>
                 <button type="button" class="mp-btn mp-btn-sm ${prefs.shuffleSeatsOnStart ? 'is-on' : ''}" id="lobby-auto-shuffle-toggle" title="대국 시작을 누를 때마다 3명의 좌석을 자동으로 랜덤 배치">시작 시 셔플 ${prefs.shuffleSeatsOnStart ? 'ON' : 'OFF'}</button>
+              </div>
+            </div>
+
+            <div class="mp-rand-filter-bar" aria-label="랜덤 3인 필터">
+              <div class="rfb-head">
+                <span class="rfb-title">랜덤 3인 필터</span>
+                <span class="rfb-note">${
+                  includesPracticeInRandom
+                    ? '연습 봇 포함 선택 중'
+                    : '기본: 연습 봇 제외 · 고급 이상 딥러닝 AI만'
+                } · 후보 <b>${randomCandidates.length}종</b></span>
+              </div>
+              <div class="rfb-chips">
+                ${(
+                  [
+                    ['최상급', '최상급', '#ef4444'],
+                    ['고급', '고급', '#8b5cf6'],
+                    ['중급', '중급 · 연습', '#3b82f6'],
+                    ['초급', '초급 · 연습', '#10b981'],
+                  ] as Array<[RandomPickTier, string, string]>
+                )
+                  .map(([tier, label, color]) => {
+                    const active = prefs.randomPickTiers.includes(tier);
+                    return `<button type="button" class="rfb-chip ${active ? 'is-active' : ''}" data-rand-tier="${tier}" style="--rfb-col:${color}"><span class="tc-dot" aria-hidden="true"></span>${label}</button>`;
+                  })
+                  .join('')}
+                <button type="button" class="rfb-chip rfb-chip-installed ${prefs.randomPickInstalledOnly ? 'is-active' : ''}" id="lobby-rand-installed-only" title="이미 기기에 설치된 모델만 랜덤 후보에 포함">설치된 AI만</button>
               </div>
             </div>
 
@@ -1148,6 +1246,40 @@ export async function renderLobbyView(
       });
     });
 
+    container.querySelectorAll<HTMLButtonElement>('[data-start-seat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const raw = btn.dataset.startSeat;
+        prefs.humanStartSeat =
+          raw === '0' || raw === '1' || raw === '2' || raw === '3'
+            ? (Number(raw) as 0 | 1 | 2 | 3)
+            : 'random';
+        saveLobbyPrefs(prefs);
+        render();
+      });
+    });
+
+    container.querySelectorAll<HTMLButtonElement>('[data-rand-tier]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tier = btn.dataset.randTier as RandomPickTier | undefined;
+        if (!tier || !ALL_RANDOM_TIERS.includes(tier)) return;
+        const exists = prefs.randomPickTiers.includes(tier);
+        if (exists) {
+          if (prefs.randomPickTiers.length <= 1) return; // keep at least 1 tier selected
+          prefs.randomPickTiers = prefs.randomPickTiers.filter((t) => t !== tier);
+        } else {
+          prefs.randomPickTiers = [...prefs.randomPickTiers, tier];
+        }
+        saveLobbyPrefs(prefs);
+        render();
+      });
+    });
+
+    container.querySelector('#lobby-rand-installed-only')?.addEventListener('click', () => {
+      prefs.randomPickInstalledOnly = !prefs.randomPickInstalledOnly;
+      saveLobbyPrefs(prefs);
+      render();
+    });
+
     container.querySelector('#lobby-shuffle-seats')?.addEventListener('click', () => {
       const sh = shuffleThreePairs(prefs.seatModels, prefs.seatVoices, true);
       prefs.seatModels = sh.models;
@@ -1156,9 +1288,12 @@ export async function renderLobbyView(
       render();
     });
     container.querySelector('#lobby-random-pick')?.addEventListener('click', () => {
-      const installed = getInstalledNeuralIds();
-      const allNeural = statuses.filter((s) => isNeuralCatalogEntry(s.entry)).map((s) => s.entry.id);
-      const pool = installed.length >= 3 ? [...installed] : [...allNeural];
+      const filtered = getRandomCandidateIds();
+      // Fallback to all neural models if `설치된 AI만` yielded 0 candidates
+      const pool =
+        filtered.length > 0
+          ? [...filtered]
+          : statuses.filter((s) => isNeuralCatalogEntry(s.entry)).map((s) => s.entry.id);
       for (let i = pool.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [pool[i], pool[j]] = [pool[j], pool[i]];

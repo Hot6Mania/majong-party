@@ -25,14 +25,39 @@ const CAT_COLORS: Record<string, number> = {
   other: 0x10b981,
 };
 
-function json(body: unknown, status = 200): Response {
+const ALLOWED_ORIGINS = new Set([
+  'https://mahjong-party.cnabe.stream',
+  'https://majong-party.pages.dev',
+  'https://appassets.androidplatform.net',
+  'tauri://localhost',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+]);
+
+function corsHeaders(req?: Request): Record<string, string> {
+  const origin = req?.headers.get('Origin') || '';
+  if (!ALLOWED_ORIGINS.has(origin)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    Vary: 'Origin',
+  };
+}
+
+function json(body: unknown, status = 200, req?: Request): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      ...corsHeaders(req),
     },
   });
+}
+
+export async function onRequestOptions(context: { request: Request }): Promise<Response> {
+  return new Response(null, { status: 204, headers: corsHeaders(context.request) });
 }
 
 export async function onRequestPost(context: { request: Request; env: Env }): Promise<Response> {
@@ -45,14 +70,14 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
       meta?: Record<string, string>;
     } | null;
 
-    if (!raw || typeof raw !== 'object') return json({ ok: false, error: '잘못된 요청 형식입니다.' }, 400);
+    if (!raw || typeof raw !== 'object') return json({ ok: false, error: '잘못된 요청 형식입니다.' }, 400, context.request);
     // Honeypot spam filter
-    if (raw.website && String(raw.website).trim().length > 0) return json({ ok: true });
+    if (raw.website && String(raw.website).trim().length > 0) return json({ ok: true }, 200, context.request);
 
     const category = String(raw.category || 'other').slice(0, 24);
     const message = String(raw.message || '').trim().slice(0, 1500);
     const contact = String(raw.contact || '').trim().slice(0, 120);
-    if (message.length < 5) return json({ ok: false, error: '내용을 5자 이상 적어 주세요.' }, 400);
+    if (message.length < 5) return json({ ok: false, error: '내용을 5자 이상 적어 주세요.' }, 400, context.request);
 
     const meta = raw.meta && typeof raw.meta === 'object' ? raw.meta : {};
 
@@ -87,9 +112,9 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
         }),
       });
       if (!discordRes.ok) {
-        return json({ ok: false, error: '디스코드 전송에 실패했어요.' }, 502);
+        return json({ ok: false, error: '디스코드 전송에 실패했어요.' }, 502, context.request);
       }
-      return json({ ok: true });
+      return json({ ok: true }, 200, context.request);
     }
 
     // Option B: Relay server-to-server to shared cnabe.stream feedback API
@@ -113,10 +138,10 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
       body: JSON.stringify(relayPayload),
     });
     if (!relayRes.ok) {
-      return json({ ok: false, error: '피드백 서버 응답 오류입니다. 잠시 후 다시 시도해 주세요.' }, 502);
+      return json({ ok: false, error: '피드백 서버 응답 오류입니다. 잠시 후 다시 시도해 주세요.' }, 502, context.request);
     }
-    return json({ ok: true });
+    return json({ ok: true }, 200, context.request);
   } catch {
-    return json({ ok: false, error: '피드백 처리 중 오류가 발생했어요.' }, 500);
+    return json({ ok: false, error: '피드백 처리 중 오류가 발생했어요.' }, 500, context.request);
   }
 }

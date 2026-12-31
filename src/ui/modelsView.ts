@@ -5,6 +5,7 @@
  */
 
 import { getBotzoneBridgeUrl, setBotzoneBridgeUrl } from '../ai/liveMcrAiPool.ts';
+import { getNativeAppInfo, isNativeApp } from '../native/androidBridge.ts';
 import {
   MCR_MODEL_CATALOG,
   type McrAiEngineKind,
@@ -83,7 +84,9 @@ export async function inspectAllModelStatuses(): Promise<ModelStatusInfo[]> {
 
     const sourceLabel = allReady
       ? fromVaultCount > 0 && fromPublicCount === 0
-        ? '브라우저 설치 완료'
+        ? isNativeApp()
+          ? '기기 설치 완료'
+          : '브라우저 설치 완료'
         : '바로 대국 가능'
       : entry.remoteUrls?.length
         ? '설치 필요 · 원클릭 다운로드'
@@ -128,13 +131,18 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
   const needsStarterDownload = readyNeuralCount === 0 || Boolean(marsPpoStatus && !marsPpoStatus.ready);
   let pendingUploadFile: File | null = null;
 
+  const nativeInfo = getNativeAppInfo();
+  const accelLine = nativeInfo
+    ? `네이티브 온디바이스 가속 · ⚡ ${nativeInfo.providerLabel} · 로컬 디스크 직접 로드`
+    : '브라우저 온디바이스 추론 · WASM SIMD · ONNX 및 OPFS 로컬 보관함';
+
   container.innerHTML = `
     <div class="mp-page">
       <div class="mp-page-head">
         <div>
           <h2>로컬 AI 모델 보관함</h2>
           <p class="mp-sub">모든 AI가 내 기기 안에서 직접 생각하며 둬요. 인터넷이나 서버 없이도 난이도와 기풍이 다른 AI를 자유롭게 조합할 수 있어요.</p>
-          <p class="mp-tech-sub">브라우저 온디바이스 추론 · WebGPU / WASM SIMD · ONNX 및 OPFS 로컬 보관함</p>
+          <p class="mp-tech-sub">${esc(accelLine)}</p>
         </div>
         <div class="mp-stat-group">
           <div class="mp-stat-pill">준비된 딥러닝 AI <b>${readyNeuralCount}/${totalNeuralCount}종</b> · ${fmtBytes(totalPublicBytes + totalVaultBytes)}</div>

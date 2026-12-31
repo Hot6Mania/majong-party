@@ -1512,7 +1512,8 @@ function drawHandForSeat(
   if (dir === 'bottom') return; // Self hand is rendered as crisp interactive foreground tiles!
   const step = 29.2;
   const leftAnchor = -242 + step * 0.5;
-  const revealed = st.hand !== null && (snap.phase === 'round_end' || snap.phase === 'match_end');
+  // Opponent hands are populated ONLY when revealed (round_end / match_end / paipu '손패 표시' ON)
+  const revealed = st.hand !== null;
   const ly = revealed ? 312 : 310;
 
   if (revealed && st.hand) {

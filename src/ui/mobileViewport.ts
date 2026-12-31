@@ -1,7 +1,15 @@
 /**
  * Mobile Fullscreen, Address-Bar Hiding Trick, Live Viewport Sync (`--app-h`),
- * & Cross-Platform PWA (Mobile Android/iOS + PC Windows/macOS App) Controller.
+ * Cross-Platform Native App (.exe / .apk) & PWA Install Controller.
  */
+
+import {
+  isAndroidNativeApp,
+  isDesktopNativeApp,
+  isNativeApp,
+  setNativePlayFullscreen,
+} from '../native/androidBridge.ts';
+import { getDesktopFullscreen, toggleDesktopFullscreen } from '../native/desktopBridge.ts';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -24,6 +32,7 @@ export function onPwaStateChange(fn: () => void): () => void {
 
 export function isStandalonePwa(): boolean {
   if (typeof window === 'undefined') return false;
+  if (isNativeApp()) return true;
   const nav = window.navigator as Navigator & { standalone?: boolean };
   return Boolean(
     nav.standalone === true ||
@@ -51,6 +60,7 @@ export function canNativePwaInstall(): boolean {
 
 export function isFullscreenActive(): boolean {
   if (typeof document === 'undefined') return false;
+  if (isDesktopNativeApp()) return getDesktopFullscreen();
   const doc = document as Document & { webkitFullscreenElement?: Element | null };
   return Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
 }
@@ -150,6 +160,18 @@ export async function exitFullscreenSafe(): Promise<void> {
  * - On iOS Safari (no Fullscreen API): collapses address bar via scroll trick + opens 1-tap PWA fullscreen guide!
  */
 export async function toggleAppFullscreen(): Promise<void> {
+  if (isDesktopNativeApp()) {
+    await toggleDesktopFullscreen();
+    syncLiveViewportHeight();
+    notifyPwaListeners();
+    return;
+  }
+  if (isAndroidNativeApp()) {
+    setNativePlayFullscreen(true);
+    syncLiveViewportHeight();
+    notifyPwaListeners();
+    return;
+  }
   if (isFullscreenActive()) {
     await exitFullscreenSafe();
     notifyPwaListeners();
@@ -168,6 +190,10 @@ export async function toggleAppFullscreen(): Promise<void> {
 
 /** Called on Start Match click gesture: smoothly collapses address bar & enters fullscreen on Android mobile */
 export function enterImmersiveTableModeOnMobile(): void {
+  if (isAndroidNativeApp()) {
+    setNativePlayFullscreen(true);
+    return;
+  }
   triggerMobileAddressBarHide();
   if (isMobileTouchBrowser() && canUseFullscreenApi() && !isFullscreenActive()) {
     void requestFullscreenSafe();
@@ -187,7 +213,97 @@ export async function promptNativePwaInstall(): Promise<'accepted' | 'dismissed'
   }
 }
 
-/** Open the cross-platform Mobile App (Android / iOS) & PC Desktop App (Windows / macOS) install guide modal */
+interface LatestNativeDownloads {
+  windowsVer: string;
+  windowsUrl: string;
+  androidVer: string;
+  androidUrl: string;
+}
+
+const RELEASES_FALLBACK_URL = 'https://github.com/Hot6Mania/majong-party/releases/latest';
+const DL_CACHE_KEY = 'mp_latest_native_downloads_v1';
+
+async function fetchLatestNativeDownloads(): Promise<LatestNativeDownloads> {
+  try {
+    const raw = sessionStorage.getItem(DL_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { ts: number; data: LatestNativeDownloads };
+      if (Date.now() - parsed.ts < 10 * 60 * 1000 && parsed.data) {
+        return parsed.data;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const next: LatestNativeDownloads = {
+    windowsVer: '',
+    windowsUrl: '',
+    androidVer: '',
+    androidUrl: '',
+  };
+
+  type GhAsset = { name?: string; browser_download_url?: string };
+  type GhRel = { tag_name?: string; draft?: boolean; prerelease?: boolean; assets?: GhAsset[] };
+
+  const inspect = (rel: GhRel) => {
+    if (!rel || rel.draft || rel.prerelease) return;
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    for (const a of assets) {
+      const name = String(a.name || '');
+      const url = String(a.browser_download_url || '');
+      if (!url) continue;
+      const winM = name.match(/^majong-party-setup-win-v(\d+\.\d+\.\d+)\.exe$/i);
+      if (winM && !next.windowsUrl) {
+        next.windowsVer = winM[1];
+        next.windowsUrl = url;
+      }
+      const apkM = name.match(/^majong-party-v(\d+\.\d+\.\d+)\.apk$/i);
+      if (apkM && !next.androidUrl) {
+        next.androidVer = apkM[1];
+        next.androidUrl = url;
+      }
+    }
+  };
+
+  try {
+    const resp = await fetch('https://api.github.com/repos/Hot6Mania/majong-party/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+    });
+    if (resp.ok) inspect((await resp.json()) as GhRel);
+
+    if (!next.windowsUrl || !next.androidUrl) {
+      const listResp = await fetch(
+        'https://api.github.com/repos/Hot6Mania/majong-party/releases?per_page=30',
+        { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' },
+      );
+      if (listResp.ok) {
+        const list = (await listResp.json()) as GhRel[];
+        if (Array.isArray(list)) {
+          for (const rel of list) {
+            inspect(rel);
+            if (next.windowsUrl && next.androidUrl) break;
+          }
+        }
+      }
+    }
+
+    if (next.windowsUrl || next.androidUrl) {
+      try {
+        sessionStorage.setItem(DL_CACHE_KEY, JSON.stringify({ ts: Date.now(), data: next }));
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // ignore offline errors
+  }
+
+  return next;
+}
+
+/** Open the cross-platform Native PC (.exe) / Android (.apk) & PWA install modal */
 export function openAppInstallModal(): void {
   document.getElementById('mp-app-install-modal')?.remove();
 
@@ -196,29 +312,39 @@ export function openAppInstallModal(): void {
   overlay.className = 'mp-modal-overlay';
 
   const standalone = isStandalonePwa();
-  const nativeReady = canNativePwaInstall();
   const ios = isIosDevice();
   const mobile = isMobileTouchBrowser();
+  let dlInfo: LatestNativeDownloads = {
+    windowsVer: '',
+    windowsUrl: '',
+    androidVer: '',
+    androidUrl: '',
+  };
 
   const renderInner = () => {
     const canInstallNow = canNativePwaInstall();
+    const winHref = dlInfo.windowsUrl || RELEASES_FALLBACK_URL;
+    const apkHref = dlInfo.androidUrl || RELEASES_FALLBACK_URL;
+    const winTag = dlInfo.windowsVer ? `v${dlInfo.windowsVer}` : '최신 버전';
+    const apkTag = dlInfo.androidVer ? `v${dlInfo.androidVer}` : '최신 버전';
+
     const primaryActionHtml = standalone
-      ? `<div class="mp-install-done">✓ 이미 작연 앱(전체화면) 모드로 실행 중이에요!</div>`
+      ? `<div class="mp-install-done">✓ 이미 작연 앱 전체화면 모드로 실행 중이에요!</div>`
       : canInstallNow
-        ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-lg" id="mp-do-pwa-install" style="width:100%">⬇ ${mobile ? '모바일 앱' : 'PC 앱'} 지금 바로 설치하기 (주소창 없는 전체화면)</button>`
+        ? `<button type="button" class="mp-btn mp-btn-lg" id="mp-do-pwa-install" style="width:100%">웹 앱으로 바로 설치하기 · 브라우저 주소창 숨김</button>`
         : ios
           ? `<div class="mp-install-ios-box">
               <strong>iPhone · iPad 전체화면 앱 설치 방법</strong>
               <ol>
-                <li>Safari 하단(또는 상단)의 <b>공유 버튼 (↑)</b>을 누르세요.</li>
-                <li>메뉴에서 <b>「홈 화면에 추가」</b> → <b>「추가」</b>를 누르면 주소창 없는 전체화면 앱으로 실행돼요!</li>
+                <li>Safari 하단 또는 상단의 <b>공유 버튼</b>을 누르세요.</li>
+                <li>메뉴에서 <b>「홈 화면에 추가」</b> → <b>「추가」</b>를 누르면 주소창 없는 전체화면 앱으로 실행돼요.</li>
               </ol>
             </div>`
           : `<div class="mp-install-ios-box">
-              <strong>${mobile ? '모바일' : 'PC'} 앱 설치 방법 (Chrome · Edge · 삼성 인터넷)</strong>
+              <strong>웹 앱으로 설치하기</strong>
               <ol>
-                <li>브라우저 주소창 오른쪽의 <b>앱 설치 아이콘 (⊕ / ⬇)</b> 또는 메뉴(<b>⋮</b>)를 누르세요.</li>
-                <li><b>「작연 설치」</b> 또는 <b>「홈 화면에 추가」</b>를 선택하면 바탕화면·홈화면에 바로 앱이 생성돼요!</li>
+                <li>브라우저 주소창 오른쪽의 <b>앱 설치 아이콘</b> 또는 메뉴를 누르세요.</li>
+                <li><b>「작연 설치」</b>를 선택하면 바탕화면과 홈 화면에 바로 생성돼요.</li>
               </ol>
             </div>`;
 
@@ -226,8 +352,8 @@ export function openAppInstallModal(): void {
       <div class="mp-modal mp-install-modal">
         <div class="mp-modal-head">
           <div>
-            <h3>작연 모바일 · PC 앱 설치</h3>
-            <p class="mp-sub" style="margin:4px 0 0">브라우저 주소창 없이 세로·가로 전체화면과 오프라인 빠른 실행을 지원해요.</p>
+            <h3>작연 PC · 모바일 앱 다운로드</h3>
+            <p class="mp-sub" style="margin:4px 0 0">네이티브 앱은 기기 GPU와 멀티스레드로 AI 추론과 복기가 훨씬 빨라져요.</p>
           </div>
           <button type="button" class="mp-btn mp-btn-sm" id="mp-install-close">닫기</button>
         </div>
@@ -238,27 +364,38 @@ export function openAppInstallModal(): void {
             <strong>작연 (雀宴 · Mahjong Party)</strong>
             <span>국표마작 로컬 딥러닝 AI 대국 · 실시간 코칭 · 패보 복기</span>
             <div class="mp-install-chips">
-              <span>주소창 숨김 전체화면</span>
-              <span>세로 · 가로 자동 대응</span>
-              <span>오프라인 모델 캐시</span>
+              <span>네이티브 고속 AI 추론</span>
+              <span>자동 업데이트 지원</span>
+              <span>주소창 없는 전체화면</span>
             </div>
           </div>
+        </div>
+
+        <div class="mp-install-native-row">
+          <a class="mp-btn mp-btn-primary mp-btn-lg mp-install-dl-btn ${!mobile && !ios ? 'is-featured' : ''}" href="${winHref}" target="_blank" rel="noopener noreferrer">
+            <span>Windows PC 앱 다운로드</span>
+            <small>${winTag} · .exe · GPU/멀티스레드 가속</small>
+          </a>
+          <a class="mp-btn ${mobile && !ios ? 'mp-btn-primary' : ''} mp-btn-lg mp-install-dl-btn ${mobile && !ios ? 'is-featured' : ''}" href="${apkHref}" target="_blank" rel="noopener noreferrer">
+            <span>Android 앱 다운로드</span>
+            <small>${apkTag} · .apk · 자동 업데이트 · 고속 AI</small>
+          </a>
         </div>
 
         <div class="mp-install-primary">${primaryActionHtml}</div>
 
         <div class="mp-install-grid">
           <div class="mp-install-card ${!mobile && !ios ? 'is-current' : ''}">
-            <b>PC 앱 (Windows · macOS)</b>
-            <p>Chrome / Edge에서 설치하면 별도 창과 작업표시줄·독 아이콘으로 네이티브 PC 앱처럼 실행돼요.</p>
+            <b>Windows PC 앱</b>
+            <p>DirectML GPU와 멀티스레드 CPU로 웹보다 최대 20배 빠르게 AI가 생각하고, 새 버전도 앱 안에서 바로 업데이트돼요.</p>
           </div>
           <div class="mp-install-card ${mobile && !ios ? 'is-current' : ''}">
             <b>Android 앱</b>
-            <p>Chrome / 삼성 인터넷에서 설치하면 홈화면에 추가되고 상·하단 바 없는 전체화면으로 플레이해요.</p>
+            <p>기기에 최적화된 고속 AI 추론과 주소창 없는 몰입 전체화면을 지원하며, 작은 변경은 재설치 없이 바로 반영돼요.</p>
           </div>
           <div class="mp-install-card ${ios ? 'is-current' : ''}">
-            <b>iOS 앱 (iPhone · iPad)</b>
-            <p>Safari 공유(↑) → 「홈 화면에 추가」로 설치하면 Safari 주소창이 완전히 사라져요.</p>
+            <b>iOS 홈 화면 앱</b>
+            <p>Safari 공유 메뉴에서 「홈 화면에 추가」를 누르면 주소창 없는 전체화면 앱으로 쾌적하게 플레이할 수 있어요.</p>
           </div>
         </div>
 
@@ -289,6 +426,14 @@ export function openAppInstallModal(): void {
   });
   renderInner();
   document.body.appendChild(overlay);
+
+  void fetchLatestNativeDownloads().then((res) => {
+    if (!document.getElementById('mp-app-install-modal')) return;
+    if (res.windowsUrl || res.androidUrl) {
+      dlInfo = res;
+      renderInner();
+    }
+  });
 }
 
 /** Initialize live viewport sync, address-bar trick, fullscreen listeners, & PWA Service Worker */
@@ -353,8 +498,9 @@ export function initMobileViewportAndPwa(): void {
     notifyPwaListeners();
   });
 
-  // Register lightweight PWA Service Worker
-  if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+  // Register lightweight PWA Service Worker ONLY on web browsers (never inside native WebViews,
+  // where `WebBundleManager` OTA or Tauri handles asset freshness directly)
+  if ('serviceWorker' in navigator && window.location.protocol === 'https:' && !isNativeApp()) {
     window.addEventListener('load', () => {
       void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
     });

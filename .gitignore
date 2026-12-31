@@ -13,3 +13,16 @@ AGENTS.md
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Native Desktop (Tauri) & Android build artifacts
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/www/
+android/local.properties
+*.apk
+*.aab
+*.jks
+*.keystore

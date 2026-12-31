@@ -4,6 +4,13 @@
  * inside the browser, plus checks pre-prepared `/models/<filename>` static files.
  */
 
+import {
+  deleteNativeModelFile,
+  downloadOfficialModelToNativeDisk,
+  isNativeApp,
+  listNativeModelFiles,
+  syncCustomModelToNativeDisk,
+} from '../native/androidBridge.ts';
 import type { McrAiEngineKind, McrModelCatalogEntry } from './mcrModelCatalog.ts';
 
 const IDB_NAME = 'mahjong-party-model-vault';
@@ -17,7 +24,7 @@ export interface StoredModelFileMeta {
   fileName: string;
   sizeBytes: number;
   sha256: string;
-  storedIn: 'opfs' | 'idb';
+  storedIn: 'opfs' | 'idb' | 'native';
   savedAt: number;
   customModelId?: string;
   customName?: string;
@@ -71,21 +78,29 @@ export async function saveModelBytesToVault(
   extra?: { customModelId?: string; customName?: string; customEngine?: McrAiEngineKind },
 ): Promise<StoredModelFileMeta> {
   const hash = await sha256Hex(bytes);
-  let storedIn: 'opfs' | 'idb' = 'idb';
+  let storedIn: 'opfs' | 'idb' | 'native' = 'idb';
 
-  const opfsDir = await getOpfsDir();
-  if (opfsDir) {
-    try {
-      const safeName = key.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const fh = await opfsDir.getFileHandle(safeName, { create: true });
-      const writable = await fh.createWritable();
-      const copy = new Uint8Array(bytes.byteLength);
-      copy.set(bytes);
-      await writable.write(copy.buffer);
-      await writable.close();
-      storedIn = 'opfs';
-    } catch {
-      storedIn = 'idb';
+  if (isNativeApp() && fileName.endsWith('.onnx')) {
+    const safeDiskName = key.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const ok = await syncCustomModelToNativeDisk(safeDiskName, bytes);
+    if (ok) storedIn = 'native';
+  }
+
+  if (storedIn !== 'native') {
+    const opfsDir = await getOpfsDir();
+    if (opfsDir) {
+      try {
+        const safeName = key.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const fh = await opfsDir.getFileHandle(safeName, { create: true });
+        const writable = await fh.createWritable();
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        await writable.write(copy.buffer);
+        await writable.close();
+        storedIn = 'opfs';
+      } catch {
+        storedIn = 'idb';
+      }
     }
   }
 
@@ -152,17 +167,46 @@ export async function loadModelBytesFromVault(key: string): Promise<Uint8Array |
 }
 
 export async function listVaultModels(): Promise<StoredModelFileMeta[]> {
-  if (typeof indexedDB === 'undefined') return [];
-  const db = await openVaultDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(META_STORE, 'readonly');
-    const req = tx.objectStore(META_STORE).getAll();
-    req.onsuccess = () => resolve((req.result as StoredModelFileMeta[]) ?? []);
-    req.onerror = () => reject(req.error);
-  });
+  const idbList: StoredModelFileMeta[] =
+    typeof indexedDB === 'undefined'
+      ? []
+      : await (async () => {
+          const db = await openVaultDb();
+          return new Promise<StoredModelFileMeta[]>((resolve, reject) => {
+            const tx = db.transaction(META_STORE, 'readonly');
+            const req = tx.objectStore(META_STORE).getAll();
+            req.onsuccess = () => resolve((req.result as StoredModelFileMeta[]) ?? []);
+            req.onerror = () => reject(req.error);
+          });
+        })();
+
+  if (!isNativeApp()) return idbList;
+
+  const nativeFiles = await listNativeModelFiles();
+  if (nativeFiles.length === 0) return idbList;
+
+  const byKey = new Map<string, StoredModelFileMeta>();
+  for (const item of idbList) byKey.set(item.key, item);
+  for (const nf of nativeFiles) {
+    if (!byKey.has(nf.fileName)) {
+      byKey.set(nf.fileName, {
+        key: nf.fileName,
+        fileName: nf.fileName,
+        sizeBytes: nf.sizeBytes,
+        sha256: '',
+        storedIn: 'native',
+        savedAt: nf.modifiedAt || Date.now(),
+      });
+    }
+  }
+  return Array.from(byKey.values());
 }
 
 export async function deleteVaultModel(key: string): Promise<void> {
+  if (isNativeApp()) {
+    const safeDiskName = key.replace(/[^a-zA-Z0-9._-]/g, '_');
+    await deleteNativeModelFile(safeDiskName);
+  }
   if (typeof indexedDB === 'undefined') return;
   const opfsDir = await getOpfsDir();
   if (opfsDir) {
@@ -229,6 +273,33 @@ export async function downloadRemoteModelToVault(
   for (let i = 0; i < urls.length; i++) {
     const url = urls[i];
     const targetFileName = entry.localFiles[i] || url.split('/').pop() || `${entry.id}_${i}.onnx`;
+
+    // Fast zero-copy direct streaming to native OS filesystem (`models/<fileName>`)
+    if (isNativeApp() && targetFileName.endsWith('.onnx')) {
+      const dl = await downloadOfficialModelToNativeDisk(targetFileName, (loaded, total) => {
+        onProgress?.(loaded, total || entry.sizeBytes, i + 1, urls.length);
+      });
+      const meta: StoredModelFileMeta = {
+        key: targetFileName,
+        fileName: targetFileName,
+        sizeBytes: dl.sizeBytes,
+        sha256: dl.sha256,
+        storedIn: 'native',
+        savedAt: Date.now(),
+      };
+      if (typeof indexedDB !== 'undefined') {
+        const db = await openVaultDb();
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(META_STORE, 'readwrite');
+          tx.objectStore(META_STORE).put(meta);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+      saved.push(meta);
+      continue;
+    }
+
     const resp = await fetch(url);
     if (!resp.ok || !resp.body) {
       throw new Error(`다운로드 실패 (${resp.status}): ${targetFileName}`);

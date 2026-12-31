@@ -16,7 +16,24 @@ import {
 } from '../storage/activeMatchCheckpoint.ts';
 import { type SavedMatchRecord, saveMatchRecord } from '../storage/matchHistory.ts';
 import { DEFAULT_COACH_MODEL_ID, isCoachAndReviewAllowedModelId } from '../storage/mcrModelCatalog.ts';
+import {
+  checkNativeUpdate,
+  getNativeAppInfo,
+  getNativeUpdateDownloadState,
+  isNativeApp,
+  isSelfUpdateEnabled,
+  type NativeUpdateDownloadState,
+  type NativeUpdateInfo,
+  registerNativeBackHandler,
+  subscribeNativeUpdateState,
+} from '../native/androidBridge.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
+import {
+  renderBackgroundUpdateBanner,
+  showNativeToast,
+  showNativeUpdateModal,
+  syncOpenUpdateModalState,
+} from './updateModal.ts';
 import { renderHistoryView } from './historyView.ts';
 import { type StartMatchPayload, loadLobbyPrefs, renderLobbyView } from './lobbyView.ts';
 import {
@@ -53,6 +70,8 @@ export class MahjongPartyApp {
   private paipuInitialRoundIdx: number | undefined = undefined;
   private resumingActiveMatch = false;
   private darkTheme = true;
+  private availableUpdate: NativeUpdateInfo | null = null;
+  private nativeUpdateState: NativeUpdateDownloadState | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -81,8 +100,113 @@ export class MahjongPartyApp {
         (this.activeTab === 'play' && this.activeSession !== null) || this.activeTab === 'paipu';
       if (!inFullStage) this.updateTopbarInstallBtn();
     });
+    if (isNativeApp()) {
+      this.nativeUpdateState = getNativeUpdateDownloadState();
+      if (this.nativeUpdateState && this.nativeUpdateState.state !== 'idle') {
+        renderBackgroundUpdateBanner(this.nativeUpdateState, showNativeToast);
+      }
+      subscribeNativeUpdateState((st) => {
+        this.nativeUpdateState = st;
+        syncOpenUpdateModalState(st);
+        renderBackgroundUpdateBanner(st, showNativeToast);
+      });
+      registerNativeBackHandler(() => this.handleAndroidBack());
+      void this.checkNativeUpdateOnLaunch();
+    }
     this.renderShell();
     void this.renderActiveTab();
+  }
+
+  private handleAndroidBack(): 'handled' | 'root' {
+    // 1. Dismiss topmost modal overlay if open
+    const modals = document.querySelectorAll('.mp-modal-overlay');
+    if (modals.length > 0) {
+      modals[modals.length - 1].remove();
+      return 'handled';
+    }
+    // 2. Return from paipu viewer
+    if (this.activeTab === 'paipu') {
+      this.activePaipuCtrl?.dispose();
+      this.activePaipuCtrl = null;
+      this.activeTab = this.paipuReturnTab;
+      if (this.activeTab === 'play' && this.activeSession && this.activePayload) {
+        this.resumingActiveMatch = true;
+      }
+      this.renderShell();
+      void this.renderActiveTab();
+      return 'handled';
+    }
+    // 3. Return from in-progress table to lobby while preserving checkpoint
+    if (this.activeTab === 'play' && this.activeSession) {
+      const isFinished = this.activeSession.getSnapshot().phase === 'match_end';
+      this.closeActiveMatch({ keepCheckpoint: !isFinished });
+      if (!isFinished) markActiveMatchInTable(false);
+      this.renderShell();
+      void this.renderActiveTab();
+      return 'handled';
+    }
+    // 4. Switch secondary tabs back to play lobby
+    if (this.activeTab !== 'play') {
+      this.switchTab('play');
+      return 'handled';
+    }
+    return 'root';
+  }
+
+  private async checkNativeUpdateOnLaunch(): Promise<void> {
+    if (!isSelfUpdateEnabled()) return;
+    try {
+      const info = await checkNativeUpdate();
+      this.availableUpdate = info;
+      this.updateNativeUpdateBtn();
+      if (!info.hasUpdate || (!info.apkUrl && !info.otaUrl)) return;
+      showNativeUpdateModal({
+        info,
+        cachedBgState: this.nativeUpdateState,
+        onToast: showNativeToast,
+      });
+    } catch {
+      // Silent on offline startup
+    }
+  }
+
+  private updateNativeUpdateBtn(): void {
+    const btn = this.root.querySelector<HTMLButtonElement>('#nav-update-btn');
+    if (!btn) return;
+    const hasNew = Boolean(this.availableUpdate?.hasUpdate);
+    btn.classList.toggle('is-has-update', hasNew);
+    btn.textContent = hasNew
+      ? `업데이트 v${this.availableUpdate!.latestVersion}`
+      : '업데이트 확인';
+  }
+
+  private async triggerManualUpdateCheck(): Promise<void> {
+    if (!isSelfUpdateEnabled()) return;
+    if (this.availableUpdate?.hasUpdate && (this.availableUpdate.apkUrl || this.availableUpdate.otaUrl)) {
+      showNativeUpdateModal({
+        info: this.availableUpdate,
+        cachedBgState: this.nativeUpdateState,
+        onToast: showNativeToast,
+      });
+      return;
+    }
+    showNativeToast('새 버전을 확인하고 있어요…');
+    try {
+      const info = await checkNativeUpdate();
+      this.availableUpdate = info;
+      this.updateNativeUpdateBtn();
+      if (info.hasUpdate && (info.apkUrl || info.otaUrl)) {
+        showNativeUpdateModal({
+          info,
+          cachedBgState: this.nativeUpdateState,
+          onToast: showNativeToast,
+        });
+      } else {
+        showNativeToast(`현재 최신 버전(v${info.currentVersion})이에요.`);
+      }
+    } catch (err) {
+      showNativeToast(err instanceof Error ? err.message : '업데이트 확인에 실패했어요.');
+    }
   }
 
   private updateTopbarInstallBtn(): void {
@@ -128,7 +252,16 @@ export class MahjongPartyApp {
               <button class="mp-nav-btn" id="nav-yaku-btn">역 도감</button>
             </nav>
             <div class="mp-topbar-right">
-              <button class="mp-btn mp-btn-sm mp-btn-install ${canNativePwaInstall() ? 'is-ready' : ''}" id="nav-install-btn" ${isStandalonePwa() ? 'hidden' : ''} title="모바일 앱(Android/iOS) · PC 앱 설치 (주소창 없는 전체화면)">${canNativePwaInstall() ? '⬇ 앱 설치' : '앱 설치'}</button>
+              ${
+                isNativeApp() && isSelfUpdateEnabled()
+                  ? `<button class="mp-btn mp-btn-sm mp-btn-update ${this.availableUpdate?.hasUpdate ? 'is-has-update' : ''}" id="nav-update-btn" title="앱 업데이트 확인">${
+                      this.availableUpdate?.hasUpdate
+                        ? `업데이트 v${this.availableUpdate.latestVersion}`
+                        : '업데이트 확인'
+                    }</button>`
+                  : ''
+              }
+              <button class="mp-btn mp-btn-sm mp-btn-install ${canNativePwaInstall() ? 'is-ready' : ''}" id="nav-install-btn" ${isStandalonePwa() ? 'hidden' : ''} title="PC(.exe) · 모바일(.apk) · 웹 앱 설치">${canNativePwaInstall() ? '⬇ 앱 설치' : '앱 설치'}</button>
               <button class="mp-btn mp-btn-sm" id="nav-feedback-btn" title="버그 제보 및 기능 건의 (Discord 전달)">피드백</button>
               <button class="mp-icon-btn mp-theme-btn" id="nav-theme-btn" title="${this.darkTheme ? '라이트 모드로 전환' : '다크 모드로 전환'}" aria-label="테마 전환">
                 ${this.darkTheme ? SVG_SUN : SVG_MOON}
@@ -138,7 +271,11 @@ export class MahjongPartyApp {
         </header>
         <main class="mp-main" id="mp-main"></main>
         <footer class="mp-footer" ${inFullStage ? 'hidden' : ''}>
-          <span>작연 (雀宴 · Mahjong Party) · 로컬 국표마작 AI 대국</span>
+          <span>작연 (雀宴 · Mahjong Party) · 로컬 국표마작 AI 대국${
+            getNativeAppInfo()
+              ? ` · v${getNativeAppInfo()!.versionName} · ⚡ ${getNativeAppInfo()!.providerLabel}`
+              : ''
+          }</span>
           <div class="mp-footer-links">
             <button type="button" class="mp-link-btn" id="footer-feedback-btn">피드백/건의</button>
             <a href="https://github.com/Hot6Mania/majong-party" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -161,6 +298,9 @@ export class MahjongPartyApp {
     };
     this.root.querySelector('#nav-install-btn')?.addEventListener('click', () => {
       openAppInstallModal();
+    });
+    this.root.querySelector('#nav-update-btn')?.addEventListener('click', () => {
+      void this.triggerManualUpdateCheck();
     });
     this.root.querySelector('#nav-feedback-btn')?.addEventListener('click', handleFeedback);
     this.root.querySelector('#footer-feedback-btn')?.addEventListener('click', handleFeedback);

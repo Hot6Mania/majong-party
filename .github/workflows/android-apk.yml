@@ -1,0 +1,238 @@
+name: Build Android APK & Web OTA
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'App versionName (leave empty to auto-bump latest vX.Y.Z tag)'
+        required: false
+        default: ''
+      publish_release:
+        description: 'Publish as GitHub Release (enables in-app OTA & APK self-updater)'
+        type: boolean
+        required: false
+        default: true
+
+concurrency:
+  group: android-apk-${{ github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  check-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.filter.outputs.should_build }}
+    steps:
+      - name: Checkout shallow history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Skip Android build for Windows-only commits on main
+        id: filter
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" != "push" ]] || [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)"
+          if [[ -z "$CHANGED" ]]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          NON_WIN="$(echo "$CHANGED" | grep -vE '^(desktop/|RELEASE_NOTES_WINDOWS\.md$|\.github/workflows/windows-app\.yml$)' || true)"
+          if [[ -n "$NON_WIN" ]]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only Windows files changed; skipping Android APK build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-apk:
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Test & build web bundle into Android assets/www
+        run: |
+          npm ci
+          npm test
+          npm run build
+          rm -rf android/app/src/main/assets/www
+          mkdir -p android/app/src/main/assets/www
+          cp -r dist/* android/app/src/main/assets/www/
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Resolve version & NATIVE_REV
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version_name }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            V="${GITHUB_REF#refs/tags/v}"
+          elif [[ -n "${INPUT_VERSION}" ]]; then
+            V="${INPUT_VERSION#v}"
+            V="${V#V}"
+          else
+            EXISTING_HEAD_TAG="$(git tag --points-at HEAD --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+            if [[ -n "$EXISTING_HEAD_TAG" ]]; then
+              V="${EXISTING_HEAD_TAG#v}"
+            else
+              LATEST_TAG="$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+              if [[ -n "$LATEST_TAG" ]]; then
+                BASE="${LATEST_TAG#v}"
+                IFS='.' read -r MAJ MIN PAT <<< "$BASE"
+                V="${MAJ}.${MIN}.$((PAT + 1))"
+              else
+                V="1.0.0"
+              fi
+            fi
+          fi
+          [[ "$V" =~ ^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$ ]] || { echo "Expected X.Y.Z"; exit 1; }
+          CODE=$((10000 + GITHUB_RUN_NUMBER))
+          NATIVE_REV="$(
+            git ls-files \
+              android/app/src/main/java \
+              android/app/src/main/res \
+              android/app/src/main/AndroidManifest.xml \
+              android/app/build.gradle.kts \
+            | LC_ALL=C sort -u \
+            | while IFS= read -r f; do
+                [ -f "$f" ] && sha256sum "$f"
+              done \
+            | sha256sum | cut -c1-16
+          )"
+          echo "Resolved version: v${V} (versionCode=${CODE}, nativeRev=${NATIVE_REV})"
+          echo "name=$V" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "native_rev=$NATIVE_REV" >> "$GITHUB_OUTPUT"
+          if [[ -s RELEASE_NOTES.md ]]; then
+            cp RELEASE_NOTES.md release-notes.md
+          else
+            echo "- 앱 기능 개선 및 안정화" > release-notes.md
+          fi
+
+      - name: Decode optional release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            umask 077
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.jks"
+            echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not configured; signing APK with fallback debug key."
+          fi
+
+      - name: Run Android unit tests & build Direct APK + Web OTA bundle
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle testDirectDebugUnitTest assembleDirectRelease \
+            -PAPP_VERSION_NAME="${{ steps.ver.outputs.name }}" \
+            -PAPP_VERSION_CODE="${{ steps.ver.outputs.code }}" \
+            -PNATIVE_REV="${{ steps.ver.outputs.native_rev }}"
+          cp app/build/outputs/apk/direct/release/app-direct-release.apk "../majong-party-v${{ steps.ver.outputs.name }}.apk"
+          (cd ../dist && zip -qr "../majong-party-web-v${{ steps.ver.outputs.name }}-n${{ steps.ver.outputs.native_rev }}.zip" .)
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: majong-party-v${{ steps.ver.outputs.name }}-apk
+          path: majong-party-v${{ steps.ver.outputs.name }}.apk
+
+      - name: Fetch latest Windows installer to mirror on Latest Release
+        id: win_mirror
+        if: github.event_name == 'push' || inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const repo = process.env.GITHUB_REPOSITORY;
+            const tok = process.env.GH_TOKEN;
+            const headers = { Accept: "application/vnd.github+json", Authorization: `Bearer ${tok}`, "User-Agent": "majong-party-ci" };
+            const cmp = (a, b) => {
+              const pa = a.replace(/^win-v/i, "").split(".").map(x => parseInt(x, 10) || 0);
+              const pb = b.replace(/^win-v/i, "").split(".").map(x => parseInt(x, 10) || 0);
+              for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+                const d = (pa[i] || 0) - (pb[i] || 0);
+                if (d !== 0) return d;
+              }
+              return 0;
+            };
+            (async () => {
+              let best = null;
+              for (let page = 1; page <= 5; page++) {
+                const r = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=100&page=${page}`, { headers });
+                if (!r.ok) break;
+                const list = await r.json();
+                if (!Array.isArray(list) || !list.length) break;
+                for (const rel of list) {
+                  if (rel.draft || rel.prerelease) continue;
+                  const tag = String(rel.tag_name || "");
+                  if (!/^win-v\d+\.\d+\.\d+$/.test(tag)) continue;
+                  const exe = (rel.assets || []).find(a => String(a.name || "").toLowerCase().endsWith(".exe"));
+                  if (exe && (!best || cmp(tag, best.tag) > 0)) {
+                    best = { tag, name: exe.name, url: exe.browser_download_url };
+                  }
+                }
+                if (list.length < 100) break;
+              }
+              if (!best) {
+                console.log("No win-v* release found to mirror.");
+                return;
+              }
+              console.log("Mirroring latest Windows installer:", best.tag, best.name);
+              const dl = await fetch(best.url, { headers: { Authorization: `Bearer ${tok}`, "User-Agent": "majong-party-ci" } });
+              if (!dl.ok) throw new Error(`Failed to download ${best.name}: HTTP ${dl.status}`);
+              const buf = Buffer.from(await dl.arrayBuffer());
+              fs.writeFileSync(best.name, buf);
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `file=${best.name}\n`);
+            })().catch(e => { console.error(e); process.exit(0); });
+          '
+
+      - name: Publish GitHub Release (in-app OTA/APK self-updater + mirrored Windows EXE)
+        if: github.event_name == 'push' || inputs.publish_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          name: 작연 v${{ steps.ver.outputs.name }}
+          body_path: release-notes.md
+          generate_release_notes: false
+          files: |
+            majong-party-v${{ steps.ver.outputs.name }}.apk
+            majong-party-web-v${{ steps.ver.outputs.name }}-n${{ steps.ver.outputs.native_rev }}.zip
+            ${{ steps.win_mirror.outputs.file }}

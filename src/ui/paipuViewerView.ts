@@ -10,7 +10,9 @@
  *    inspect Top-1/Top-3 agreement, grade, candidate bars, and jump between blunders.
  */
 
-import { WIND_CHARS, WIND_NAMES_KO, tileIdToCode, tileNameKo } from '../mcr/tiles.ts';
+import { buildScoreHand } from '../mcr/mcrGame.ts';
+import { MINIMUM_HU_SCORE, evaluateTenpaiWaits } from '../mcr/tenpaiCalculator.ts';
+import { TileId, WIND_CHARS, WIND_NAMES_KO, tileNameKo } from '../mcr/tiles.ts';
 import { YAKU_INFO_MAP } from '../mcr/yakuCatalog.ts';
 import {
   attachBoard2DScaler,
@@ -77,14 +79,17 @@ export class PaipuViewerController {
   private stepIdx = 0;
   private appearancePrefs: TableAppearancePrefs = loadTableAppearance();
   private toolbarOpen = true;
-  private showWallOpen = false; // `패산` button: reveals all 4 hands + remaining wall summary
+  private showWallOpen = false; // `패산` 모달 오버레이
+  private showAllHands = false; // 우측 패널: 손패 표시 (다른 사람 손패 전부 표시) — 기본 끔
+  private showDealInTiles = false; // 우측 패널: 방총패 표시 — 기본 끔
+  private showNicknames = true; // 우측 패널: 닉네임 표시 — 기본 켜짐
   private showRoundPicker = false;
   private showReviewDrawer = true;
   private focusPlayerIdx: number;
 
   private playing = false;
   private playTimer: ReturnType<typeof setInterval> | null = null;
-  private fxEnabled = true;
+  private fxEnabled = false; // 우측 패널: 연출 재생 — 기본 끔
 
   private persistent3dCanvas: HTMLCanvasElement | null = null;
   private renderer3d: McrTable3DRenderer | null = null;
@@ -119,9 +124,15 @@ export class PaipuViewerController {
     this.reviewResult = initialReview ?? match.aiReview ?? null;
     this.backLabel = options?.backLabel ?? '← 돌아가기';
     try {
-      this.fxEnabled = localStorage.getItem('mahjong_party_paipu_fx_v1') !== '0';
+      this.fxEnabled = localStorage.getItem('mahjong_party_paipu_fx_v2') === '1';
+      this.showAllHands = localStorage.getItem('mahjong_party_paipu_hands_v1') === '1';
+      this.showDealInTiles = localStorage.getItem('mahjong_party_paipu_dealin_v1') === '1';
+      this.showNicknames = localStorage.getItem('mahjong_party_paipu_nicks_v1') !== '0';
     } catch {
-      this.fxEnabled = true;
+      this.fxEnabled = false;
+      this.showAllHands = false;
+      this.showDealInTiles = false;
+      this.showNicknames = true;
     }
     const human = match.players.find((p) => p.isHuman);
     this.focusPlayerIdx = human ? human.playerIdx : 0;
@@ -625,7 +636,46 @@ export class PaipuViewerController {
     `;
   }
 
-  private renderReviewBarHtml(): string {
+  private computeRealDealInMap(
+    frame: ReplayStepFrame,
+    viewerSeat: number,
+    roundWind: number,
+  ): Map<number, Array<{ seat: number; fan: number }>> {
+    const map = new Map<number, Array<{ seat: number; fan: number }>>();
+    if (!this.showDealInTiles || frame.state.isEnd) return map;
+
+    const vis = new Array<number>(34).fill(0);
+    for (let s = 0; s < 4; s++) {
+      for (const rv of frame.state.rivers[s]) {
+        if (!rv.claimed && rv.tile >= 0 && rv.tile < 34) vis[rv.tile]++;
+      }
+      for (const m of frame.state.melds[s]) {
+        for (const t of m.tiles) {
+          if (t >= 0 && t < 34) vis[t]++;
+        }
+      }
+    }
+
+    for (let s = 0; s < 4; s++) {
+      if (s === viewerSeat) continue;
+      const conc = frame.state.hands[s];
+      const melds = frame.state.melds[s];
+      // Waiting opponent has 13 - 3 * melds.length concealed tiles
+      if (conc.length + melds.length * 3 !== 13) continue;
+      const scoreHand = buildScoreHand(conc, melds);
+      const waits = evaluateTenpaiWaits(scoreHand, vis, TileId.E + s, TileId.E + roundWind);
+      for (const w of waits) {
+        if (!w.canRonHu || w.ronScore.totalScore < MINIMUM_HU_SCORE) continue;
+        const arr = map.get(w.tile) ?? [];
+        arr.push({ seat: s, fan: w.ronScore.totalScore });
+        map.set(w.tile, arr);
+      }
+    }
+    return map;
+  }
+
+  private renderSidePanelHtml(): string {
+    if (!this.showReviewDrawer) return '';
     const dec = this.getCurrentReviewedDecision();
     const rev = this.reviewResult;
 
@@ -641,19 +691,20 @@ export class PaipuViewerController {
           <span class="rv-grade grade-${rev.grade.replace('+', 'p')}">${rev.grade}</span>
           <span>일치율 <b>${rev.top1Rate.toFixed(1)}%</b></span>
           <span>Top-3 <b>${rev.top3Rate.toFixed(1)}%</b></span>
-          ${rev.avgEvLoss !== undefined ? `<span>평균 EV 손실 <b>-${rev.avgEvLoss.toFixed(2)}점</b></span>` : ''}
+          ${rev.avgEvLoss !== undefined ? `<span>EV 손실 <b>-${rev.avgEvLoss.toFixed(2)}점</b></span>` : ''}
           <span>악수 <b>${rev.blunderCount}</b></span>
+        </div>
+        <div class="rv-blunder-nav">
           <button class="mp-btn mp-btn-sm" id="rv-prev-blunder">◀ 이전 악수</button>
           <button class="mp-btn mp-btn-sm" id="rv-next-blunder">다음 악수 ▶</button>
         </div>`
       : '';
 
-    // Round EV / Blunder Mini Timeline SVG Chart
     const roundDecs = rev ? rev.decisions.filter((d) => d.roundIndex === this.roundIdx) : [];
     let chartHtml = '';
     if (roundDecs.length >= 2) {
-      const W = 420;
-      const H = 44;
+      const W = 320;
+      const H = 48;
       const vals = roundDecs.map((d) => d.stateEval?.valueEv ?? d.bestEv ?? (d.actualProb * 20 - 10));
       const minV = Math.min(-8, ...vals);
       const maxV = Math.max(8, ...vals);
@@ -700,7 +751,7 @@ export class PaipuViewerController {
             <span>실제: <b>${esc(dec.actualLabel)}</b> ${Math.round(dec.actualProb * 100)}%</span>
             <span>AI 추천: <b>${esc(dec.aiTopLabel)}</b> ${Math.round(dec.aiTopProb * 100)}%</span>
             ${dec.evLoss !== undefined && dec.evLoss >= 0.3 ? `<span class="rv-metric-pill is-neg">EV -${dec.evLoss.toFixed(1)}점</span>` : ''}
-            ${dec.actualDealIn !== undefined ? `<span class="rv-metric-pill ${dec.actualDealIn >= 0.07 ? 'is-neg' : ''}">방총 ${(dec.actualDealIn * 100).toFixed(1)}%</span>` : ''}
+            ${this.showDealInTiles && dec.actualDealIn !== undefined ? `<span class="rv-metric-pill ${dec.actualDealIn >= 0.07 ? 'is-neg' : ''}">방총 ${(dec.actualDealIn * 100).toFixed(1)}%</span>` : ''}
             ${dec.bestEightFan !== undefined ? `<span class="rv-metric-pill is-ok">8점 달성 ${Math.round(dec.bestEightFan * 100)}%</span>` : ''}
           </div>
           ${dec.explanationKo ? `<div class="rv-auto-explain">${esc(dec.explanationKo)}</div>` : ''}
@@ -710,7 +761,9 @@ export class PaipuViewerController {
               .map((c, i) => {
                 const subMetrics: string[] = [];
                 if (c.ev !== undefined) subMetrics.push(`EV ${c.ev >= 0 ? `+${c.ev.toFixed(1)}` : c.ev.toFixed(1)}`);
-                if (c.dealInProb !== undefined) subMetrics.push(`방총 ${(c.dealInProb * 100).toFixed(1)}%`);
+                if (this.showDealInTiles && c.dealInProb !== undefined) {
+                  subMetrics.push(`방총 ${(c.dealInProb * 100).toFixed(1)}%`);
+                }
                 if (c.eightFanProb !== undefined) subMetrics.push(`8점 ${Math.round(c.eightFanProb * 100)}%`);
                 const fanMini = c.fanBuckets
                   ? `<div class="rv-fan-mini" title="예상 타점 구간 (8~15 / 16~23 / 24~31 / 32+)">${c.fanBuckets
@@ -728,37 +781,77 @@ export class PaipuViewerController {
           </div>
         </div>`
       : rev
-        ? `<div class="rv-step-empty">현재 스텝은 분석 대상 타패·후로 국면이 아닙니다. 좌우 화살표나 악수 이동 버튼으로 이동하세요.</div>`
+        ? `<div class="rv-step-empty">현재 스텝은 분석 대상 타패·후로 국면이 아니에요. 좌우 화살표나 악수 이동 버튼으로 이동해 보세요.</div>`
         : '';
-
-    if (!this.showReviewDrawer) return '';
 
     const hasNeuralModel = this.availableModels.length > 0;
     const controlsHtml = hasNeuralModel
       ? `
-          <select id="rv-model-sel" class="mp-select rv-sel">${modelOpts}</select>
-          <button class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing ? 'disabled' : ''}>
-            ${this.reviewing ? 'AI 복기 중...' : rev ? '다시 복기' : 'AI 복기 실행'}
-          </button>
-          <span id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText)}</span>
+          <div class="rv-ai-run-row">
+            <select id="rv-model-sel" class="mp-select rv-sel">${modelOpts}</select>
+            <button class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing ? 'disabled' : ''}>
+              ${this.reviewing ? '복기 중…' : rev ? '다시 복기' : 'AI 복기 실행'}
+            </button>
+          </div>
+          ${this.reviewProgressText ? `<div id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText)}</div>` : '<div id="rv-progress-txt" class="rv-prog-txt"></div>'}
           ${summaryHtml}
         `
       : `
-          <span class="rv-need-neural-msg">AI 복기는 딥러닝 모델 전용이에요 (초급·중급 기초 봇 복기 불가)</span>
+          <span class="rv-need-neural-msg">AI 복기는 딥러닝 모델 전용이에요.</span>
           <button class="mp-btn mp-btn-sm mp-btn-primary" id="rv-dl-mars-btn" ${this.downloadingReviewModel ? 'disabled' : ''}>
-            ${this.downloadingReviewModel ? 'Mars-PPO 다운로드 중...' : '⬇ Mars-PPO (10.6 MB) 바로 받기'}
+            ${this.downloadingReviewModel ? 'Mars-PPO 다운로드 중…' : '⬇ Mars-PPO (10.6 MB) 바로 받기'}
           </button>
           <span id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText)}</span>
         `;
 
     return `
-      <div class="rv-ai-panel">
-        <div class="rv-ai-controls">
-          ${controlsHtml}
+      <aside class="rv-side-panel" aria-label="패보 보기 설정 및 AI 복기">
+        <div class="rv-side-card">
+          <div class="rv-side-head">
+            <b>표시 옵션</b>
+            <span class="rv-side-hint">닉네임 뱃지를 누르면 시점이 전환돼요</span>
+          </div>
+          <div class="rv-opt-list">
+            <label class="rv-opt-row">
+              <div class="rv-opt-copy">
+                <b>손패 표시</b>
+                <span>다른 사람 손패 전부 표시</span>
+              </div>
+              <input type="checkbox" class="rv-switch" id="rv-opt-hands" ${this.showAllHands ? 'checked' : ''} />
+            </label>
+            <label class="rv-opt-row">
+              <div class="rv-opt-copy">
+                <b>방총패 표시</b>
+                <span>상대 8점+ 텐파이 방총패 및 방총률 표시</span>
+              </div>
+              <input type="checkbox" class="rv-switch" id="rv-opt-dealin" ${this.showDealInTiles ? 'checked' : ''} />
+            </label>
+            <label class="rv-opt-row">
+              <div class="rv-opt-copy">
+                <b>연출 재생</b>
+                <span>타패 · 보화 · 후로 · 화료 연출 재생</span>
+              </div>
+              <input type="checkbox" class="rv-switch" id="rv-opt-fx" ${this.fxEnabled ? 'checked' : ''} />
+            </label>
+            <label class="rv-opt-row">
+              <div class="rv-opt-copy">
+                <b>닉네임 표시</b>
+                <span>탁자 이름표에 플레이어 닉네임 표시</span>
+              </div>
+              <input type="checkbox" class="rv-switch" id="rv-opt-nicks" ${this.showNicknames ? 'checked' : ''} />
+            </label>
+          </div>
         </div>
-        ${chartHtml}
-        ${stepCardHtml}
-      </div>
+
+        <div class="rv-side-card rv-side-ai-card">
+          <div class="rv-side-head">
+            <b>AI 복기 분석</b>
+          </div>
+          ${controlsHtml}
+          ${chartHtml}
+          ${stepCardHtml}
+        </div>
+      </aside>
     `;
   }
 
@@ -788,11 +881,14 @@ export class PaipuViewerController {
       this.match.rounds.length,
       this.scoresBeforeRound[this.roundIdx],
       viewerSeat,
-      this.showWallOpen,
+      this.showAllHands,
     );
     this.lastRenderedSnap = snap;
 
     const selfSeat = snap.seats[snap.viewerSeat];
+    const dealInMap = this.computeRealDealInMap(frame, viewerSeat, round.roundWind);
+    const curDec = this.getCurrentReviewedDecision();
+    const aiHandDealIn = this.showDealInTiles ? curDec?.stateEval?.handDealIn : undefined;
     const is3d = this.appearancePrefs.mode === '3d';
     const darkTheme = document.documentElement.dataset.theme !== 'light';
     const stageLook = computeStageAppearanceStyling(this.appearancePrefs, is3d, darkTheme);
@@ -807,10 +903,11 @@ export class PaipuViewerController {
           .map(({ rel, cls }) => {
             const abs = (snap.viewerSeat + rel) % 4;
             const st = snap.seats[abs];
-            return `<div class="mcr-3d-plate ${cls}">
+            const tipName = this.showNicknames ? st.name : `${WIND_NAMES_KO[abs]}가`;
+            return `<div class="mcr-3d-plate ${cls} is-clickable-plate" data-switch-player-idx="${st.playerIdx}" role="button" tabindex="0" title="클릭하면 ${esc(tipName)} 시점으로 전환해요">
               <span class="mcr-wind-chip">${WIND_NAMES_KO[abs]}가</span>
-              ${st.isHuman ? '' : '<span class="mcr-ai-badge" title="AI 플레이어">AI</span>'}
-              <span class="p-name">${esc(st.name)}</span>
+              ${this.showNicknames && !st.isHuman ? '<span class="mcr-ai-badge" title="AI 플레이어">AI</span>' : ''}
+              ${this.showNicknames ? `<span class="p-name">${esc(st.name)}</span>` : ''}
               <span class="p-score ${st.score > 0 ? 'pos' : st.score < 0 ? 'neg' : ''}">${st.score > 0 ? `+${st.score}` : st.score}</span>
               ${st.flowers.length ? `<span class="mcr-fl-pill"><img class="mcr-flower-ico" src="${st.flowers.length >= 4 ? '/brand/flower-icon-red.png' : '/brand/flower-icon-gold.png'}" alt="화패" /><span>×${st.flowers.length}</span></span>` : ''}
             </div>`;
@@ -902,94 +999,124 @@ export class PaipuViewerController {
           <div class="hud-right-grp">
             <select id="rv-seat-sel" class="mp-select rv-seat-sel" title="시점 전환">
               ${this.match.players
-                .map(
-                  (p) =>
-                    `<option value="${p.playerIdx}" ${p.playerIdx === this.focusPlayerIdx ? 'selected' : ''}>시점: ${esc(p.name)}</option>`,
-                )
+                .map((p) => {
+                  const sIdx = Math.max(0, round.seatToPlayer.indexOf(p.playerIdx));
+                  const label = this.showNicknames ? p.name : `${WIND_NAMES_KO[sIdx]}가`;
+                  return `<option value="${p.playerIdx}" ${p.playerIdx === this.focusPlayerIdx ? 'selected' : ''}>시점: ${esc(label)}</option>`;
+                })
                 .join('')}
             </select>
             <button class="mp-btn mp-btn-sm rv-head-pill-btn is-wall-btn ${this.showWallOpen ? 'is-active' : ''}" id="rv-wall-head-btn" title="남은 패산 · 향후 쯔모 · 끝단 보충 보기">패산</button>
-            <button class="mp-btn mp-btn-sm ${this.fxEnabled ? 'is-on' : ''}" id="rv-fx-btn" title="복기 중 타패·보화·후로·화료 연출 재생 ON/OFF">${this.fxEnabled ? '연출 ON' : '연출 OFF'}</button>
             <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="rv-mode-btn">${is3d ? '3D 탁자' : '2D 탁자'}</button>
-            <button class="mp-btn mp-btn-sm ${this.showReviewDrawer ? 'is-on' : ''}" id="rv-ai-drawer-btn">AI 복기 패널</button>
+            <button class="mp-btn mp-btn-sm ${this.showReviewDrawer ? 'is-on' : ''}" id="rv-ai-drawer-btn">우측 패널</button>
             ${!isStandalonePwa() ? `<button class="mp-btn mp-btn-sm ${isFullscreenActive() ? 'is-on' : ''}" id="rv-fullscreen-btn" title="전체화면 전환 (모바일 주소창 숨김)">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
             <button class="mp-btn mp-btn-sm" id="rv-feedback-btn" title="복기 중 버그 제보 · 건의 (Discord 전달)">피드백</button>
           </div>
         </div>
 
-        <div class="mcr-stage pr-play-stage ${is3d ? 'is-3d is-tilt-3d' : 'is-2d'}" id="rv-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
-          ${
-            is3d
-              ? `<div class="mcr-3d-mount" id="rv-3d-mount"></div>${oppHudHtml}`
-              : renderMcrBoard2DHtml(snap, {
-                  showTsumogiri: true,
-                  revealAllHands: this.showWallOpen,
-                  outerStyleAttr: stageLook.outerStyleAttr,
-                })
-          }
-          ${this.renderWallDrawerHtml(frame, viewerSeat)}
-          ${replayToolbarHtml}
-          ${diamondToggleHtml}
-        </div>
-
-        ${this.renderReviewBarHtml()}
-
-        <div class="mcr-self-dock">
-          <div class="self-top-strip">
-            <div class="self-badge">
-              <span class="mcr-wind-chip">${WIND_NAMES_KO[selfSeat.seat]}가</span>
-              <strong>${esc(selfSeat.name)}</strong>
-              <span class="self-score ${selfSeat.score > 0 ? 'pos' : selfSeat.score < 0 ? 'neg' : ''}">${selfSeat.score > 0 ? `+${selfSeat.score}` : selfSeat.score}점</span>
-              ${selfSeat.flowers.length > 0 ? `<span class="mcr-fl-pill"><img class="mcr-flower-ico" src="${selfSeat.flowers.length >= 4 ? '/brand/flower-icon-red.png' : '/brand/flower-icon-gold.png'}" alt="화패" /><span>×${selfSeat.flowers.length}</span></span>` : ''}
+        <div class="rv-viewer-body ${this.showReviewDrawer ? 'has-side' : ''}">
+          <div class="rv-viewer-main">
+            <div class="mcr-stage pr-play-stage ${is3d ? 'is-3d is-tilt-3d' : 'is-2d'}" id="rv-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
+              ${
+                is3d
+                  ? `<div class="mcr-3d-mount" id="rv-3d-mount"></div>${oppHudHtml}`
+                  : renderMcrBoard2DHtml(snap, {
+                      showTsumogiri: true,
+                      revealAllHands: this.showAllHands,
+                      showNicknames: this.showNicknames,
+                      clickableSeatPlates: true,
+                      outerStyleAttr: stageLook.outerStyleAttr,
+                    })
+              }
+              ${this.renderWallDrawerHtml(frame, viewerSeat)}
+              ${replayToolbarHtml}
+              ${diamondToggleHtml}
             </div>
-          </div>
-          <div class="self-hand-row">
-            <div class="self-hand-strip">
-              ${(() => {
-                const rawHand = selfSeat.hand ?? [];
-                const isSelfWin =
-                  frame.state.isEnd &&
-                  snap.settlement?.kind === 'hu' &&
-                  snap.settlement.winnerSeat === selfSeat.seat &&
-                  snap.settlement.winningTile !== undefined;
-                if (isSelfWin) {
-                  const ord = orderWinningHandForDisplay(
-                    snap.settlement!.revealedHands[selfSeat.seat] ?? rawHand,
-                    snap.settlement!.winningTile,
-                  );
-                  return [
-                    ...ord.base.map((t) => renderTileSvg(t, 'hd', '', `title="${esc(tileNameKo(t))}"`)),
-                    ...(ord.winTile !== null
-                      ? [renderTileSvg(ord.winTile, 'hd', 'is-drawn-gap is-win-tile', `title="${esc(tileNameKo(ord.winTile))} (화료패)"`)]
-                      : []),
-                  ].join('');
+
+            <div class="mcr-self-dock">
+              <div class="self-top-strip">
+                <div class="self-badge is-clickable-plate is-cur-pov" data-switch-player-idx="${selfSeat.playerIdx}" title="현재 시점 플레이어">
+                  <span class="mcr-wind-chip">${WIND_NAMES_KO[selfSeat.seat]}가</span>
+                  ${this.showNicknames && !selfSeat.isHuman ? '<span class="mcr-ai-badge" title="AI 플레이어">AI</span>' : ''}
+                  ${this.showNicknames ? `<strong>${esc(selfSeat.name)}</strong>` : ''}
+                  <span class="self-score ${selfSeat.score > 0 ? 'pos' : selfSeat.score < 0 ? 'neg' : ''}">${selfSeat.score > 0 ? `+${selfSeat.score}` : selfSeat.score}점</span>
+                  ${selfSeat.flowers.length > 0 ? `<span class="mcr-fl-pill"><img class="mcr-flower-ico" src="${selfSeat.flowers.length >= 4 ? '/brand/flower-icon-red.png' : '/brand/flower-icon-gold.png'}" alt="화패" /><span>×${selfSeat.flowers.length}</span></span>` : ''}
+                </div>
+              </div>
+              <div class="self-hand-row">
+                <div class="self-hand-strip">
+                  ${(() => {
+                    const rawHand = selfSeat.hand ?? [];
+                    const isSelfWin =
+                      frame.state.isEnd &&
+                      snap.settlement?.kind === 'hu' &&
+                      snap.settlement.winnerSeat === selfSeat.seat &&
+                      snap.settlement.winningTile !== undefined;
+                    if (isSelfWin) {
+                      const ord = orderWinningHandForDisplay(
+                        snap.settlement!.revealedHands[selfSeat.seat] ?? rawHand,
+                        snap.settlement!.winningTile,
+                      );
+                      return [
+                        ...ord.base.map((t) => renderTileSvg(t, 'hd', '', `title="${esc(tileNameKo(t))}"`)),
+                        ...(ord.winTile !== null
+                          ? [renderTileSvg(ord.winTile, 'hd', 'is-drawn-gap is-win-tile', `title="${esc(tileNameKo(ord.winTile))} (화료패)"`)]
+                          : []),
+                      ].join('');
+                    }
+                    return rawHand
+                      .map((t, i, arr) => {
+                        const isGap = i === arr.length - 1 && selfSeat.hasDrawn;
+                        const realHits = dealInMap.get(t);
+                        const aiRisk = aiHandDealIn?.[t];
+                        const isDanger = Boolean(realHits && realHits.length > 0);
+                        const tipParts = [tileNameKo(t)];
+                        if (isDanger) {
+                          tipParts.push(
+                            `방총 위험: ${realHits!.map((h) => `${WIND_NAMES_KO[h.seat]}가 ${h.fan}점`).join(', ')}`,
+                          );
+                        } else if (aiRisk !== undefined) {
+                          tipParts.push(`AI 추정 방총률 ${(aiRisk * 100).toFixed(1)}%`);
+                        }
+                        const tileEl = renderTileSvg(
+                          t,
+                          'hd',
+                          [isGap ? 'is-drawn-gap' : '', isDanger ? 'is-dealin-danger' : '']
+                            .filter(Boolean)
+                            .join(' '),
+                          `title="${esc(tipParts.join(' · '))}"`,
+                        );
+                        if (!this.showDealInTiles) return tileEl;
+                        if (isDanger) {
+                          const maxFan = Math.max(...realHits!.map((h) => h.fan));
+                          return `<span class="rv-hand-tile-wrap${isGap ? ' is-drawn-gap' : ''}">${tileEl}<span class="rv-dealin-badge is-real">방총 ${maxFan}점</span></span>`;
+                        }
+                        if (aiRisk !== undefined && aiRisk >= 0.05) {
+                          return `<span class="rv-hand-tile-wrap${isGap ? ' is-drawn-gap' : ''}">${tileEl}<span class="rv-dealin-badge is-est">${Math.round(aiRisk * 100)}%</span></span>`;
+                        }
+                        return tileEl;
+                      })
+                      .join('');
+                  })()}
+                </div>
+                ${
+                  !is3d && selfSeat.melds.length > 0
+                    ? `<div class="self-melds-strip">${selfSeat.melds
+                        .map((m) =>
+                          renderMeldBlockHtml(m, selfSeat.seat, 'ml', {
+                            revealed: frame.state.isEnd || this.showAllHands,
+                            animateAnkanReveal: frame.state.isEnd,
+                            isOwner: true,
+                          }),
+                        )
+                        .join('')}</div>`
+                    : ''
                 }
-                return rawHand
-                  .map((t, i, arr) =>
-                    renderTileSvg(
-                      t,
-                      'hd',
-                      i === arr.length - 1 && selfSeat.hasDrawn ? 'is-drawn-gap' : '',
-                      `title="${esc(tileNameKo(t))}"`,
-                    ),
-                  )
-                  .join('');
-              })()}
+              </div>
             </div>
-            ${
-              !is3d && selfSeat.melds.length > 0
-                ? `<div class="self-melds-strip">${selfSeat.melds
-                    .map((m) =>
-                      renderMeldBlockHtml(m, selfSeat.seat, 'ml', {
-                        revealed: frame.state.isEnd || this.showWallOpen,
-                        animateAnkanReveal: frame.state.isEnd,
-                        isOwner: true,
-                      }),
-                    )
-                    .join('')}</div>`
-                : ''
-            }
           </div>
+
+          ${this.renderSidePanelHtml()}
         </div>
       </div>
     `;
@@ -1065,14 +1192,59 @@ export class PaipuViewerController {
       this.stopAutoPlay();
       this.onBack();
     });
-    this.container.querySelector('#rv-fx-btn')?.addEventListener('click', () => {
-      this.fxEnabled = !this.fxEnabled;
+    // Right-panel 4 display toggles
+    this.container.querySelector<HTMLInputElement>('#rv-opt-hands')?.addEventListener('change', (e) => {
+      this.showAllHands = (e.target as HTMLInputElement).checked;
       try {
-        localStorage.setItem('mahjong_party_paipu_fx_v1', this.fxEnabled ? '1' : '0');
+        localStorage.setItem('mahjong_party_paipu_hands_v1', this.showAllHands ? '1' : '0');
       } catch {
         // ignore
       }
       this.render();
+    });
+    this.container.querySelector<HTMLInputElement>('#rv-opt-dealin')?.addEventListener('change', (e) => {
+      this.showDealInTiles = (e.target as HTMLInputElement).checked;
+      try {
+        localStorage.setItem('mahjong_party_paipu_dealin_v1', this.showDealInTiles ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      this.render();
+    });
+    this.container.querySelector<HTMLInputElement>('#rv-opt-fx')?.addEventListener('change', (e) => {
+      this.fxEnabled = (e.target as HTMLInputElement).checked;
+      try {
+        localStorage.setItem('mahjong_party_paipu_fx_v2', this.fxEnabled ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      this.render();
+    });
+    this.container.querySelector<HTMLInputElement>('#rv-opt-nicks')?.addEventListener('change', (e) => {
+      this.showNicknames = (e.target as HTMLInputElement).checked;
+      try {
+        localStorage.setItem('mahjong_party_paipu_nicks_v1', this.showNicknames ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      this.render();
+    });
+    // Click any player's nickname plate (3D or 2D) to switch viewer POV to that player
+    this.container.querySelectorAll<HTMLElement>('[data-switch-player-idx]').forEach((el) => {
+      const switchTo = () => {
+        const nextIdx = Number(el.dataset.switchPlayerIdx);
+        if (!Number.isNaN(nextIdx) && nextIdx !== this.focusPlayerIdx) {
+          this.focusPlayerIdx = nextIdx;
+          this.render();
+        }
+      };
+      el.addEventListener('click', switchTo);
+      el.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          switchTo();
+        }
+      });
     });
     this.container.querySelector('#rv-mode-btn')?.addEventListener('click', () => {
       this.appearancePrefs.mode = this.appearancePrefs.mode === '3d' ? '2d' : '3d';

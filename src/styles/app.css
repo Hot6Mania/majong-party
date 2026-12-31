@@ -7147,3 +7147,499 @@ body.is-in-table.is-mobile-browser {
   line-height: 1.48;
   color: var(--text-sub);
 }
+
+/* ==========================================================================
+   Native App Install Buttons & Self-Updater Modal / Background Pill Banner
+   ========================================================================== */
+.mp-install-native-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.mp-install-dl-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  text-decoration: none;
+  padding: 12px 14px;
+  border-radius: 12px;
+  line-height: 1.3;
+}
+
+.mp-install-dl-btn small {
+  font-size: 11px;
+  opacity: 0.82;
+  font-weight: 500;
+}
+
+@media (max-width: 600px) {
+  .mp-install-native-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mp-btn-update.is-has-update {
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+  color: #fff;
+  border-color: rgba(99, 102, 241, 0.7);
+  font-weight: 700;
+}
+
+.mp-upd-dialog {
+  max-width: 520px;
+  width: min(94vw, 520px);
+}
+
+.mp-upd-ver-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.mp-upd-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.mp-upd-priority-hint {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.mp-upd-changelog {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  margin-bottom: 14px;
+}
+
+.mp-upd-ver-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+
+.mp-upd-ver-card.is-major {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.mp-upd-ver-card.is-minor {
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(59, 130, 246, 0.06);
+}
+
+.mp-upd-ver-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.mp-upd-ver-badges {
+  display: flex;
+  gap: 4px;
+}
+
+.mp-upd-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--text-sub);
+}
+
+.mp-upd-badge.is-major {
+  background: rgba(239, 68, 68, 0.16);
+  color: #ef4444;
+}
+
+.mp-upd-badge.is-minor {
+  background: rgba(59, 130, 246, 0.16);
+  color: #3b82f6;
+}
+
+.mp-upd-badge.is-latest {
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+}
+
+.mp-upd-ver-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.mp-upd-ver-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-sub);
+}
+
+.mp-upd-prog {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.mp-upd-track,
+.mp-bg-upd-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+.mp-upd-fill,
+.mp-bg-upd-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3b82f6, #6366f1);
+  transition: width 0.18s ease;
+}
+
+.mp-upd-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.mp-bg-upd-banner {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9500;
+  width: min(92vw, 440px);
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-card) 94%, #0f172a);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(12px);
+}
+
+.mp-bg-upd-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mp-bg-upd-text {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  flex: 1 1 auto;
+}
+
+.mp-bg-upd-text.is-err {
+  color: #f87171;
+}
+
+/* Random 3-Opponent Filter Bar (Toss-style compact tier toggles) */
+.mp-rand-filter-bar {
+  margin: 8px 0 12px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.rfb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rfb-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.rfb-note {
+  font-size: 11px;
+  color: var(--text-sub);
+}
+
+.rfb-note b {
+  color: var(--text);
+}
+
+.rfb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.rfb-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-sub);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.rfb-chip:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--rfb-col, var(--accent)) 60%, transparent);
+}
+
+.rfb-chip.is-active {
+  color: var(--text);
+  border-color: var(--rfb-col, var(--accent));
+  background: color-mix(in srgb, var(--rfb-col, var(--accent)) 16%, var(--bg-card));
+}
+
+.rfb-chip .tc-dot {
+  background: var(--rfb-col, var(--accent));
+}
+
+.rfb-chip-installed {
+  margin-left: auto;
+  --rfb-col: #10b981;
+}
+
+/* ==========================================================================
+   Paipu Viewer Right Panel (4 Display Toggles + AI Review + Clickable Seat Plates)
+   ========================================================================== */
+.rv-viewer-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.rv-viewer-body.has-side {
+  grid-template-columns: minmax(0, 1fr) 316px;
+}
+
+.rv-viewer-main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.rv-side-panel {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: color-mix(in srgb, var(--bg-card) 94%, #090f1d);
+  border-left: 1px solid var(--border);
+}
+
+.rv-side-card {
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rv-side-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rv-side-head b {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.rv-side-hint {
+  font-size: 10.5px;
+  color: var(--text-sub);
+}
+
+.rv-opt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rv-opt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg-card) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  cursor: pointer;
+}
+
+.rv-opt-row:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.rv-opt-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.rv-opt-copy b {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.rv-opt-copy span {
+  font-size: 10.5px;
+  color: var(--text-sub);
+  line-height: 1.3;
+}
+
+.rv-switch {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.rv-ai-run-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.rv-ai-run-row .rv-sel {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.rv-blunder-nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* Clickable seat nickname plates in Paipu Viewer (switch POV on click!) */
+.mcr-3d-plate.is-clickable-plate,
+.pr-play-plate.is-clickable-plate,
+.self-badge.is-clickable-plate {
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.mcr-3d-plate.is-clickable-plate:hover,
+.pr-play-plate.is-clickable-plate:hover {
+  border-color: rgba(96, 165, 250, 0.85);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35), 0 8px 20px rgba(0, 0, 0, 0.38);
+}
+
+/* Real & AI Deal-In danger badges on viewer hand tiles */
+.rv-hand-tile-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.rv-hand-tile-wrap.is-drawn-gap {
+  margin-left: 10px;
+}
+
+.rv-hand-tile-wrap .mj-tile.is-drawn-gap {
+  margin-left: 0;
+}
+
+.mj-tile.is-dealin-danger {
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.92), 0 6px 14px rgba(239, 68, 68, 0.35);
+  border-radius: 5px;
+}
+
+.rv-dealin-badge {
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.rv-dealin-badge.is-real {
+  background: #ef4444;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.5);
+}
+
+.rv-dealin-badge.is-est {
+  background: rgba(245, 158, 11, 0.92);
+  color: #0b1120;
+}
+
+@media (max-width: 960px) {
+  .rv-viewer-body.has-side {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .rv-side-panel {
+    max-height: 36dvh;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+}

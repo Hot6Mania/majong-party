@@ -7,6 +7,9 @@
  * - Fallback channels: GitHub Issues (`Hot6Mania/majong-party/issues/new`) & email copy.
  */
 
+import { getNativeAppInfo, isNativeApp } from '../native/androidBridge.ts';
+import { PUBLIC_WEB_ORIGIN } from '../native/desktopBridge.ts';
+
 export type FeedbackCategory = 'bug' | 'ui' | 'feature' | 'other';
 
 export interface FeedbackModalOptions {
@@ -28,9 +31,13 @@ const CATEGORIES: Array<{ id: FeedbackCategory; label: string }> = [
 function collectDeviceMeta(currentView: string, extra?: Record<string, string>): Record<string, string> {
   const viewport =
     typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : 'unknown';
+  const nativeInfo = getNativeAppInfo();
+  const platform = nativeInfo
+    ? `${nativeInfo.platform} v${nativeInfo.versionName} (${nativeInfo.providerLabel})`
+    : 'Web';
   return {
     app: '작연 (mahjong-party)',
-    platform: 'Web',
+    platform,
     view: currentView || 'lobby',
     viewport,
     ...(extra ?? {}),
@@ -249,9 +256,9 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
       }
     };
 
-    // Primary: same-origin Cloudflare Pages Function `/api/feedback` (relays to Discord)
-    // Secondary (local dev fallback): `https://paipu-api.cnabe.stream/api/feedback`
-    void sendTo('/api/feedback')
+    // Primary: on native apps hit absolute production origin directly; on web use same-origin Pages Function
+    const primaryUrl = isNativeApp() ? `${PUBLIC_WEB_ORIGIN}/api/feedback` : '/api/feedback';
+    void sendTo(primaryUrl)
       .catch(() => sendTo('https://paipu-api.cnabe.stream/api/feedback'))
       .then(() => {
         if (formWrap) formWrap.hidden = true;

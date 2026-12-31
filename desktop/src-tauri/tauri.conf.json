@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "작연 (Mahjong Party)",
+  "version": "1.0.0",
+  "identifier": "stream.cnabe.mahjongparty",
+  "build": {
+    "frontendDist": "../../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "작연 (雀宴 · Mahjong Party)",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 640,
+        "resizable": true,
+        "center": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' tauri://localhost http://tauri.localhost https://tauri.localhost; script-src 'self' 'wasm-unsafe-eval' tauri://localhost http://tauri.localhost https://tauri.localhost; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net tauri://localhost http://tauri.localhost https://tauri.localhost; font-src 'self' data: https://cdn.jsdelivr.net tauri://localhost http://tauri.localhost https://tauri.localhost; img-src 'self' data: blob: tauri://localhost http://tauri.localhost https://tauri.localhost; media-src 'self' blob: data: tauri://localhost http://tauri.localhost https://tauri.localhost; connect-src 'self' https: http://127.0.0.1:* http://localhost:* blob: data: ipc: ipc://localhost http://ipc.localhost https://ipc.localhost tauri://localhost; worker-src 'self' blob: tauri://localhost http://tauri.localhost https://tauri.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'; script-src-attr 'none'; frame-ancestors 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "13.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "languages": ["Korean", "English"],
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

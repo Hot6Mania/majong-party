@@ -51,6 +51,8 @@ export interface Board2DRenderOptions {
   showTsumogiri?: boolean;
   highlightTileId?: number | null;
   revealAllHands?: boolean;
+  showNicknames?: boolean;
+  clickableSeatPlates?: boolean;
   outerStyleAttr?: string;
   initialScale?: string;
   showScoreDiff?: boolean;
@@ -457,6 +459,8 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
     })
     .join('');
 
+  const showNicknames = opts.showNicknames !== false;
+  const clickablePlates = Boolean(opts.clickableSeatPlates);
   const seatPlatesHtml = seatSlots
     .map(({ abs, dir, isSelf }) => {
       const st = snap.seats[abs];
@@ -464,13 +468,16 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
       const isTurn = snap.currentSeat === abs && snap.phase === 'turn';
       const windLabel = `${WIND_NAMES_KO[abs]}가`;
       const rolePrefix = isSelf ? '' : dir === 'top' ? '대면' : dir === 'left' ? '상가' : '하가';
-      const aiBadge = st.isHuman ? '' : `<span class="mcr-ai-badge" title="AI 플레이어">AI</span>`;
+      const aiBadge = showNicknames && !st.isHuman ? `<span class="mcr-ai-badge" title="AI 플레이어">AI</span>` : '';
+      const clickAttr = clickablePlates
+        ? `data-switch-player-idx="${st.playerIdx}" role="button" tabindex="0" title="클릭하면 ${esc(showNicknames ? st.name : windLabel)} 시점으로 전환해요"`
+        : '';
       return `
-        <div class="pr-play-plate is-${dir}${isThinking ? ' is-thinking' : ''}${isTurn ? ' is-turn' : ''}">
+        <div class="pr-play-plate is-${dir}${isThinking ? ' is-thinking' : ''}${isTurn ? ' is-turn' : ''}${clickablePlates ? ' is-clickable-plate' : ''}${isSelf && clickablePlates ? ' is-cur-pov' : ''}" ${clickAttr}>
           <span class="mcr-wind-chip">${windLabel}</span>
           ${rolePrefix ? `<span class="pl-role">${rolePrefix}</span>` : ''}
           ${aiBadge}
-          <b class="${isSelf ? 'is-self-tag' : 'is-ai-tag'}">${esc(st.name)}${isThinking ? '…' : ''}</b>
+          ${showNicknames ? `<b class="${isSelf ? 'is-self-tag' : 'is-ai-tag'}">${esc(st.name)}${isThinking ? '…' : ''}</b>` : ''}
           ${renderFlowerIconInline(st.flowers.length)}
         </div>
       `;
