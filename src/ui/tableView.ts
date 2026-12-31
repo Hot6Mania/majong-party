@@ -192,6 +192,8 @@ export class McrTableViewController {
   private phaseBannerTimers: ReturnType<typeof setTimeout>[] = [];
   private settlementDelayTimer: ReturnType<typeof setTimeout> | null = null;
   private settlementDelayActive = false;
+  private ronLandingPending = false;
+  private ronLandingTimer: ReturnType<typeof setTimeout> | null = null;
   private settleRevealedCount = 0;
   private settleScoreTickedCount = 0;
   private settleSpeakingIdx = -1;
@@ -423,11 +425,24 @@ export class McrTableViewController {
             winningTile: settle?.winningTile,
           });
           if (kind === 'ron') {
-            // Crisp tile-slam clack right as the stolen Ron tile lands in the winner's hand (~610ms)
-            setTimeout(() => {
-              if (!this.lastSnap || this.lastSnap.roundIndex !== snap.roundIndex) return;
+            // Hold winning tile slot hidden until the stolen Ron tile lands in the tsumo slot (~610ms)
+            this.ronLandingPending = true;
+            if (this.ronLandingTimer) clearTimeout(this.ronLandingTimer);
+            const ronRoundIdx = snap.roundIndex;
+            this.ronLandingTimer = setTimeout(() => {
+              this.ronLandingTimer = null;
+              if (!this.lastSnap || this.lastSnap.roundIndex !== ronRoundIdx) return;
+              this.ronLandingPending = false;
               playAudio.playDiscard();
+              this.container
+                .querySelectorAll<HTMLElement>('.is-ron-landing-hidden')
+                .forEach((el) => {
+                  el.classList.remove('is-ron-landing-hidden');
+                  el.classList.add('is-ron-landed-pop');
+                });
             }, 610);
+          } else {
+            this.ronLandingPending = false;
           }
           this.triggerCallShout('후', 'win', pos, kind);
 
@@ -444,6 +459,7 @@ export class McrTableViewController {
           // Give the player a comfortable beat to perceive the winning tile, Z-axis blast, & revealed hands before modal!
           this.settlementDelayActive = true;
           if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
+    if (this.ronLandingTimer) clearTimeout(this.ronLandingTimer);
           const settleRoundIdx = snap.roundIndex;
           const delayMs = hasAnkan ? 2200 : 1950;
           this.settlementDelayTimer = setTimeout(() => {
@@ -487,6 +503,7 @@ export class McrTableViewController {
           setTimeout(() => playAudio.playAnkanReveal(), 220);
           this.settlementDelayActive = true;
           if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
+    if (this.ronLandingTimer) clearTimeout(this.ronLandingTimer);
           const settleRoundIdx = snap.roundIndex;
           this.settlementDelayTimer = setTimeout(() => {
             this.settlementDelayTimer = null;
@@ -1343,7 +1360,7 @@ export class McrTableViewController {
       return pct >= 1 ? `<small class="act-ai-pct">${pct}%</small>` : '';
     };
     const furoTipFor = (type: 'chi' | 'pon' | 'daiminkan', tile: number | undefined): string => {
-      if (!this.lobbyPrefs.showYakuRoadmap || tile === undefined) return '';
+      if (snap.sessionKind === 'remote_ws' || !this.lobbyPrefs.showYakuRoadmap || tile === undefined) return '';
       const hint = evaluateFuroSafety(selfHand, selfSeat.melds, tile, type, snap.roundWind, snap.viewerSeat);
       return `<small class="act-furo-tip is-${hint.status}">${esc(hint.label)}</small>`;
     };
@@ -2174,12 +2191,17 @@ export class McrTableViewController {
               </svg>
             </button>
             <div class="msh-panel-body">
-              <div class="msh-panel-inner">
-                <div class="msh-scroll-grid">
-                  ${ONLINE_STAMPS.map(
-                    (st) =>
-                      `<button type="button" class="msh-stamp-btn" data-send-stamp="${st.id}" title="${esc(st.label)}"><img src="${st.img}" alt="${esc(st.label)}" draggable="false" /></button>`,
-                  ).join('')}
+              <div class="msh-panel-inner-wrap">
+                <div class="msh-drag-bar" id="mcr-stamp-drag-bar" title="위아래로 드래그해 위치 이동" aria-label="스탬프 패널 위아래 이동">
+                  <span class="msh-drag-grip" aria-hidden="true"></span>
+                </div>
+                <div class="msh-panel-inner">
+                  <div class="msh-scroll-grid">
+                    ${ONLINE_STAMPS.map(
+                      (st) =>
+                        `<button type="button" class="msh-stamp-btn" data-send-stamp="${st.id}" title="${esc(st.label)}"><img src="${st.img}" alt="${esc(st.label)}" draggable="false" /></button>`,
+                    ).join('')}
+                  </div>
                 </div>
               </div>
             </div>
@@ -2355,7 +2377,8 @@ export class McrTableViewController {
 
   private render(): void {
     this.cleanupActiveHandGesture?.();
-    this.cleanupActiveStampDrag?.();
+    const prevStampScrollTop =
+      this.container.querySelector<HTMLElement>('.msh-panel-inner')?.scrollTop ?? 0;
     const snap = this.lastSnap;
     if (!snap) return;
 
@@ -2498,6 +2521,7 @@ export class McrTableViewController {
           canReorder ? 'is-draggable' : '',
           isLastDrawn ? 'is-drawn-gap' : '',
           isWinEndTile ? 'is-win-end-btn' : '',
+          isWinEndTile && this.ronLandingPending ? 'is-ron-landing-hidden' : '',
           isSelected ? 'is-selected' : '',
           isTenpaiDiscard ? (has8Fan ? 'is-tp-8' : 'is-tp-low') : '',
           isBest ? 'is-ai-rec' : '',
@@ -2628,6 +2652,16 @@ export class McrTableViewController {
         ${this.renderSettlementModalHtml(snap)}
       </div>
     `;
+
+    if (prevStampScrollTop > 0) {
+      const stampScrollEl = this.container.querySelector<HTMLElement>('.msh-panel-inner');
+      if (stampScrollEl) stampScrollEl.scrollTop = prevStampScrollTop;
+    }
+    if (this.ronLandingPending && !is3d) {
+      this.container
+        .querySelectorAll<HTMLElement>('[data-tsumo-win-tile="1"]')
+        .forEach((el) => el.classList.add('is-ron-landing-hidden'));
+    }
 
     const activeImg = getActiveCustomMatItem(this.appearancePrefs);
     if (is3d) {
@@ -3085,12 +3119,13 @@ export class McrTableViewController {
 
       btn.addEventListener('pointerdown', (downEv) => {
         if (downEv.button !== 0 && downEv.pointerType === 'mouse') return;
+        if (downEv.pointerType === 'mouse') downEv.preventDefault();
         this.cleanupActiveHandGesture?.();
         applyHoverTile(tid);
         const startX = downEv.clientX;
         const startY = downEv.clientY;
         const pointerId = downEv.pointerId;
-        const tapSlop = downEv.pointerType === 'mouse' ? 6 : 14;
+        const tapSlop = downEv.pointerType === 'mouse' ? 6 : 12;
 
         const concealedBtns = handBtns.filter((b) => b.dataset.canReorder === '1');
         const reorderStartIdx = concealedBtns.indexOf(btn);
@@ -3112,8 +3147,8 @@ export class McrTableViewController {
         let lastDy = 0;
         let prevDx = 0;
         let rafId = 0;
-        const DISCARD_ENTER_Y = -Math.max(24, Math.round(tileH * 0.34));
-        const DISCARD_COMMIT_Y = -Math.max(50, Math.round(tileH * 0.68));
+        const DISCARD_ENTER_Y = -Math.max(18, Math.round(tileH * 0.26));
+        const DISCARD_COMMIT_Y = -Math.max(42, Math.round(tileH * 0.56));
 
         const clearSiblingShifts = () => {
           for (const b of concealedBtns) {
@@ -3181,18 +3216,22 @@ export class McrTableViewController {
           if (mode === 'idle') {
             const dist = Math.hypot(dx, dy);
             if (dist < tapSlop) return;
-            if (canClick && dy <= DISCARD_ENTER_Y && Math.abs(dy) >= Math.abs(dx) * 0.72) {
+            if (canClick && dy <= -tapSlop && Math.abs(dy) >= Math.abs(dx) * 0.65) {
               mode = 'discard';
               btn.classList.add('is-dragging');
             } else if (canReorder && reorderStartIdx >= 0 && Math.abs(dx) >= Math.abs(dy) * 0.55) {
               mode = 'reorder';
               btn.classList.add('is-dragging');
-            } else if (canClick && dy <= -Math.max(18, tapSlop + 4) && !canReorder) {
-              mode = 'discard';
-              btn.classList.add('is-dragging');
             } else {
               mode = 'scrub';
             }
+          }
+
+          // Allow fluid promotion from scrub into upward drag-discard if the user pulls upward!
+          if (mode === 'scrub' && canClick && dy <= DISCARD_ENTER_Y && Math.abs(dy) >= Math.abs(dx) * 0.72) {
+            mode = 'discard';
+            clearScrubHighlight();
+            btn.classList.add('is-dragging');
           }
 
           if (mode === 'scrub') {
@@ -3388,38 +3427,42 @@ export class McrTableViewController {
     const stampHud = this.container.querySelector<HTMLElement>('#mcr-stamp-hud');
     const stampFab = this.container.querySelector<HTMLElement>('#mcr-stamp-fab');
     const stampClose = this.container.querySelector<HTMLElement>('#mcr-stamp-close');
+    const stampDragBar = this.container.querySelector<HTMLElement>('#mcr-stamp-drag-bar');
 
     const attachStampVerticalDrag = (handleEl: HTMLElement | null) => {
-      if (!handleEl || !stampHud || !stageEl) return;
+      if (!handleEl || !stageEl) return;
       handleEl.addEventListener('pointerdown', (downEv) => {
         if (downEv.button !== 0 && downEv.pointerType === 'mouse') return;
+        downEv.preventDefault();
+        downEv.stopPropagation();
         this.cleanupActiveStampDrag?.();
         const pointerId = downEv.pointerId;
         const startY = downEv.clientY;
         const startTopPct = this.stampHudTopPct;
-        const stageRect = stageEl.getBoundingClientRect();
-        const stageH = Math.max(180, stageRect.height);
-        const dragSlop = downEv.pointerType === 'mouse' ? 6 : 10;
+        const liveStage = this.container.querySelector<HTMLElement>('#mcr-stage') ?? stageEl;
+        const stageH = Math.max(180, liveStage.getBoundingClientRect().height);
+        const dragSlop = downEv.pointerType === 'mouse' ? 4 : 8;
         let dragging = false;
 
         const onMove = (ev: PointerEvent) => {
           if (ev.pointerId !== pointerId) return;
           const dy = ev.clientY - startY;
+          const liveHud = this.container.querySelector<HTMLElement>('#mcr-stamp-hud');
           if (!dragging) {
             if (Math.abs(dy) < dragSlop) return;
             dragging = true;
-            stampHud.classList.add('is-repositioning');
+            liveHud?.classList.add('is-repositioning');
           }
           const nextPct = Math.max(16, Math.min(84, startTopPct + (dy / stageH) * 100));
           this.stampHudTopPct = nextPct;
-          stampHud.style.top = `${nextPct.toFixed(1)}%`;
+          if (liveHud) liveHud.style.top = `${nextPct.toFixed(1)}%`;
         };
 
         const detach = () => {
           window.removeEventListener('pointermove', onMove);
           window.removeEventListener('pointerup', onEnd);
           window.removeEventListener('pointercancel', onEnd);
-          stampHud.classList.remove('is-repositioning');
+          this.container.querySelector<HTMLElement>('#mcr-stamp-hud')?.classList.remove('is-repositioning');
           if (this.cleanupActiveStampDrag === detach) {
             this.cleanupActiveStampDrag = null;
           }
@@ -3446,6 +3489,7 @@ export class McrTableViewController {
     };
     attachStampVerticalDrag(stampFab);
     attachStampVerticalDrag(stampClose);
+    attachStampVerticalDrag(stampDragBar);
 
     stampFab?.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -3472,8 +3516,13 @@ export class McrTableViewController {
       }
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-send-stamp]').forEach((btn) => {
+      // Prevent browser focus auto-scroll from snapping 4th-row stamps back to the top!
+      btn.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+      });
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        btn.blur();
         const sid = btn.dataset.sendStamp!;
         void this.session.dispatch({ type: 'send_stamp', stampId: sid });
       });
@@ -3642,6 +3691,7 @@ export class McrTableViewController {
     if (this.callShoutTimer) clearTimeout(this.callShoutTimer);
     if (this.afterFeedbackTimer) clearTimeout(this.afterFeedbackTimer);
     if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
+    if (this.ronLandingTimer) clearTimeout(this.ronLandingTimer);
     if (this.pendingNoCallFallbackTimer) clearTimeout(this.pendingNoCallFallbackTimer);
     if (this.rankFirstSlamTimer) clearTimeout(this.rankFirstSlamTimer);
     this.afterPortalHost?.remove();

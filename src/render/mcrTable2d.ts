@@ -384,7 +384,11 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
         let concHtml = '';
         if (revealed) {
           if (isWinner && snap.settlement?.winningTile !== undefined) {
-            const ord = orderWinningHandForDisplay(st.hand!, snap.settlement.winningTile);
+            const winFullHand =
+              snap.settlement.revealedHands?.[abs]?.length
+                ? snap.settlement.revealedHands[abs]
+                : st.hand!;
+            const ord = orderWinningHandForDisplay(winFullHand, snap.settlement.winningTile);
             concHtml = ord.base
               .map((t) => renderTileSvg(t, 'opp', hiTile !== null && t === hiTile ? 'is-play-same-hi' : ''))
               .join('');

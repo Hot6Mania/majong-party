@@ -1169,7 +1169,8 @@ function orderRevealedHandWithWinTile(
     out.push(winTile);
     return { tiles: out, winIdx: out.length - 1 };
   }
-  return { tiles: out, winIdx: -1 };
+  out.push(winTile);
+  return { tiles: out, winIdx: out.length - 1 };
 }
 
 function getWinningHandTileWorldPos(dir: SeatDir, handLen: number): { x: number; y: number } {
@@ -1520,8 +1521,12 @@ function drawHandForSeat(
     const rotQ = dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
     const isVert = dir === 'top';
     const isWinner = snap.settlement?.kind === 'hu' && snap.settlement.winnerSeat === st.seat;
+    const winnerFullHand =
+      isWinner && snap.settlement?.revealedHands?.[st.seat]?.length
+        ? snap.settlement.revealedHands[st.seat]
+        : st.hand;
     const ordered = isWinner
-      ? orderRevealedHandWithWinTile(st.hand, snap.settlement?.winningTile)
+      ? orderRevealedHandWithWinTile(winnerFullHand, snap.settlement?.winningTile)
       : { tiles: st.hand, winIdx: -1 };
     const items = ordered.tiles
       .map((t, i) => {

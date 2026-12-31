@@ -2426,8 +2426,13 @@ body.is-in-table.is-mobile-browser {
 }
 
 .mj-tile.hd {
-  width: clamp(32px, 5.2vw, 52px);
-  height: clamp(43px, 6.9vw, 70px);
+  width: clamp(38px, min(5.4vw, 9.6dvh), 68px);
+  height: clamp(51px, min(7.24vw, 12.86dvh), 91px);
+}
+
+.mcr-play-shell.is-layout-sidebar .self-hand-strip .mj-tile.hd {
+  width: clamp(34px, min(4.3vw, 8.8dvh), 62px);
+  height: clamp(46px, min(5.76vw, 11.8dvh), 83px);
 }
 
 .mj-tile.is-back .mj-back-face {
@@ -2808,6 +2813,7 @@ body.is-in-table.is-mobile-browser {
 
 /* Self Hand Dock (Centered hand + prominently visible Self Flower Strip right above hand!) */
 .mcr-self-dock {
+  position: relative;
   flex-shrink: 0;
   z-index: 28;
   display: flex;
@@ -2955,6 +2961,30 @@ body.is-in-table.is-mobile-browser {
 
 .hand-tile-btn.is-drawn-gap {
   margin-left: 12px;
+}
+
+.is-ron-landing-hidden {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.is-ron-landed-pop {
+  animation: mcrRonLandPop 260ms cubic-bezier(0.22, 1.15, 0.36, 1) both;
+}
+
+@keyframes mcrRonLandPop {
+  0% {
+    opacity: 0;
+    transform: translateY(-18px) scale(1.14);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(2px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .tp-dot {
@@ -6793,8 +6823,8 @@ body.is-in-table.is-mobile-browser {
     transform: translateY(-10px);
   }
   .mj-tile.hd {
-    width: clamp(20px, calc((100vw - 24px) / 14.35), 40px);
-    height: clamp(27px, calc((100vw - 24px) / 14.35 * 1.34), 54px);
+    width: clamp(22px, calc((100vw - 16px) / 14.2), 44px);
+    height: clamp(30px, calc((100vw - 16px) / 14.2 * 1.34), 59px);
   }
   .mcr-di-under .di-pct,
   .mcr-prob-lbl {
@@ -6864,8 +6894,8 @@ body.is-in-table.is-mobile-browser {
     margin-left: 7px;
   }
   .mj-tile.hd {
-    width: clamp(24px, min(4.6vw, 9.2dvh), 42px);
-    height: clamp(32px, min(6.16vw, 12.3dvh), 56px);
+    width: clamp(28px, min(5.1vw, 11.2dvh), 48px);
+    height: clamp(38px, min(6.83vw, 15.0dvh), 64px);
   }
   .mcr-3d-left-dock {
     bottom: 40px;
@@ -12104,14 +12134,42 @@ html[data-theme='light'] .mdm-caveat strong {
   display: flex;
   align-items: stretch;
 }
-.msh-panel-inner {
+.msh-panel-inner-wrap {
   flex: 1;
   min-width: 0;
   min-height: 0;
   border-radius: 13px 0 0 13px;
   border: 1.4px solid rgba(76, 196, 235, 0.65);
   border-right: 0;
-  padding: 8px 6px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.msh-drag-bar {
+  flex-shrink: 0;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+  background: rgba(76, 196, 235, 0.08);
+  border-bottom: 1px solid rgba(76, 196, 235, 0.2);
+}
+.msh-drag-bar:hover {
+  background: rgba(76, 196, 235, 0.18);
+}
+.msh-drag-grip {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(125, 211, 252, 0.65);
+}
+.msh-panel-inner {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 7px 6px 8px 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
