@@ -88,6 +88,21 @@ export type OnlineLobbyScene =
   | 'rank'
   | 'profile';
 
+const TIER_GROUP_LANTERN_COUNTS: Record<string, number> = {
+  bronze: 4,
+  silver: 5,
+  gold: 6,
+  platinum: 7,
+  diamond: 8,
+  master: 9,
+  grandmaster: 10,
+};
+
+function lanternCountForTierCode(tierCode?: string | null): number {
+  const t = getTierByCode(tierCode);
+  return TIER_GROUP_LANTERN_COUNTS[t.group] ?? 4;
+}
+
 const SCENE_TITLES: Record<OnlineLobbyScene, string> = {
   home: '온라인 대전',
   ranked: '단위전 · 5+20초',
@@ -919,13 +934,14 @@ export class OnlineLobbyController {
               <h4>6. 등급(티어) 기준표 &amp; 강등 완충 시스템</h4>
               <span class="mp-pill">승급 즉시 반영 · 강등 25R 완충 (연주 40R)</span>
             </div>
-            <p class="mp-sub" style="margin:0 0 10px">승급 기준 레이팅에 도달하면 즉시 승급하며, 승급 직후 1~2판 패배로 바로 떨어지지 않도록 <b>25 R(연주 40 R) 강등 보호 구간</b>이 적용됩니다.</p>
+            <p class="mp-sub" style="margin:0 0 10px">승급 기준 레이팅에 도달하면 즉시 승급하며, 승급 직후 1~2판 패배로 바로 떨어지지 않도록 <b>25 R(연주 40 R) 강등 보호 구간</b>이 적용됩니다. 또한 등급이 오를수록 온라인 로비 연못에 떠다니는 <b>유등(灯籠)</b>이 브론즈 4개에서 연주 10개까지 하나씩 늘어납니다.</p>
             <div class="ol-tier-grid">
               ${TIER_LADDER.slice()
                 .reverse()
                 .map((t) => {
                   const isMine = t.code === myTierCode;
                   const demoteTxt = t.demoteBelow < 0 ? '강등 없음' : `${t.demoteBelow} R 미만 시 강등`;
+                  const lanternCnt = TIER_GROUP_LANTERN_COUNTS[t.group] ?? 4;
                   return `<div class="ol-tier-row-card ${isMine ? 'is-mine' : ''}">
                     <div class="otrc-emblem">${renderTierEmblemSvg(t.code, 34)}</div>
                     <div class="otrc-body">
@@ -934,7 +950,7 @@ export class OnlineLobbyController {
                         ${isMine ? '<span class="mp-pill is-ok">내 등급</span>' : ''}
                       </div>
                       <div class="otrc-meta">
-                        <span>승급 <b>${t.minRating === 0 ? '시작' : `${t.minRating} R+`}</b></span>
+                        <span>승급 <b>${t.minRating === 0 ? '시작' : `${t.minRating} R+`}</b> · 유등 ${lanternCnt}개</span>
                         <small>${demoteTxt}</small>
                       </div>
                     </div>
@@ -1787,6 +1803,8 @@ export class OnlineLobbyController {
     const user = this.clientState.user;
     if (!user) {
       this.lastRenderedScene = null;
+      this.rippleCanvas?.setCameraTilt(0);
+      this.rippleCanvas?.setLanternCount(4);
       this.container.innerHTML = this.renderAuthGateHtml();
       this.bindAuthEvents();
       return;
@@ -1800,6 +1818,10 @@ export class OnlineLobbyController {
 
     const prog = computeTierProgress(user.rating, user.tierCode);
     const isHome = this.scene === 'home';
+    // Smooth 3D camera transition (90° top-down on Home -> ~52° oblique pond view on Sub-scenes)
+    // and tier-scaled floating lantern count (Bronze 4 -> Silver 5 -> Gold 6 -> Plat 7 -> Dia 8 -> Master 9 -> 연주 10)
+    this.rippleCanvas?.setCameraTilt(isHome ? 0 : 1);
+    this.rippleCanvas?.setLanternCount(lanternCountForTierCode(user.tierCode));
 
     const inviteBannerHtml =
       this.friendInvites.length > 0
