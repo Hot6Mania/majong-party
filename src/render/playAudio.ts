@@ -553,6 +553,36 @@ class McrAudioManager {
     });
   }
 
+  /** Crisp, understated confirmation bell ("팅!") when final Hu score & payment (e.g. 8-18 / 18 ALL) lock in */
+  playScoreConfirm(isBigHand = false): void {
+    if (!this.channels.horaImpactEnabled) return;
+    const vol = this.effectiveSfx() * this.channels.horaImpactVolume;
+    if (vol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = vol;
+    master.connect(ctx.destination);
+
+    const freqs = isBigHand ? [880, 1108.73, 1318.51, 1760] : [880, 1318.51];
+    freqs.forEach((f, idx) => {
+      const t0 = now + idx * 0.038;
+      const osc = ctx.createOscillator();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.14 / Math.sqrt(freqs.length), t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.36);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + 0.38);
+    });
+  }
+
   /** Soft filtered mat sweep ("스윽") on exhaustive draw (황패/유국) */
   playRyukyokuWhoosh(): void {
     if (!this.channels.horaImpactEnabled) return;

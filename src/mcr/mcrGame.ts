@@ -184,8 +184,10 @@ export interface McrRoundHistoryRecord {
   seatToPlayer: [number, number, number, number];
   settlement: McrRoundSettlement;
   events: BotzoneStepEvent[];
-  /** Exact 144-tile wall order for this round (0..51 dealt, 52.. front draws, 143..down back draws) */
+  /** Exact 144-tile wall order for this round (official MCR: 0..51 dealt via 3x4+1 stacks, 52 East 14th, 53..143 live wall with NO dead wall; tail draws from 143 downward) */
   initialWall?: number[];
+  /** 'mcr_stack' = official MCR 3.5.7 3x4 + 跳牌 stack deal; 'sequential' = custom deterministic test deck */
+  wallDealStyle?: 'mcr_stack' | 'sequential';
 }
 
 export interface McrGameOptions {
@@ -219,7 +221,9 @@ export interface SerializedMcrGameState {
   currentSeat: number;
   lastDiscarder: number | null;
   lastDiscardedTile: number | null;
-  lastActionLabel: { seat: number; kind: string; tile?: number } | null;
+  lastActionLabel: { seat: number; kind: string; tile?: number; seq?: number } | null;
+  actionSeq?: number;
+  wallDealStyle?: 'mcr_stack' | 'sequential';
   isReplacementTurn: boolean;
   robbingKongSeat: number | null;
   robbingKongTile: number | null;
@@ -311,7 +315,9 @@ export class McrGameEngine {
   currentSeat = 0;
   lastDiscarder: number | null = null;
   lastDiscardedTile: number | null = null;
-  lastActionLabel: { seat: number; kind: string; tile?: number } | null = null;
+  lastActionLabel: { seat: number; kind: string; tile?: number; seq?: number } | null = null;
+  private actionSeq = 0;
+  wallDealStyle: 'mcr_stack' | 'sequential' = 'mcr_stack';
 
   /** Flags for MCR situational yakus */
   isReplacementTurn = false;
@@ -377,18 +383,24 @@ export class McrGameEngine {
     this.roundEvents.push({ ...ev, seq: this.eventSeq++ });
   }
 
+  private setLastAction(seat: number, kind: string, tile?: number): void {
+    this.actionSeq++;
+    this.lastActionLabel = { seat, kind, tile, seq: this.actionSeq };
+  }
+
   private drawFromFront(): number | null {
     if (this.wallLeft > this.wallRight) return null;
     return this.wall[this.wallLeft++];
   }
 
+  /** Official MCR 3.6.8: Flower & Kong replacements draw from the tail end of the single 144-tile wall (NO dead wall / 왕패 없음). */
   private drawFromBack(): number | null {
     if (this.wallLeft > this.wallRight) return null;
     return this.wall[this.wallRight--];
   }
 
   /** Start a specific round (0..totalRounds-1), optionally with a custom predetermined deck (for tests). */
-  startRound(roundIdx: number, customDeck?: number[]): void {
+  startRound(roundIdx: number, customDeck?: number[], forceOfficialStackDeal = false): void {
     this.roundIndex = roundIdx;
     this.roundWind = Math.floor(roundIdx / 4) % 4;
     this.roundNumber = (roundIdx % 4) + 1;
@@ -402,6 +414,8 @@ export class McrGameEngine {
     this.wall = customDeck ? [...customDeck] : createFullMcrDeck(this.rng);
     this.wallLeft = 0;
     this.wallRight = this.wall.length - 1;
+    const useStackDeal = !customDeck || forceOfficialStackDeal;
+    this.wallDealStyle = useStackDeal ? 'mcr_stack' : 'sequential';
 
     this.seats = [
       this.emptySeat(0, this.seatToPlayer[0]),
@@ -416,6 +430,7 @@ export class McrGameEngine {
     this.lastDiscarder = null;
     this.lastDiscardedTile = null;
     this.lastActionLabel = null;
+    this.actionSeq = 0;
     this.isReplacementTurn = false;
     this.robbingKongSeat = null;
     this.robbingKongTile = null;
@@ -427,16 +442,37 @@ export class McrGameEngine {
     this.eventSeq = 0;
     this.settlement = null;
 
-    // Deal 13 tiles to each seat (E, S, W, N)
-    for (let s = 0; s < 4; s++) {
-      for (let k = 0; k < 13; k++) {
-        const t = this.drawFromFront()!;
-        this.seats[s].hand.push(t);
+    let eastFirstDraw: number;
+    if (useStackDeal) {
+      // Official MCR Rule 3.5.7(5)(4) dealing from 72 two-tile stacks (NO dead wall):
+      // 1) 3 clockwise rounds of 2 stacks (4 tiles) per seat -> 48 tiles (wall[0..47])
+      for (let cycle = 0; cycle < 3; cycle++) {
+        for (let s = 0; s < 4; s++) {
+          for (let k = 0; k < 4; k++) {
+            this.seats[s].hand.push(this.drawFromFront()!);
+          }
+        }
       }
+      // 2) Stack 24 [48,49]: East top (48), South bottom (49)
+      //    Stack 25 [50,51]: West top (50), North bottom (51)
+      //    Stack 26 [52,53]: East skip-1-stack (跳牌) top (52) -> 14th tile; wall[53] is South's 1st live draw!
+      this.seats[0].hand.push(this.drawFromFront()!); // 48
+      this.seats[1].hand.push(this.drawFromFront()!); // 49
+      this.seats[2].hand.push(this.drawFromFront()!); // 50
+      this.seats[3].hand.push(this.drawFromFront()!); // 51
+      eastFirstDraw = this.drawFromFront()!;          // 52
+      this.seats[0].hand.push(eastFirstDraw);
+    } else {
+      // Sequential customDeck layout preserved for deterministic unit tests
+      for (let s = 0; s < 4; s++) {
+        for (let k = 0; k < 13; k++) {
+          const t = this.drawFromFront()!;
+          this.seats[s].hand.push(t);
+        }
+      }
+      eastFirstDraw = this.drawFromFront()!;
+      this.seats[0].hand.push(eastFirstDraw);
     }
-    // East draws 14th tile (as initial tsumo)
-    const eastFirstDraw = this.drawFromFront()!;
-    this.seats[0].hand.push(eastFirstDraw);
     this.seats[0].drawnTile = eastFirstDraw;
 
     // Initial Flower Replacement Phase (E -> S -> W -> N, matching MCR-Masters-Game)
@@ -615,7 +651,7 @@ export class McrGameEngine {
       const idx = st.hand.indexOf(fTile);
       if (idx >= 0) st.hand.splice(idx, 1);
       st.flowers.push(fTile);
-      this.lastActionLabel = { seat, kind: 'flower', tile: fTile };
+      this.setLastAction(seat, 'flower', fTile);
       this.emitEvent({ type: 'flower', seat, tile: fTile });
 
       const repl = this.drawFromBack();
@@ -660,7 +696,7 @@ export class McrGameEngine {
       });
       st.hand = sortTileIds(st.hand);
       st.drawnTile = null;
-      this.lastActionLabel = { seat, kind: 'ankan', tile };
+      this.setLastAction(seat, 'ankan', tile);
       this.emitEvent({ type: 'ankan', seat, tile });
 
       const repl = this.drawFromBack();
@@ -688,7 +724,7 @@ export class McrGameEngine {
       this.visibleCounts[tile] += 1;
       st.hand = sortTileIds(st.hand);
       st.drawnTile = null;
-      this.lastActionLabel = { seat, kind: 'shominkan', tile };
+      this.setLastAction(seat, 'shominkan', tile);
       this.emitEvent({ type: 'shominkan', seat, tile });
 
       // Check Robbing the Kong (창공화) for the other 3 seats
@@ -733,7 +769,7 @@ export class McrGameEngine {
       this.lastDiscarder = seat;
       this.lastDiscardedTile = tile;
       this.isReplacementTurn = false;
-      this.lastActionLabel = { seat, kind: 'discard', tile };
+      this.setLastAction(seat, 'discard', tile);
       this.emitEvent({ type: 'play', seat, tile });
 
       this.openClaimWindow(seat, tile);
@@ -890,7 +926,7 @@ export class McrGameEngine {
       });
       st.hand = sortTileIds(st.hand);
       st.drawnTile = null;
-      this.lastActionLabel = { seat, kind: 'pon', tile };
+      this.setLastAction(seat, 'pon', tile);
       this.emitEvent({ type: 'pon', seat, tile });
       this.computeTurnActions(seat);
       return;
@@ -911,7 +947,7 @@ export class McrGameEngine {
       });
       st.hand = sortTileIds(st.hand);
       st.drawnTile = null;
-      this.lastActionLabel = { seat, kind: 'daiminkan', tile };
+      this.setLastAction(seat, 'daiminkan', tile);
       this.emitEvent({ type: 'daiminkan', seat, tile });
 
       const repl = this.drawFromBack();
@@ -946,7 +982,7 @@ export class McrGameEngine {
       });
       st.hand = sortTileIds(st.hand);
       st.drawnTile = null;
-      this.lastActionLabel = { seat, kind: 'chi', tile };
+      this.setLastAction(seat, 'chi', tile);
       this.emitEvent({ type: 'chi', seat, tile, midTile: seqTiles[1] });
       this.computeTurnActions(seat);
     }
@@ -1007,7 +1043,7 @@ export class McrGameEngine {
       revealedHands[winnerSeat] = sortTileIds([...this.seats[winnerSeat].hand, winningTile]);
     }
 
-    this.lastActionLabel = { seat: winnerSeat, kind: isTsumo ? 'tsumo' : 'ron', tile: winningTile };
+    this.setLastAction(winnerSeat, isTsumo ? 'tsumo' : 'ron', winningTile);
     this.emitEvent({ type: 'hu', seat: winnerSeat, tile: winningTile });
 
     this.settlement = {
@@ -1047,6 +1083,7 @@ export class McrGameEngine {
       settlement: this.settlement,
       events: [...this.roundEvents],
       initialWall: [...this.wall],
+      wallDealStyle: this.wallDealStyle,
     });
 
     this.pendingActions.clear();
@@ -1055,7 +1092,7 @@ export class McrGameEngine {
   }
 
   private finishAsDraw(): void {
-    this.lastActionLabel = { seat: this.currentSeat, kind: 'draw' };
+    this.setLastAction(this.currentSeat, 'draw');
     this.emitEvent({ type: 'huang', seat: this.currentSeat });
 
     this.settlement = {
@@ -1090,6 +1127,7 @@ export class McrGameEngine {
       settlement: this.settlement,
       events: [...this.roundEvents],
       initialWall: [...this.wall],
+      wallDealStyle: this.wallDealStyle,
     });
 
     this.pendingActions.clear();
@@ -1144,6 +1182,8 @@ export class McrGameEngine {
       lastDiscarder: this.lastDiscarder,
       lastDiscardedTile: this.lastDiscardedTile,
       lastActionLabel: this.lastActionLabel ? { ...this.lastActionLabel } : null,
+      actionSeq: this.actionSeq,
+      wallDealStyle: this.wallDealStyle,
       isReplacementTurn: this.isReplacementTurn,
       robbingKongSeat: this.robbingKongSeat,
       robbingKongTile: this.robbingKongTile,
@@ -1195,6 +1235,8 @@ export class McrGameEngine {
     eng.lastDiscarder = data.lastDiscarder;
     eng.lastDiscardedTile = data.lastDiscardedTile;
     eng.lastActionLabel = data.lastActionLabel ? { ...data.lastActionLabel } : null;
+    eng.actionSeq = data.actionSeq ?? data.lastActionLabel?.seq ?? 0;
+    eng.wallDealStyle = data.wallDealStyle ?? 'mcr_stack';
     eng.isReplacementTurn = data.isReplacementTurn;
     eng.robbingKongSeat = data.robbingKongSeat;
     eng.robbingKongTile = data.robbingKongTile;

@@ -19,6 +19,7 @@ import {
   renderTileSvg,
 } from '../render/mcrTable2d.ts';
 import { McrTable3DRenderer } from '../render/mcrTable3dCanvas.ts';
+import { playAudio } from '../render/playAudio.ts';
 import {
   type MatchAiReviewResult,
   type ReviewedDecision,
@@ -80,10 +81,16 @@ export class PaipuViewerController {
 
   private playing = false;
   private playTimer: ReturnType<typeof setInterval> | null = null;
+  private fxEnabled = true;
 
+  private persistent3dCanvas: HTMLCanvasElement | null = null;
   private renderer3d: McrTable3DRenderer | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private cleanup2dScaler: (() => void) | null = null;
+  private fxPortalHost: HTMLDivElement | null = null;
+  private shoutTimer: ReturnType<typeof setTimeout> | null = null;
+  private shoutSeq = 0;
+  private lastRenderedSnap: ReturnType<typeof replayFrameToTableSnapshot> | null = null;
 
   private reviewModelId = DEFAULT_COACH_MODEL_ID;
   private availableModels: Array<{ id: string; name: string; ready: boolean }> = [];
@@ -108,6 +115,11 @@ export class PaipuViewerController {
     this.onBack = onBack;
     this.reviewResult = initialReview ?? match.aiReview ?? null;
     this.backLabel = options?.backLabel ?? '← 돌아가기';
+    try {
+      this.fxEnabled = localStorage.getItem('mahjong_party_paipu_fx_v1') !== '0';
+    } catch {
+      this.fxEnabled = true;
+    }
     const human = match.players.find((p) => p.isHuman);
     this.focusPlayerIdx = human ? human.playerIdx : 0;
 
@@ -228,6 +240,8 @@ export class PaipuViewerController {
   private stepDelta(delta: number): void {
     const frames = this.curFrames;
     if (frames.length === 0) return;
+    const prevRoundIdx = this.roundIdx;
+    const prevStepIdx = this.stepIdx;
     const next = this.stepIdx + delta;
     if (next < 0) {
       if (this.roundIdx > 0) {
@@ -244,7 +258,113 @@ export class PaipuViewerController {
     } else {
       this.stepIdx = next;
     }
-    this.render();
+    const steppedForwardOne =
+      delta === 1 && this.roundIdx === prevRoundIdx && this.stepIdx === prevStepIdx + 1;
+    this.render(steppedForwardOne && this.fxEnabled);
+  }
+
+  private ensureFxPortalHost(): HTMLDivElement {
+    if (!this.fxPortalHost) {
+      const host = document.createElement('div');
+      host.className = 'mcr-fx-portal-host';
+      host.innerHTML = `<div class="mcr-fx-shout-slot" id="rv-fx-shout-slot"></div>`;
+      document.body.appendChild(host);
+      this.fxPortalHost = host;
+    }
+    const stageEl = this.container.querySelector<HTMLElement>('#rv-stage');
+    if (stageEl) {
+      const r = stageEl.getBoundingClientRect();
+      this.fxPortalHost.style.left = `${Math.round(r.left)}px`;
+      this.fxPortalHost.style.top = `${Math.round(r.top)}px`;
+      this.fxPortalHost.style.width = `${Math.round(r.width)}px`;
+      this.fxPortalHost.style.height = `${Math.round(r.height)}px`;
+    }
+    return this.fxPortalHost;
+  }
+
+  private triggerReplayShout(
+    text: string,
+    kind: 'chi' | 'pon' | 'kan' | 'flower' | 'win',
+    pos: 'bottom' | 'right' | 'top' | 'left',
+    winKind?: 'tsumo' | 'ron',
+  ): void {
+    const host = this.ensureFxPortalHost();
+    const slot = host.querySelector<HTMLElement>('#rv-fx-shout-slot');
+    if (!slot) return;
+    const seq = ++this.shoutSeq;
+    const isWin = kind === 'win';
+    const rippleCls = isWin ? (winKind === 'ron' ? 'is-ron' : 'is-tsumo') : `is-${kind}`;
+    slot.innerHTML = `
+      <div class="mcr-shout-layer is-pos-${pos}" data-sseq="${seq}">
+        <div class="mcr-stage-ripple ${rippleCls}" aria-hidden="true">
+          <span class="sr-ring r1"></span>
+          <span class="sr-ring r2"></span>
+          <span class="sr-ring r3"></span>
+          ${isWin ? '<span class="sr-ring r4"></span><span class="sr-flash"></span>' : ''}
+        </div>
+        <div class="mcr-call-shout is-kind-${kind}${winKind ? ` is-${winKind}` : ''}">
+          <span>${esc(text)}</span>
+        </div>
+      </div>
+    `;
+    if (this.shoutTimer) clearTimeout(this.shoutTimer);
+    this.shoutTimer = setTimeout(() => {
+      if (this.shoutSeq === seq) {
+        const cur = this.fxPortalHost?.querySelector<HTMLElement>('#rv-fx-shout-slot');
+        if (cur) cur.innerHTML = '';
+      }
+    }, isWin ? 1400 : 880);
+  }
+
+  private triggerReplayStepFx(
+    frame: ReplayStepFrame,
+    snap: ReturnType<typeof replayFrameToTableSnapshot>,
+  ): void {
+    const act = frame.state.lastActionLabel;
+    if (!act) return;
+    const actSeat = snap.seats[act.seat];
+    if (!actSeat) return;
+    const rel = ((act.seat - snap.viewerSeat) % 4 + 4) % 4;
+    const posDirs: Array<'bottom' | 'right' | 'top' | 'left'> = ['bottom', 'right', 'top', 'left'];
+    const pos = posDirs[rel];
+    const kind = act.kind;
+
+    if (kind === 'discard') {
+      playAudio.playDiscard();
+      if (actSeat.river.length > 0 && act.tile !== undefined) {
+        this.renderer3d?.triggerDiscardFlight(rel, actSeat.river.length - 1, act.tile);
+      }
+    } else if (kind === 'flower') {
+      playAudio.playActionVoice(actSeat.voiceId, 'flower');
+      const fIdx = Math.max(0, actSeat.flowers.length - 1);
+      if (act.tile !== undefined) {
+        this.renderer3d?.triggerFlowerFlight(rel, fIdx, act.tile);
+      } else {
+        this.renderer3d?.triggerSlamRing(rel, 'flower');
+      }
+      setTimeout(() => playAudio.playFlowerSlam(), 145);
+      this.triggerReplayShout('보화', 'flower', pos);
+    } else if (kind === 'chi') {
+      playAudio.playActionVoice(actSeat.voiceId, 'chi');
+      this.renderer3d?.triggerSlamRing(rel, 'chi');
+      this.triggerReplayShout('치', 'chi', pos);
+    } else if (kind === 'pon') {
+      playAudio.playActionVoice(actSeat.voiceId, 'pon');
+      this.renderer3d?.triggerSlamRing(rel, 'pon');
+      this.triggerReplayShout('퐁', 'pon', pos);
+    } else if (kind === 'daiminkan' || kind === 'shominkan' || kind === 'ankan') {
+      playAudio.playActionVoice(actSeat.voiceId, 'kan');
+      this.renderer3d?.triggerSlamRing(rel, 'kan');
+      this.triggerReplayShout(kind === 'ankan' ? '안깡' : '깡', 'kan', pos);
+    } else if (kind === 'tsumo' || kind === 'ron') {
+      playAudio.playActionVoice(actSeat.voiceId, 'hu');
+      const totalPts = snap.settlement?.totalPointsWithFlowers ?? 8;
+      playAudio.playHoraImpact(kind, totalPts >= 16);
+      this.renderer3d?.triggerHoraFx(kind, rel);
+      this.triggerReplayShout(kind === 'tsumo' ? '쯔모' : '론', 'win', pos, kind);
+    } else if (kind === 'draw') {
+      playAudio.playRyukyokuWhoosh();
+    }
   }
 
   private jumpTurn(turnDelta: number): void {
@@ -368,54 +488,60 @@ export class PaipuViewerController {
   }
 
   /**
-   * Mahjong Soul-style Zero-Text Scrollable Wall (패산) Overlay ported directly from paipu-review:
-   *  - 12-column tile grid with golden top edge, zero clutter text, backdrop click to close
-   *  - Section 1: Initial Dealt 52 tiles (viewer's 13 in warm gold `.is-dealt-self`, others dimmed `.is-past`)
-   *  - Section 2: Front Live Wall draws (already drawn dimmed `.is-past`, upcoming draws bright `.is-future`)
-   *  - Section 3: Back Replacement Wall (flowers / kong replacement draws from tail, past dimmed & upcoming bright)
+   * Official MCR Wall (국표 패산 — 왕패 없음! All 144 tiles playable) Overlay:
+   *  - Section 1: Initial 52 dealt tiles (official 3×4 + 1 stack order, viewer's 13 in warm gold `.is-dealt-self`)
+   *  - Section 2: Continuous 92-tile live wall (`wall[52..143]` with ZERO dead wall!):
+   *      - Front draws (`0 .. frontDrawsDone - 1`): dimmed `.is-past`
+   *      - Undrawn live tiles: bright `.is-future` (every remaining tile is playable!)
+   *      - Tail replacement draws for Flower/Kong (`92 - backDrawsDone .. 91`): highlighted `.is-back-used`
    */
   private renderWallDrawerHtml(frame: ReplayStepFrame, viewerSeat: number): string {
     if (!this.showWallOpen) return '';
     const round = this.match.rounds[this.roundIdx];
     const frames = this.curFrames;
-    const lastFrame = frames[frames.length - 1];
 
     const dealtRowTiles: string[] = [];
     const liveRowTiles: string[] = [];
-    const backRowTiles: string[] = [];
 
-    const yamaCell = (tileId: number, cls: string): string =>
-      `<span class="rv-yama-tile ${cls}">${renderTileSvg(tileId, 'sm')}</span>`;
+    const yamaCell = (tileId: number, cls: string, tip = ''): string =>
+      `<span class="rv-yama-tile ${cls}"${tip ? ` title="${esc(tip)}"` : ''}>${renderTileSvg(tileId, 'sm')}</span>`;
 
     if (round?.initialWall && round.initialWall.length === 144) {
       const wall = round.initialWall;
-      // 1) Initial 52 dealt tiles (4 seats × 13)
-      for (let s = 0; s < 4; s++) {
-        const cls = s === viewerSeat ? 'is-dealt-self' : 'is-past';
-        for (let k = 0; k < 13; k++) {
-          dealtRowTiles.push(yamaCell(wall[s * 13 + k], cls));
+      const isStackDeal = round.wallDealStyle !== 'sequential';
+
+      // 1) Initial 52 dealt tiles (wall[0..51])
+      for (let i = 0; i < 52; i++) {
+        const ownerSeat = isStackDeal
+          ? i < 48
+            ? Math.floor(i / 4) % 4
+            : i - 48
+          : Math.floor(i / 13);
+        const cls = ownerSeat === viewerSeat ? 'is-dealt-self' : 'is-past';
+        dealtRowTiles.push(yamaCell(wall[i], cls));
+      }
+
+      // 2) Continuous 92-tile live wall (wall[52..143]) — NO dead wall (왕패 없음)!
+      // Front draws advance from index 0 upward; flower/kong replacements draw from index 91 downward.
+      const totalLive = 92;
+      const frontDone = Math.min(totalLive, frame.state.frontDrawsDone);
+      const backDone = Math.min(totalLive - frontDone, frame.state.backDrawsDone);
+      const backStartIdx = totalLive - backDone;
+
+      for (let i = 0; i < totalLive; i++) {
+        let cls = 'is-future';
+        let tip = '남은 패산 (사용 가능)';
+        if (i < frontDone) {
+          cls = 'is-past';
+          tip = '앞패산 쯔모 완료';
+        } else if (i >= backStartIdx) {
+          cls = 'is-back-used';
+          tip = '끝단 보충 (화패 · 공상패)';
         }
-      }
-
-      // Reserve back replacement section (at least 16 tiles, or more if many flowers + kongs happened)
-      const totalBackUsed = lastFrame ? lastFrame.state.backDrawsDone : frame.state.backDrawsDone;
-      const backLen = Math.min(36, Math.max(16, totalBackUsed));
-      const frontLen = Math.max(0, 144 - 52 - backLen);
-
-      // 2) Front Live Wall (`wall[52 .. 52 + frontLen - 1]`)
-      for (let i = 0; i < frontLen; i++) {
-        const isPast = i < frame.state.frontDrawsDone;
-        liveRowTiles.push(yamaCell(wall[52 + i], isPast ? 'is-past' : 'is-future'));
-      }
-
-      // 3) Back Wall (replacement draws from `wall[143]` downward)
-      for (let i = 0; i < backLen; i++) {
-        const isPast = i < frame.state.backDrawsDone;
-        backRowTiles.push(yamaCell(wall[143 - i], isPast ? 'is-past' : 'is-future'));
+        liveRowTiles.push(yamaCell(wall[52 + i], cls, tip));
       }
     } else {
-      // Fallback for older saved matches without `initialWall`:
-      // Show dealt hands + chronological draws from replay events + honest face-down tail (paipu-review exact)
+      // Fallback for older saved matches without `initialWall`
       const dealEv = round?.events.find((e) => e.type === 'deal' && e.hands);
       if (dealEv?.hands) {
         for (let s = 0; s < 4; s++) {
@@ -442,27 +568,28 @@ export class PaipuViewerController {
       for (const item of frontEvents) {
         liveRowTiles.push(yamaCell(item.tile, item.stepIdx <= frame.stepIdx ? 'is-past' : 'is-future'));
       }
-      const totalBack = Math.max(16, backEvents.length);
-      const unknownLive = Math.max(0, 144 - 52 - totalBack - frontEvents.length);
+      const unknownLive = Math.max(0, 92 - frontEvents.length - backEvents.length);
       for (let i = 0; i < unknownLive; i++) {
         liveRowTiles.push(yamaCell(-1, 'is-unknown'));
       }
-      for (const item of backEvents) {
-        backRowTiles.push(yamaCell(item.tile, item.stepIdx <= frame.stepIdx ? 'is-past' : 'is-future'));
-      }
-      for (let i = backEvents.length; i < totalBack; i++) {
-        backRowTiles.push(yamaCell(-1, 'is-unknown'));
+      for (let i = backEvents.length - 1; i >= 0; i--) {
+        const item = backEvents[i];
+        liveRowTiles.push(
+          yamaCell(item.tile, item.stepIdx <= frame.stepIdx ? 'is-back-used' : 'is-future', '끝단 보충 (화패 · 공상패)'),
+        );
       }
     }
 
     return `
       <div class="rv-yama-backdrop" id="rv-wall-modal" role="dialog" aria-modal="true" aria-label="패산">
         <div class="rv-yama-box">
+          <div class="rv-yama-meta">
+            <span><b>국표 패산</b> · 왕패 없음 (144매 전량 사용)</span>
+            <span>앞 쯔모 <b>${frame.state.frontDrawsDone}</b> · 끝단 보충(화/깡) <b>${frame.state.backDrawsDone}</b> · 잔여 <b>${frame.state.wallRemaining}</b>장</span>
+          </div>
           <div class="rv-yama-scroll">
             ${dealtRowTiles.length ? `<div class="rv-yama-grid">${dealtRowTiles.join('')}</div><div class="rv-yama-sep"></div>` : ''}
             <div class="rv-yama-grid">${liveRowTiles.join('')}</div>
-            <div class="rv-yama-sep"></div>
-            <div class="rv-yama-grid">${backRowTiles.join('')}</div>
           </div>
         </div>
       </div>
@@ -614,7 +741,7 @@ export class PaipuViewerController {
     });
   }
 
-  private render(): void {
+  private render(playStepFx = false): void {
     this.persistCursor();
     const round = this.match.rounds[this.roundIdx];
     const frame = this.curFrame;
@@ -634,6 +761,7 @@ export class PaipuViewerController {
       viewerSeat,
       this.showWallOpen,
     );
+    this.lastRenderedSnap = snap;
 
     const selfSeat = snap.seats[snap.viewerSeat];
     const is3d = this.appearancePrefs.mode === '3d';
@@ -741,17 +869,18 @@ export class PaipuViewerController {
                 )
                 .join('')}
             </select>
-            <button class="mp-btn mp-btn-sm rv-head-pill-btn is-wall-btn ${this.showWallOpen ? 'is-active' : ''}" id="rv-wall-head-btn" title="남은 패산 · 향후 쯔모 · 뒷패산 보기">패산</button>
+            <button class="mp-btn mp-btn-sm rv-head-pill-btn is-wall-btn ${this.showWallOpen ? 'is-active' : ''}" id="rv-wall-head-btn" title="남은 패산 · 향후 쯔모 · 끝단 보충 보기">패산</button>
+            <button class="mp-btn mp-btn-sm ${this.fxEnabled ? 'is-on' : ''}" id="rv-fx-btn" title="복기 중 타패·보화·후로·화료 연출 재생 ON/OFF">${this.fxEnabled ? '연출 ON' : '연출 OFF'}</button>
             <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="rv-mode-btn">${is3d ? '3D 탁자' : '2D 탁자'}</button>
             <button class="mp-btn mp-btn-sm ${this.showReviewDrawer ? 'is-on' : ''}" id="rv-ai-drawer-btn">AI 복기 패널</button>
             <button class="mp-btn mp-btn-sm" id="rv-feedback-btn" title="복기 중 버그 제보 · 건의 (Discord 전달)">피드백</button>
           </div>
         </div>
 
-        <div class="mcr-stage pr-play-stage ${is3d ? 'is-3d is-tilt-3d' : 'is-2d'}" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
+        <div class="mcr-stage pr-play-stage ${is3d ? 'is-3d is-tilt-3d' : 'is-2d'}" id="rv-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
           ${
             is3d
-              ? `<canvas id="mcr-3d-canvas" class="mcr-3d-canvas"></canvas>${oppHudHtml}`
+              ? `<div class="mcr-3d-mount" id="rv-3d-mount"></div>${oppHudHtml}`
               : renderMcrBoard2DHtml(snap, {
                   showTsumogiri: true,
                   revealAllHands: this.showWallOpen,
@@ -799,12 +928,41 @@ export class PaipuViewerController {
       </div>
     `;
 
-    this.cleanup3d();
     const activeImg = getActiveCustomMatItem(this.appearancePrefs);
+    const placePlates = () => {
+      if (!this.renderer3d) return;
+      const a = this.renderer3d.getSeatPlateAnchors();
+      const topEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-top');
+      const leftEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-left');
+      const rightEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-right');
+      if (topEl) { topEl.style.left = `${a.top.x}px`; topEl.style.top = `${a.top.y}px`; topEl.style.transform = 'translate(-50%, -50%)'; }
+      if (leftEl) { leftEl.style.left = `${a.left.x}px`; leftEl.style.top = `${a.left.y}px`; leftEl.style.transform = 'translate(-100%, -50%)'; }
+      if (rightEl) { rightEl.style.left = `${a.right.x}px`; rightEl.style.top = `${a.right.y}px`; rightEl.style.transform = 'translate(0, -50%)'; }
+    };
+
     if (is3d) {
-      const canvas = this.container.querySelector<HTMLCanvasElement>('#mcr-3d-canvas');
-      if (canvas) {
-        this.renderer3d = new McrTable3DRenderer(canvas);
+      if (this.cleanup2dScaler) {
+        this.cleanup2dScaler();
+        this.cleanup2dScaler = null;
+      }
+      const mount = this.container.querySelector<HTMLElement>('#rv-3d-mount');
+      if (mount) {
+        if (!this.persistent3dCanvas || !this.renderer3d) {
+          const cv = document.createElement('canvas');
+          cv.id = 'mcr-3d-canvas';
+          cv.className = 'mcr-3d-canvas';
+          this.persistent3dCanvas = cv;
+          this.renderer3d = new McrTable3DRenderer(cv);
+          this.resizeObserver?.disconnect();
+          this.resizeObserver = new ResizeObserver(() => {
+            if (this.lastRenderedSnap) {
+              this.renderer3d?.render(this.lastRenderedSnap);
+              placePlates();
+            }
+          });
+          this.resizeObserver.observe(cv);
+        }
+        mount.replaceWith(this.persistent3dCanvas);
         this.renderer3d.setThemes(
           this.appearancePrefs.matTheme,
           this.appearancePrefs.backTheme,
@@ -815,26 +973,22 @@ export class PaipuViewerController {
           activeImg?.avgColor || '',
           darkTheme,
         );
+        if (playStepFx) {
+          this.triggerReplayStepFx(frame, snap);
+        }
         this.renderer3d.render(snap);
-        const placePlates = () => {
-          if (!this.renderer3d) return;
-          const a = this.renderer3d.getSeatPlateAnchors();
-          const topEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-top');
-          const leftEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-left');
-          const rightEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-right');
-          if (topEl) { topEl.style.left = `${a.top.x}px`; topEl.style.top = `${a.top.y}px`; topEl.style.transform = 'translate(-50%, -50%)'; }
-          if (leftEl) { leftEl.style.left = `${a.left.x}px`; leftEl.style.top = `${a.left.y}px`; leftEl.style.transform = 'translate(-100%, -50%)'; }
-          if (rightEl) { rightEl.style.left = `${a.right.x}px`; rightEl.style.top = `${a.right.y}px`; rightEl.style.transform = 'translate(0, -50%)'; }
-        };
         placePlates();
-        this.resizeObserver = new ResizeObserver(() => {
-          this.renderer3d?.render(snap);
-          placePlates();
-        });
-        this.resizeObserver.observe(canvas);
       }
     } else {
+      this.cleanup3dOnly();
+      if (this.cleanup2dScaler) {
+        this.cleanup2dScaler();
+        this.cleanup2dScaler = null;
+      }
       this.cleanup2dScaler = attachBoard2DScaler(this.container);
+      if (playStepFx) {
+        this.triggerReplayStepFx(frame, snap);
+      }
     }
 
     this.bindEvents();
@@ -844,6 +998,15 @@ export class PaipuViewerController {
     this.container.querySelector('#rv-back-btn')?.addEventListener('click', () => {
       this.stopAutoPlay();
       this.onBack();
+    });
+    this.container.querySelector('#rv-fx-btn')?.addEventListener('click', () => {
+      this.fxEnabled = !this.fxEnabled;
+      try {
+        localStorage.setItem('mahjong_party_paipu_fx_v1', this.fxEnabled ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      this.render();
     });
     this.container.querySelector('#rv-mode-btn')?.addEventListener('click', () => {
       this.appearancePrefs.mode = this.appearancePrefs.mode === '3d' ? '2d' : '3d';
@@ -951,17 +1114,25 @@ export class PaipuViewerController {
     });
   }
 
-  private cleanup3d(): void {
-    this.cleanup2dScaler?.();
-    this.cleanup2dScaler = null;
+  private cleanup3dOnly(): void {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.renderer3d?.dispose();
     this.renderer3d = null;
+    this.persistent3dCanvas = null;
+  }
+
+  private cleanup3d(): void {
+    this.cleanup2dScaler?.();
+    this.cleanup2dScaler = null;
+    this.cleanup3dOnly();
   }
 
   dispose(): void {
     this.stopAutoPlay();
+    if (this.shoutTimer) clearTimeout(this.shoutTimer);
+    this.fxPortalHost?.remove();
+    this.fxPortalHost = null;
     window.removeEventListener('keydown', this.keyHandler);
     this.cleanup3d();
   }

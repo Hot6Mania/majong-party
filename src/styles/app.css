@@ -4587,8 +4587,35 @@ body.is-in-table {
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 16px 36px;
+  padding: 22px 68px;
+  min-width: min(520px, 88vw);
   animation: mcrPhaseTypoLife 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Dark cinematic ink scrim behind opening Flower/RoundStart calligraphy so typography pops on any mat */
+.mcr-phase-typo::before {
+  content: '';
+  position: absolute;
+  inset: -6px -44px;
+  z-index: 0;
+  border-radius: 999px;
+  background: radial-gradient(
+    ellipse 72% 80% at 50% 50%,
+    rgba(6, 10, 18, 0.84) 0%,
+    rgba(8, 12, 22, 0.68) 48%,
+    rgba(8, 12, 22, 0.22) 76%,
+    transparent 100%
+  );
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.mcr-2d-hora-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .mcr-phase-typo.is-flower {
@@ -4779,31 +4806,45 @@ body.is-in-table {
   pointer-events: none;
 }
 
-.mcr-pond-origin.is-match   { --pond-col: rgba(52, 211, 153, 0.78); --pond-glow: rgba(16, 185, 129, 0.35); }
-.mcr-pond-origin.is-inacc   { --pond-col: rgba(250, 204, 21, 0.82); --pond-glow: rgba(245, 158, 11, 0.36); }
-.mcr-pond-origin.is-blunder { --pond-col: rgba(248, 113, 113, 0.88); --pond-glow: rgba(239, 68, 68, 0.42); }
+.mcr-pond-origin.is-match   { --pond-col: rgba(52, 211, 153, 0.92); --pond-glow: rgba(16, 185, 129, 0.48); }
+.mcr-pond-origin.is-inacc   { --pond-col: rgba(250, 204, 21, 0.84); --pond-glow: rgba(245, 158, 11, 0.36); }
+.mcr-pond-origin.is-blunder { --pond-col: rgba(248, 113, 113, 0.9); --pond-glow: rgba(239, 68, 68, 0.45); }
+
+@keyframes mcrAiPondSnap {
+  0%   { transform: translate(-50%, -50%) scale(0.24); opacity: 0.98; border-width: 3.6px; }
+  45%  { opacity: 0.65; }
+  100% { transform: translate(-50%, -50%) scale(2.85); opacity: 0; border-width: 0.9px; }
+}
 
 @keyframes mcrAiPondWave {
-  0%   { transform: translate(-50%, -50%) scale(0.15); opacity: 0.9; border-width: 2.8px; }
+  0%   { transform: translate(-50%, -50%) scale(0.15); opacity: 0.92; border-width: 2.8px; }
   70%  { opacity: 0.38; }
-  100% { transform: translate(-50%, -50%) scale(3.4); opacity: 0; border-width: 0.8px; }
+  100% { transform: translate(-50%, -50%) scale(3.6); opacity: 0; border-width: 0.8px; }
 }
 
 .mcr-pond-ring {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 110px;
-  height: 110px;
+  width: 112px;
+  height: 112px;
   border-radius: 50%;
-  border: 2.4px solid var(--pond-col);
-  box-shadow: 0 0 14px var(--pond-glow), inset 0 0 10px var(--pond-glow);
+  border: 2.5px solid var(--pond-col);
+  box-shadow: 0 0 16px var(--pond-glow), inset 0 0 10px var(--pond-glow);
   opacity: 0;
-  animation: mcrAiPondWave 0.92s cubic-bezier(0.16, 0.84, 0.32, 1) forwards;
+  animation: mcrAiPondWave 0.94s cubic-bezier(0.16, 0.84, 0.32, 1) forwards;
 }
 
-.mcr-pond-ring.r2 { animation-delay: 0.13s; width: 92px; height: 92px; }
-.mcr-pond-ring.r3 { animation-delay: 0.26s; width: 74px; height: 74px; }
+/* Match: single crisp, snappy "탕!" impact ring */
+.mcr-pond-origin.is-match .mcr-pond-ring.r1 {
+  width: 102px;
+  height: 102px;
+  animation: mcrAiPondSnap 0.56s cubic-bezier(0.14, 0.92, 0.24, 1) forwards;
+}
+
+.mcr-pond-ring.r2 { animation-delay: 0.13s; width: 96px; height: 96px; }
+.mcr-pond-ring.r3 { animation-delay: 0.25s; width: 82px; height: 82px; }
+.mcr-pond-ring.r4 { animation-delay: 0.37s; width: 68px; height: 68px; }
 
 .mcr-pond-core {
   position: absolute;
@@ -4893,11 +4934,280 @@ body.is-in-table {
 .sw-kind-chip.is-tsumo { background: rgba(56, 189, 248, 0.25); color: #bae6fd; border: 1px solid rgba(125, 211, 252, 0.55); }
 .sw-kind-chip.is-ron   { background: rgba(239, 68, 68, 0.28); color: #fecaca; border: 1px solid rgba(248, 113, 113, 0.55); }
 
+.sw-total-col {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.sw-confirm-burst {
+  position: absolute;
+  right: 22px;
+  top: 22px;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.sw-confirm-burst .cb-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(253, 224, 71, 0.92);
+  opacity: 0;
+}
+
+.sw-confirm-burst.is-tsumo .cb-ring { border-color: rgba(125, 211, 252, 0.92); }
+.sw-confirm-burst.is-ron .cb-ring   { border-color: rgba(251, 146, 60, 0.95); }
+
+.sw-confirm-burst.is-fired .cb-ring.r1 {
+  animation: mcrAiPondSnap 0.68s cubic-bezier(0.14, 0.9, 0.26, 1) forwards;
+}
+
+.sw-confirm-burst.is-fired .cb-ring.r2 {
+  width: 42px;
+  height: 42px;
+  animation: mcrAiPondSnap 0.78s cubic-bezier(0.14, 0.9, 0.26, 1) 0.1s forwards;
+}
+
 .sw-total {
   position: relative;
   z-index: 1;
+  line-height: 1.05;
   font-variant-numeric: tabular-nums;
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mcrTotalTick {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+.sw-total.is-tick {
+  animation: mcrTotalTick 0.22s ease-out;
+}
+
+@keyframes mcrPayStampPop {
+  0%   { opacity: 0; transform: translateY(6px) scale(0.76); }
+  62%  { opacity: 1; transform: translateY(-1px) scale(1.08); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.sw-pay-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+  background: rgba(12, 16, 26, 0.84);
+  border: 1.2px solid rgba(253, 224, 71, 0.62);
+  color: #fef08a;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transform: translateY(4px) scale(0.88);
+  transition: opacity 0.24s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sw-pay-badge.is-tsumo {
+  border-color: rgba(125, 211, 252, 0.72);
+  color: #bae6fd;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.28);
+}
+
+.sw-pay-badge.is-ron {
+  border-color: rgba(251, 146, 60, 0.74);
+  color: #fed7aa;
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.28);
+}
+
+.sw-pay-badge.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.sw-pay-badge.is-pop {
+  animation: mcrPayStampPop 0.42s cubic-bezier(0.18, 0.92, 0.28, 1) forwards;
+}
+
+/* Concentric-Ripple Modern Yaku Reveal Rows + Staggered 1·2·3·4위 Scoreboard */
+@keyframes mcrRowNodeRipple {
+  0%   { transform: translate(-50%, -50%) scale(0.5); opacity: 0.95; }
+  100% { transform: translate(-50%, -50%) scale(2.9); opacity: 0; }
+}
+
+.settle-yaku-row {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--bg-panel) 96%, transparent), color-mix(in srgb, var(--bg-elev) 88%, transparent));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: opacity 0.26s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.settle-yaku-row.is-hidden {
+  opacity: 0;
+  transform: translateX(-10px) scale(0.97);
+  pointer-events: none;
+}
+
+.settle-yaku-row.is-revealed {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+}
+
+.settle-yaku-row .sy-ripple-node {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.settle-yaku-row .sy-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent-strong);
+  opacity: 0;
+}
+
+.settle-yaku-row.is-revealed .sy-ring {
+  animation: mcrRowNodeRipple 0.65s cubic-bezier(0.16, 0.84, 0.32, 1) forwards;
+}
+
+.settle-yaku-row.is-speaking .sy-ring {
+  border-color: #fbbf24;
+  animation: mcrRowNodeRipple 0.9s cubic-bezier(0.16, 0.84, 0.32, 1) infinite;
+}
+
+.settle-yaku-row.is-flower .sy-ring {
+  border-color: #f472b6;
+}
+
+.settle-yaku-row .sy-mult {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent-strong);
+}
+
+.settle-yaku-row .sy-pts {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.settle-yaku-row.is-flower .sy-pts {
+  background: rgba(244, 114, 182, 0.2);
+  color: #f9a8d4;
+}
+
+.settle-score-row {
+  transition: opacity 0.28s ease var(--sr-delay, 0ms), transform 0.32s cubic-bezier(0.22, 1, 0.36, 1) var(--sr-delay, 0ms), border-color 0.2s ease;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.settle-score-row.is-hidden {
+  opacity: 0;
+  transform: translateY(10px) scale(0.97);
+}
+
+.settle-score-row.is-revealed {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.settle-score-row.is-winner {
+  background: linear-gradient(90deg, rgba(34, 197, 94, 0.14), var(--bg-panel));
+  border-color: rgba(74, 222, 128, 0.36);
+}
+
+.settle-score-row .ss-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ss-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--text);
+}
+
+.ss-rank-pill.r-1 {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.36), rgba(245, 158, 11, 0.24));
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+}
+
+.ss-rank-pill.r-2 {
+  background: rgba(148, 163, 184, 0.24);
+  border: 1px solid rgba(203, 213, 225, 0.4);
+  color: #e2e8f0;
+}
+
+.ss-rank-pill.r-3 {
+  background: rgba(180, 83, 9, 0.24);
+  border: 1px solid rgba(217, 119, 6, 0.42);
+  color: #fcd34d;
+}
+
+/* MCR Wall Overlay (No Dead Wall · Tail Replacement Indicator) */
+.rv-yama-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 2px 8px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 8px;
+}
+
+.rv-yama-meta b {
+  color: #fde68a;
+}
+
+.rv-yama-tile.is-back-used::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  border-radius: 4px;
+  background: rgba(244, 114, 182, 0.55);
+}
+
+.rv-yama-tile.is-back-used {
+  box-shadow: inset 0 0 0 1.5px rgba(244, 114, 182, 0.85);
 }
 
 @keyframes mcrTotalPop {

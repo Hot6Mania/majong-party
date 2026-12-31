@@ -86,7 +86,7 @@ export interface McrTableSnapshot {
   wallRemaining: number;
   lastDiscarder: number | null;
   lastDiscardedTile: number | null;
-  lastActionLabel: { seat: number; kind: string; tile?: number } | null;
+  lastActionLabel: { seat: number; kind: string; tile?: number; seq?: number } | null;
   seats: [SeatSnapshot, SeatSnapshot, SeatSnapshot, SeatSnapshot];
   /** Legal actions available to viewerSeat right now (empty if waiting for AI/other players) */
   viewerLegalActions: McrLegalAction[];

@@ -541,6 +541,51 @@ function drawAffineTileFace(
   ctx.drawImage(img, 0, 0);
 }
 
+/**
+ * Perspective-correct seamless horizontal scanline trapezoid mapper (ZERO grid/triangle seams!)
+ * Used for custom tabletop mat images where top/bottom edges are horizontal in screen space.
+ */
+function drawPerspectiveTrapezoidMat(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLCanvasElement,
+  pTL: ProjectedPoint,
+  pTR: ProjectedPoint,
+  pBR: ProjectedPoint,
+  pBL: ProjectedPoint,
+): void {
+  const sw = img.width;
+  const sh = img.height;
+  const yTop = pTL.sy;
+  const yBot = pBL.sy;
+  const totalH = yBot - yTop;
+  if (totalH <= 2 || sw <= 0 || sh <= 0) return;
+
+  const invZTop = 1 / Math.max(1, pTL.cz);
+  const invZBot = 1 / Math.max(1, pBL.cz);
+  const step = 1.5;
+
+  for (let dy = 0; dy < totalH; dy += step) {
+    const f0 = dy / totalH;
+    const f1 = Math.min(1, (dy + step) / totalH);
+
+    // Perspective-correct texture V coordinate via 1/z interpolation
+    const invZ0 = invZTop + (invZBot - invZTop) * f0;
+    const invZ1 = invZTop + (invZBot - invZTop) * f1;
+    const v0 = Math.max(0, Math.min(1, (f0 * invZBot) / invZ0));
+    const v1 = Math.max(v0 + 1 / Math.max(1, sh), Math.min(1, (f1 * invZBot) / invZ1));
+
+    const xL = pTL.sx + (pBL.sx - pTL.sx) * f0;
+    const xR = pTR.sx + (pBR.sx - pTR.sx) * f0;
+    const dstW = xR - xL;
+    if (dstW <= 1) continue;
+
+    const srcY = v0 * sh;
+    const srcH = Math.max(1, (v1 - v0) * sh);
+    // +0.85px vertical bleed overlap eliminates any sub-pixel scanline gaps
+    ctx.drawImage(img, 0, srcY, sw, Math.min(sh - srcY, srcH), xL - 0.5, yTop + dy, dstW + 1, step + 0.85);
+  }
+}
+
 function drawTexturedQuad(
   ctx: CanvasRenderingContext2D,
   img: HTMLCanvasElement,
@@ -574,11 +619,24 @@ function drawTexturedQuad(
     const dx = a.x - m11 * sx0 - m21 * sy0;
     const dy = a.y - m12 * sx0 - m22 * sy0;
 
+    // Expand triangle clip outward from centroid by 0.85px so anti-aliased seams never appear
+    const gx = (a.x + b.x + c.x) / 3;
+    const gy = (a.y + b.y + c.y) / 3;
+    const expand = (pt: { x: number; y: number }) => {
+      const vx = pt.x - gx;
+      const vy = pt.y - gy;
+      const l = Math.hypot(vx, vy) || 1;
+      return { x: pt.x + (vx / l) * 0.85, y: pt.y + (vy / l) * 0.85 };
+    };
+    const ea = expand(a);
+    const eb = expand(b);
+    const ec = expand(c);
+
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.lineTo(c.x, c.y);
+    ctx.moveTo(ea.x, ea.y);
+    ctx.lineTo(eb.x, eb.y);
+    ctx.lineTo(ec.x, ec.y);
     ctx.closePath();
     ctx.clip();
     ctx.transform(m11, m12, m21, m22, dx, dy);
@@ -1837,14 +1895,15 @@ export class McrTable3DRenderer {
     drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
     ctx.clip();
     if (customImgCv) {
-      drawTexturedQuad(ctx, customImgCv, mTL, mTR, mBR, mBL, 8);
+      // Seamless perspective-correct horizontal scanline mapping (zero grid/triangle lines!)
+      drawPerspectiveTrapezoidMat(ctx, customImgCv, mTL, mTR, mBR, mBL);
     }
     const grainCv = getFeltGrainPatternCanvas();
     if (grainCv) {
       const pat = ctx.createPattern(grainCv, 'repeat');
       if (pat) {
         ctx.globalCompositeOperation = 'overlay';
-        ctx.globalAlpha = customImgCv ? 0.42 : pal.isDarkMat ? 0.68 : 0.55;
+        ctx.globalAlpha = customImgCv ? 0.18 : pal.isDarkMat ? 0.68 : 0.55;
         ctx.fillStyle = pat;
         ctx.fillRect(0, 0, cssW, cssH);
         ctx.globalCompositeOperation = 'source-over';
@@ -1859,32 +1918,34 @@ export class McrTable3DRenderer {
       cssH * 0.46,
       Math.max(cssW, cssH) * 0.68,
     );
-    imgVig.addColorStop(0, 'rgba(255, 252, 240, 0.05)');
-    imgVig.addColorStop(0.76, 'rgba(8, 12, 20, 0.05)');
-    imgVig.addColorStop(1, customImgCv ? 'rgba(6, 10, 18, 0.26)' : 'rgba(6, 10, 18, 0.16)');
+    imgVig.addColorStop(0, 'rgba(255, 252, 240, 0.04)');
+    imgVig.addColorStop(0.76, 'rgba(8, 12, 20, 0.04)');
+    imgVig.addColorStop(1, customImgCv ? 'rgba(6, 10, 18, 0.24)' : 'rgba(6, 10, 18, 0.16)');
     ctx.fillStyle = imgVig;
     ctx.fillRect(0, 0, cssW, cssH);
 
     // Subtle recessed mat play-zone inset border (authentic automatic table felt frame)
-    const inEdge = 364;
-    const iTL = pt(-inEdge, -inEdge, 0);
-    const iTR = pt(inEdge, -inEdge, 0);
-    const iBR = pt(inEdge, inEdge, 0);
-    const iBL = pt(-inEdge, inEdge, 0);
-    drawRoundedQuadPath(ctx, iTL, iTR, iBR, iBL, 0.018);
-    ctx.strokeStyle = pal.isDarkMat ? 'rgba(255, 255, 255, 0.08)' : 'rgba(92, 68, 38, 0.13)';
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
+    if (!customImgCv) {
+      const inEdge = 364;
+      const iTL = pt(-inEdge, -inEdge, 0);
+      const iTR = pt(inEdge, -inEdge, 0);
+      const iBR = pt(inEdge, inEdge, 0);
+      const iBL = pt(-inEdge, inEdge, 0);
+      drawRoundedQuadPath(ctx, iTL, iTR, iBR, iBL, 0.018);
+      ctx.strokeStyle = pal.isDarkMat ? 'rgba(255, 255, 255, 0.08)' : 'rgba(92, 68, 38, 0.13)';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
 
-    // Subtle diagonal felt crease lines
-    ctx.strokeStyle = pal.diagLine;
-    ctx.lineWidth = 1.05;
-    ctx.beginPath();
-    ctx.moveTo(mTL.sx, mTL.sy);
-    ctx.lineTo(mBR.sx, mBR.sy);
-    ctx.moveTo(mTR.sx, mTR.sy);
-    ctx.lineTo(mBL.sx, mBL.sy);
-    ctx.stroke();
+      // Subtle diagonal felt crease lines (only on non-image mats)
+      ctx.strokeStyle = pal.diagLine;
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(mTL.sx, mTL.sy);
+      ctx.lineTo(mBR.sx, mBR.sy);
+      ctx.moveTo(mTR.sx, mTR.sy);
+      ctx.lineTo(mBL.sx, mBL.sy);
+      ctx.stroke();
+    }
     ctx.restore();
 
     // Raised 3D Wooden Rail Bevel Frame (z=0 -> z=+16)
@@ -2216,51 +2277,128 @@ export class McrTable3DRenderer {
       }
     }
 
-    // 6. 3D Hora Multi-Ring Pond Ripples + Volumetric Light Beam (paipu-review style!)
+    // 6. 3D Hora Wall-Bouncing Pond Ripples + Rail Impact Shimmer + Volumetric Light Beam (paipu-review physics!)
     if (this.horaFx) {
       const elapsed = now - this.horaFx.startedAt;
-      if (elapsed < 1250) {
+      if (elapsed < 1580) {
         keepAnimating = true;
         const isRon = this.horaFx.kind === 'ron';
         const { ox, oy } = this.horaFx;
-        const ringDefs = isRon
-          ? [
-              { del: 0, dur: 900, maxR: 320, col: '239, 68, 68', w: 3.6 },
-              { del: 65, dur: 860, maxR: 290, col: '251, 146, 60', w: 3.0 },
-              { del: 135, dur: 820, maxR: 260, col: '253, 224, 71', w: 2.4 },
-            ]
-          : [
-              { del: 0, dur: 960, maxR: 340, col: '251, 191, 36', w: 3.6 },
-              { del: 55, dur: 920, maxR: 310, col: '56, 189, 248', w: 3.0 },
-              { del: 120, dur: 880, maxR: 275, col: '254, 240, 138', w: 2.5 },
-              { del: 210, dur: 800, maxR: 235, col: '125, 211, 252', w: 2.0 },
-            ];
-        for (const r of ringDefs) {
-          const rp = (elapsed - r.del) / r.dur;
-          if (rp <= 0 || rp >= 1) continue;
-          const ease = 1 - Math.pow(1 - rp, 2.2);
-          const rad = 18 + ease * r.maxR;
-          const alpha = Math.pow(1 - rp, 1.3);
-          ctx.save();
-          ctx.strokeStyle = `rgba(${r.col}, ${(alpha * 0.92).toFixed(3)})`;
-          ctx.lineWidth = r.w;
+        const E = 382; // Felt mat inner boundary — waves strike and reflect back off all 4 wooden rails!
+        const mTL = projectWithBasis(b, -E, -E, 3.5);
+        const mTR = projectWithBasis(b, E, -E, 3.5);
+        const mBR = projectWithBasis(b, E, E, 3.5);
+        const mBL = projectWithBasis(b, -E, E, 3.5);
+
+        const drawWorldRing = (
+          cx: number,
+          cy: number,
+          rad: number,
+          col: string,
+          alpha: number,
+          width: number,
+        ) => {
+          if (alpha <= 0.01 || rad <= 4) return;
+          ctx.strokeStyle = `rgba(${col}, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = width;
           ctx.beginPath();
-          for (let i = 0; i <= 48; i++) {
-            const a = (i / 48) * Math.PI * 2;
-            const pt = projectWithBasis(b, ox + Math.cos(a) * rad, oy + Math.sin(a) * rad, 3.5);
+          for (let i = 0; i <= 56; i++) {
+            const a = (i / 56) * Math.PI * 2;
+            const pt = projectWithBasis(b, cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, 3.5);
             if (i === 0) ctx.moveTo(pt.sx, pt.sy);
             else ctx.lineTo(pt.sx, pt.sy);
           }
           ctx.closePath();
           ctx.stroke();
+        };
+
+        const drawRailShimmer = (
+          x1: number,
+          y1: number,
+          x2: number,
+          y2: number,
+          col: string,
+          alpha: number,
+        ) => {
+          if (alpha <= 0.02) return;
+          const p1 = projectWithBasis(b, x1, y1, 5.5);
+          const p2 = projectWithBasis(b, x2, y2, 5.5);
+          ctx.save();
+          ctx.strokeStyle = `rgba(${col}, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = 4.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p1.sx, p1.sy);
+          ctx.lineTo(p2.sx, p2.sy);
+          ctx.stroke();
           ctx.restore();
+        };
+
+        const ringDefs = isRon
+          ? [
+              { del: 0, dur: 1220, maxR: 720, col: '239, 68, 68', bounceCol: '251, 146, 60', w: 3.6 },
+              { del: 90, dur: 1180, maxR: 680, col: '251, 146, 60', bounceCol: '253, 224, 71', w: 2.9 },
+              { del: 185, dur: 1120, maxR: 620, col: '253, 224, 71', bounceCol: '254, 215, 170', w: 2.2 },
+            ]
+          : [
+              { del: 0, dur: 1260, maxR: 740, col: '56, 189, 248', bounceCol: '186, 230, 253', w: 3.6 },
+              { del: 80, dur: 1210, maxR: 700, col: '251, 191, 36', bounceCol: '254, 240, 138', w: 3.0 },
+              { del: 170, dur: 1160, maxR: 640, col: '125, 211, 252', bounceCol: '224, 242, 254', w: 2.4 },
+            ];
+
+        // Clip primary + wall-reflected ripples strictly inside the recessed felt pond!
+        ctx.save();
+        drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
+        ctx.clip();
+
+        for (const r of ringDefs) {
+          const rp = (elapsed - r.del) / r.dur;
+          if (rp <= 0 || rp >= 1) continue;
+          const ease = 1 - Math.pow(1 - rp, 1.85);
+          const rad = 18 + ease * r.maxR;
+          const baseAlpha = Math.pow(1 - rp, 1.25);
+
+          // Primary wave expanding from winner
+          drawWorldRing(ox, oy, rad, r.col, baseAlpha * 0.92, r.w);
+
+          // Exact mirror-source reflected waves bouncing back off each of the 4 wooden rails!
+          const mirrors: Array<{ mx: number; my: number; dist: number; wall: 'R' | 'L' | 'B' | 'T' }> = [
+            { mx: 2 * E - ox, my: oy, dist: E - ox, wall: 'R' },
+            { mx: -2 * E - ox, my: oy, dist: E + ox, wall: 'L' },
+            { mx: ox, my: 2 * E - oy, dist: E - oy, wall: 'B' },
+            { mx: ox, my: -2 * E - oy, dist: E + oy, wall: 'T' },
+          ];
+          for (const m of mirrors) {
+            if (rad > m.dist) {
+              const over = rad - m.dist;
+              const bounceAlpha = baseAlpha * 0.68 * Math.min(1, over / 24);
+              drawWorldRing(m.mx, m.my, rad, r.bounceCol, bounceAlpha, r.w * 0.85);
+
+              // Luminous rail impact shimmer at the exact chord where the wave strikes the wall
+              const chordHalf = Math.sqrt(Math.max(0, rad * rad - m.dist * m.dist));
+              const rimAlpha = Math.max(0, (1 - over / 260) * baseAlpha * 0.78);
+              if (rimAlpha > 0.02 && chordHalf > 6) {
+                if (m.wall === 'R') {
+                  drawRailShimmer(E - 2, Math.max(-E, oy - chordHalf), E - 2, Math.min(E, oy + chordHalf), r.bounceCol, rimAlpha);
+                } else if (m.wall === 'L') {
+                  drawRailShimmer(-E + 2, Math.max(-E, oy - chordHalf), -E + 2, Math.min(E, oy + chordHalf), r.bounceCol, rimAlpha);
+                } else if (m.wall === 'B') {
+                  drawRailShimmer(Math.max(-E, ox - chordHalf), E - 2, Math.min(E, ox + chordHalf), E - 2, r.bounceCol, rimAlpha);
+                } else {
+                  drawRailShimmer(Math.max(-E, ox - chordHalf), -E + 2, Math.min(E, ox + chordHalf), -E + 2, r.bounceCol, rimAlpha);
+                }
+              }
+            }
+          }
         }
+        ctx.restore();
+
         // Vertical Volumetric Light Column
-        const bp = elapsed / 760;
+        const bp = elapsed / 820;
         if (bp > 0 && bp < 1) {
           const bAlpha = bp < 0.16 ? bp / 0.16 : Math.pow(1 - (bp - 0.16) / 0.84, 1.5);
           const pBase = projectWithBasis(b, ox, oy, 3);
-          const pTop = projectWithBasis(b, ox, oy, 220);
+          const pTop = projectWithBasis(b, ox, oy, 225);
           const hw = 36 * pBase.scale * (0.6 + bp * 0.6);
           const grad = ctx.createLinearGradient(pBase.sx, pBase.sy, pTop.sx, pTop.sy);
           grad.addColorStop(0, isRon ? `rgba(249, 115, 22, ${(bAlpha * 0.78).toFixed(3)})` : `rgba(56, 189, 248, ${(bAlpha * 0.72).toFixed(3)})`);

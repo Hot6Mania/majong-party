@@ -169,4 +169,50 @@ describe('MCR 144-Tile Game Engine & Match Lengths', () => {
     expect(yakuIds).toContain(Yaku.PureStraight);
     expect(yakuIds).toContain(Yaku.FullyConcealedHand);
   });
+
+  it('deals via official MCR 3.5.7 3x4+1 stack order with NO dead wall (plays down to 0 remaining tiles)', () => {
+    // 144 non-flower tiles (except last 2 tail tiles) with known IDs so we verify exact stack slots:
+    // East gets wall[0..3, 16..19, 32..35, 48, 52]; South gets [4..7, 20..23, 36..39, 49];
+    // wall[53] is South's first live draw; all 91 remaining tiles are playable with zero dead wall!
+    const deck: number[] = [];
+    for (let i = 0; i < 144; i++) {
+      deck.push(i % 34);
+    }
+    const game = new McrGameEngine({ matchLength: 'one_round', seed: 11 });
+    game.startRound(0, deck, true);
+
+    expect(game.wallDealStyle).toBe('mcr_stack');
+    expect(game.wallRemaining).toBe(144 - 53); // 91 live tiles, NO dead wall
+
+    const expectedEast = [
+      deck[0], deck[1], deck[2], deck[3],
+      deck[16], deck[17], deck[18], deck[19],
+      deck[32], deck[33], deck[34], deck[35],
+      deck[48], deck[52],
+    ].sort((a, b) => a - b);
+    expect([...game.seats[0].hand].sort((a, b) => a - b)).toEqual(expectedEast);
+
+    const expectedSouth = [
+      deck[4], deck[5], deck[6], deck[7],
+      deck[20], deck[21], deck[22], deck[23],
+      deck[36], deck[37], deck[38], deck[39],
+      deck[49],
+    ].sort((a, b) => a - b);
+    expect([...game.seats[1].hand].sort((a, b) => a - b)).toEqual(expectedSouth);
+
+    // Exhaustive draw plays all the way down to wallRemaining === 0 (no 14-tile dead wall!)
+    while (game.phase !== 'match_end') {
+      const entries = Array.from(game.pendingActions.entries());
+      for (const [seat, acts] of entries) {
+        if (!game.pendingActions.has(seat)) continue;
+        const pick = acts.find((a) => a.type === 'skip') ?? acts.find((a) => a.type === 'discard') ?? acts[0];
+        game.submitAction(seat, pick);
+        const curPhase: string = game.phase;
+        if (curPhase === 'round_end' || curPhase === 'match_end') break;
+      }
+    }
+    expect(game.wallRemaining).toBe(0);
+    expect(game.settlement?.kind).toBe('draw');
+    expect(game.lastActionLabel?.seq).toBeGreaterThan(0);
+  });
 });

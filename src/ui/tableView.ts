@@ -248,8 +248,11 @@ export class McrTableViewController {
     }
 
     let triggeredLiveHora = false;
-    if (snap.version !== this.lastVersion && snap.lastActionLabel) {
-      const key = `${snap.roundIndex}:${snap.version}:${snap.lastActionLabel.seat}:${snap.lastActionLabel.kind}`;
+    if (snap.lastActionLabel) {
+      const key =
+        snap.lastActionLabel.seq !== undefined
+          ? `${snap.roundIndex}:${snap.lastActionLabel.seq}`
+          : `${snap.roundIndex}:${snap.version}:${snap.lastActionLabel.seat}:${snap.lastActionLabel.kind}`;
       if (key !== this.lastActionSeqKey && prevSnap) {
         this.lastActionSeqKey = key;
         const actSeatIdx = snap.lastActionLabel.seat;
@@ -294,7 +297,7 @@ export class McrTableViewController {
           playAudio.playHoraImpact(kind, totalPts >= 16);
           this.renderer3d?.triggerHoraFx(kind, rel);
           this.triggerCallShout(kind === 'tsumo' ? '쯔모' : '론', 'win', pos, kind);
-          // Let the dramatic Hora pond-ripple & call shout bloom cleanly before opening settlement modal!
+          // Let the dramatic Hora wall-bounce pond-ripple & call shout bloom cleanly before opening settlement modal!
           this.settlementDelayActive = true;
           if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
           const settleRoundIdx = snap.roundIndex;
@@ -304,7 +307,7 @@ export class McrTableViewController {
             this.settlementDelayActive = false;
             this.render();
             this.startSettlementYakuReveal(this.lastSnap);
-          }, 840);
+          }, 960);
         } else if (kind === 'draw') {
           playAudio.playActionVoice(actSeat.voiceId, 'draw');
         }
@@ -511,12 +514,15 @@ export class McrTableViewController {
       detailParts.push(`방총 ${(fb.actualDealIn * 100).toFixed(1)}%`);
     }
 
-    // Pond-ripple concentric water-drop rings (`paipu-review` UI philosophy) for ALL verdicts!
+    // Pond-ripple feedback scaled by error severity:
+    //  - match   : 1 crisp, punchy emerald impact wave ("탕!")
+    //  - inacc   : 2 amber/gold warning ripples
+    //  - blunder : 4 crimson cascading ripples (more error = more ripples!)
+    const ringCount = fb.verdict === 'match' ? 1 : fb.verdict === 'inacc' ? 2 : 4;
+    const ringsHtml = Array.from({ length: ringCount }, (_, i) => `<span class="mcr-pond-ring r${i + 1}"></span>`).join('');
     const pondRippleHtml = `
       <div class="mcr-pond-origin is-${fb.verdict}" aria-hidden="true">
-        <span class="mcr-pond-ring r1"></span>
-        <span class="mcr-pond-ring r2"></span>
-        <span class="mcr-pond-ring r3"></span>
+        ${ringsHtml}
         <span class="mcr-pond-core"></span>
       </div>
     `;
@@ -627,6 +633,7 @@ export class McrTableViewController {
     const isWin = kind === 'win';
     const rippleCls = isWin ? (winKind === 'ron' ? 'is-ron' : 'is-tsumo') : `is-${kind}`;
     slot.innerHTML = `
+      ${isWin && this.appearancePrefs.mode !== '3d' ? `<canvas class="mcr-2d-hora-canvas" id="mcr-2d-hora-canvas"></canvas>` : ''}
       <div class="mcr-shout-layer is-pos-${pos}" data-sseq="${seq}">
         <div class="mcr-stage-ripple ${rippleCls}" aria-hidden="true">
           <span class="sr-ring r1"></span>
@@ -639,13 +646,88 @@ export class McrTableViewController {
         </div>
       </div>
     `;
+    if (isWin && this.appearancePrefs.mode !== '3d') {
+      const cv = slot.querySelector<HTMLCanvasElement>('#mcr-2d-hora-canvas');
+      if (cv) this.animate2dWallBounceHora(cv, pos, winKind ?? 'tsumo');
+    }
     if (this.callShoutTimer) clearTimeout(this.callShoutTimer);
     this.callShoutTimer = setTimeout(() => {
       if (this.callShoutSeq === seq) {
         const cur = this.fxPortalHost?.querySelector<HTMLElement>('#mcr-fx-shout-slot');
         if (cur) cur.innerHTML = '';
       }
-    }, isWin ? 1350 : 940);
+    }, isWin ? 1550 : 940);
+  }
+
+  /** 2D Mode Wall-Bouncing Pond-Ripple Hora FX (reflected arcs off all 4 stage walls!) */
+  private animate2dWallBounceHora(
+    canvas: HTMLCanvasElement,
+    pos: 'bottom' | 'right' | 'top' | 'left',
+    kind: 'tsumo' | 'ron',
+  ): void {
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(240, rect.width || 640);
+    const h = Math.max(200, rect.height || 480);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const ox = pos === 'left' ? w * 0.26 : pos === 'right' ? w * 0.74 : w * 0.5;
+    const oy = pos === 'top' ? h * 0.22 : pos === 'bottom' ? h * 0.64 : h * 0.45;
+    const startedAt = performance.now();
+    const isRon = kind === 'ron';
+    const maxR = Math.hypot(w, h) * 0.92;
+    const ringDefs = isRon
+      ? [
+          { del: 0, dur: 1200, col: '239, 68, 68', bounce: '251, 146, 60', lw: 3.4 },
+          { del: 95, dur: 1140, col: '251, 146, 60', bounce: '253, 224, 71', lw: 2.6 },
+          { del: 190, dur: 1080, col: '253, 224, 71', bounce: '254, 215, 170', lw: 2.0 },
+        ]
+      : [
+          { del: 0, dur: 1240, col: '56, 189, 248', bounce: '186, 230, 253', lw: 3.4 },
+          { del: 85, dur: 1180, col: '251, 191, 36', bounce: '254, 240, 138', lw: 2.6 },
+          { del: 175, dur: 1120, col: '125, 211, 252', bounce: '224, 242, 254', lw: 2.0 },
+        ];
+
+    const step = () => {
+      if (!canvas.isConnected) return;
+      const elapsed = performance.now() - startedAt;
+      if (elapsed >= 1480) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const strokeCircle = (cx: number, cy: number, r: number, col: string, alpha: number, lw: number) => {
+        if (alpha <= 0.01) return;
+        ctx.strokeStyle = `rgba(${col}, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      };
+
+      for (const rd of ringDefs) {
+        const rp = (elapsed - rd.del) / rd.dur;
+        if (rp <= 0 || rp >= 1) continue;
+        const ease = 1 - Math.pow(1 - rp, 1.85);
+        const rad = 16 + ease * maxR;
+        const baseA = Math.pow(1 - rp, 1.25);
+        strokeCircle(ox, oy, rad, rd.col, baseA * 0.88, rd.lw);
+        // Mirror reflections off all 4 walls (x=0, x=w, y=0, y=h)
+        if (rad > ox) strokeCircle(-ox, oy, rad, rd.bounce, baseA * 0.62, rd.lw * 0.85);
+        if (rad > w - ox) strokeCircle(2 * w - ox, oy, rad, rd.bounce, baseA * 0.62, rd.lw * 0.85);
+        if (rad > oy) strokeCircle(ox, -oy, rad, rd.bounce, baseA * 0.62, rd.lw * 0.85);
+        if (rad > h - oy) strokeCircle(ox, 2 * h - oy, rad, rd.bounce, baseA * 0.62, rd.lw * 0.85);
+      }
+      ctx.restore();
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   private startSettlementYakuReveal(snap: McrTableSnapshot): void {
@@ -713,12 +795,37 @@ export class McrTableViewController {
     const totalEl = this.container.querySelector<HTMLElement>('#settle-running-pts');
     if (totalEl) {
       const finalPts = Number(totalEl.dataset.finalPts ?? running);
-      totalEl.textContent = String(this.settleRevealDone ? finalPts : running);
+      const nextText = String(this.settleRevealDone ? finalPts : running);
+      const changed = totalEl.textContent !== nextText;
+      totalEl.textContent = nextText;
       const wrap = totalEl.closest<HTMLElement>('.sw-total');
       if (wrap) {
+        if (changed && !this.settleRevealDone) {
+          wrap.classList.remove('is-tick');
+          void wrap.offsetWidth;
+          wrap.classList.add('is-tick');
+        }
         wrap.classList.toggle('is-final-pop', finalPop || this.settleRevealDone);
       }
+      if (finalPop) {
+        playAudio.playScoreConfirm(finalPts >= 16);
+      }
     }
+    const confirmBurst = this.container.querySelector<HTMLElement>('#settle-confirm-burst');
+    if (confirmBurst) {
+      confirmBurst.classList.toggle('is-fired', finalPop);
+    }
+    const payEl = this.container.querySelector<HTMLElement>('#settle-pay-badge');
+    if (payEl) {
+      payEl.classList.toggle('is-visible', this.settleRevealDone);
+      payEl.classList.toggle('is-pop', finalPop);
+    }
+    const scoreRows = this.container.querySelectorAll<HTMLElement>('.settle-score-row');
+    scoreRows.forEach((sr, idx) => {
+      sr.style.setProperty('--sr-delay', `${finalPop ? 110 + idx * 95 : 0}ms`);
+      sr.classList.toggle('is-hidden', !this.settleRevealDone);
+      sr.classList.toggle('is-revealed', this.settleRevealDone);
+    });
     const skipBtn = this.container.querySelector<HTMLElement>('#settle-skip-reveal');
     if (skipBtn) skipBtn.hidden = this.settleRevealDone;
   }
@@ -830,9 +937,8 @@ export class McrTableViewController {
     if (hu) {
       const fan = hu.huScore?.totalScore ?? 8;
       const fl = selfSeat.flowers.length;
-      const label = snap.phase === 'turn' ? '쯔모 화료' : '론 화료';
       btns.push(
-        `<button class="act-btn act-hu" data-act="hu">${label} <span>${fan}점${fl ? ` +${fl}` : ''}</span></button>`,
+        `<button class="act-btn act-hu" data-act="hu">후 <span>${fan}점${fl ? ` +${fl}` : ''}</span></button>`,
       );
     }
     if (flower) {
@@ -1007,7 +1113,11 @@ export class McrTableViewController {
             .join(' ');
           return `
             <div class="settle-yaku-row ${cls}" data-yidx="${idx}" data-pts="${y.score}">
-              <span class="sy-name"><span class="sy-dot" aria-hidden="true"></span><strong>${esc(info?.nameKo ?? String(y.yaku))}</strong> <small>${esc(info?.nameZh ?? '')}</small>${y.count > 1 ? ` ×${y.count}` : ''}</span>
+              <span class="sy-name">
+                <span class="sy-ripple-node" aria-hidden="true"><span class="sy-ring"></span><span class="sy-dot"></span></span>
+                <strong>${esc(info?.nameKo ?? String(y.yaku))}</strong>
+                <small>${esc(info?.nameZh ?? '')}</small>${y.count > 1 ? ` <em class="sy-mult">×${y.count}</em>` : ''}
+              </span>
               <span class="sy-pts">${y.score}점</span>
             </div>`;
         })
@@ -1026,7 +1136,10 @@ export class McrTableViewController {
       const flowerRow =
         (s.flowerCount ?? 0) > 0
           ? `<div class="settle-yaku-row ${flowerCls}" data-yidx="${flowerIdx}" data-pts="${s.flowerCount}">
-              <span class="sy-name"><span class="sy-dot" aria-hidden="true"></span><strong>화패</strong> <small>花牌</small> <img class="mcr-flower-ico" src="/brand/flower-icon-red.png" alt="화패" /> ×${s.flowerCount}</span>
+              <span class="sy-name">
+                <span class="sy-ripple-node" aria-hidden="true"><span class="sy-ring"></span><span class="sy-dot"></span></span>
+                <strong>화패</strong> <small>花牌</small> <img class="mcr-flower-ico" src="/brand/flower-icon-red.png" alt="화패" /> ×${s.flowerCount}
+              </span>
               <span class="sy-pts">+${s.flowerCount}점</span>
             </div>`
           : '';
@@ -1040,6 +1153,12 @@ export class McrTableViewController {
       const initPts = this.settleRevealDone
         ? (s.totalPointsWithFlowers ?? 0)
         : this.settleItemScores.slice(0, this.settleRevealedCount).reduce((a, b) => a + b, 0);
+      const totalPtsAll = s.totalPointsWithFlowers ?? 0;
+      const payUnit = totalPtsAll + 8;
+      const payLabel = s.isTsumo ? `${payUnit} ALL` : `8 - ${payUnit}`;
+      const payTitle = s.isTsumo
+        ? `타가 전원 각 ${payUnit}점 지급 (총 +${payUnit * 3}점)`
+        : `타가 각 8점 · 방총자 ${payUnit}점 지급 (총 +${payUnit + 16}점)`;
 
       bodyHtml = `
         <div class="settle-winner-banner ${huTone}">
@@ -1052,8 +1171,15 @@ export class McrTableViewController {
             <span class="sw-kind-chip ${huTone}">${s.isTsumo ? '쯔모' : '론'}</span>
             <span>${WIND_CHARS[winnerSeat.seat]}가 <b>${esc(winnerSeat.name)}</b> · ${winTypeText}</span>
           </div>
-          <div class="sw-total ${this.settleRevealDone ? 'is-final-pop' : ''}">
-            <b id="settle-running-pts" data-final-pts="${s.totalPointsWithFlowers ?? 0}">${initPts}</b><span>점</span>
+          <div class="sw-total-col">
+            <div class="sw-confirm-burst ${huTone}" id="settle-confirm-burst" aria-hidden="true">
+              <span class="cb-ring r1"></span>
+              <span class="cb-ring r2"></span>
+            </div>
+            <div class="sw-total ${this.settleRevealDone ? 'is-final-pop' : ''}">
+              <b id="settle-running-pts" data-final-pts="${totalPtsAll}">${initPts}</b><span>점</span>
+            </div>
+            <span class="sw-pay-badge ${huTone} ${this.settleRevealDone ? 'is-visible' : ''}" id="settle-pay-badge" title="${esc(payTitle)}">${esc(payLabel)}</span>
           </div>
         </div>
         <div class="settle-hand-row">
@@ -1087,11 +1213,15 @@ export class McrTableViewController {
       }))
       .sort((a, b) => (isMatchEnd ? b.after - a.after : a.st.seat - b.st.seat));
 
+    const scoresRevealed = !isHu || this.settleRevealDone;
     const scoreRowsHtml = rows
       .map(
         (r, i) => `
-      <div class="settle-score-row ${r.st.isHuman ? 'is-human' : ''}">
-        <span>${isMatchEnd ? `${i + 1}위 · ` : `${WIND_CHARS[r.st.seat]} · `}<b>${esc(r.st.name)}</b></span>
+      <div class="settle-score-row ${r.st.isHuman ? 'is-human' : ''} ${r.delta > 0 ? 'is-winner' : ''} ${isMatchEnd && i === 0 ? 'is-rank-1' : ''} ${scoresRevealed ? 'is-revealed' : 'is-hidden'}" style="--sr-delay:0ms">
+        <span class="ss-who">
+          <span class="ss-rank-pill ${isMatchEnd ? `r-${i + 1}` : ''}">${isMatchEnd ? `${i + 1}위` : WIND_CHARS[r.st.seat]}</span>
+          <b>${esc(r.st.name)}</b>
+        </span>
         <span class="ss-delta ${r.delta > 0 ? 'pos' : r.delta < 0 ? 'neg' : ''}">${r.delta > 0 ? `+${r.delta}` : r.delta}</span>
         <span class="ss-after">${r.after > 0 ? `+${r.after}` : r.after}점</span>
       </div>`,
@@ -1323,7 +1453,7 @@ export class McrTableViewController {
           </div>
           <div class="hud-right-grp">
             <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="tb-toggle-3d">${is3d ? '3D 탁자' : '2D 탁자'}</button>
-            <button class="mp-btn mp-btn-sm" id="tb-theme-btn">탁자 · 옵션</button>
+            <button class="mp-btn mp-btn-sm" id="tb-theme-btn">설정</button>
             <button class="mp-btn mp-btn-sm ${aiMode !== 'off' ? 'is-on' : ''}" id="tb-ai-mode" title="단축키 A">${aiHudLabel}</button>
             <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showDealInBar ? 'is-on' : ''}" id="tb-dealin">방총률</button>
             <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="tb-roadmap" title="목표 역 어시스트 ON/OFF">목표 역</button>
