@@ -10,7 +10,7 @@
  *    inspect Top-1/Top-3 agreement, grade, candidate bars, and jump between blunders.
  */
 
-import { WIND_CHARS, tileNameKo } from '../mcr/tiles.ts';
+import { WIND_CHARS, WIND_NAMES_KO, tileIdToCode, tileNameKo } from '../mcr/tiles.ts';
 import { YAKU_INFO_MAP } from '../mcr/yakuCatalog.ts';
 import {
   attachBoard2DScaler,
@@ -803,7 +803,7 @@ export class PaipuViewerController {
             const abs = (snap.viewerSeat + rel) % 4;
             const st = snap.seats[abs];
             return `<div class="mcr-3d-plate ${cls}">
-              <span class="mcr-wind-chip">${WIND_CHARS[abs]}</span>
+              <span class="mcr-wind-chip">${WIND_NAMES_KO[abs]}가</span>
               ${st.isHuman ? '' : '<span class="mcr-ai-badge" title="AI 플레이어">AI</span>'}
               <span class="p-name">${esc(st.name)}</span>
               <span class="p-score ${st.score > 0 ? 'pos' : st.score < 0 ? 'neg' : ''}">${st.score > 0 ? `+${st.score}` : st.score}</span>
@@ -922,7 +922,7 @@ export class PaipuViewerController {
         <div class="mcr-self-dock">
           <div class="self-top-strip">
             <div class="self-badge">
-              <span class="mcr-wind-chip">${WIND_CHARS[selfSeat.seat]}</span>
+              <span class="mcr-wind-chip">${WIND_NAMES_KO[selfSeat.seat]}가</span>
               <strong>${esc(selfSeat.name)}</strong>
               <span class="self-score ${selfSeat.score > 0 ? 'pos' : selfSeat.score < 0 ? 'neg' : ''}">${selfSeat.score > 0 ? `+${selfSeat.score}` : selfSeat.score}점</span>
               ${selfSeat.flowers.length > 0 ? `<span class="mcr-fl-pill"><img class="mcr-flower-ico" src="${selfSeat.flowers.length >= 4 ? '/brand/flower-icon-red.png' : '/brand/flower-icon-gold.png'}" alt="화패" /><span>×${selfSeat.flowers.length}</span></span>` : ''}

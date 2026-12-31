@@ -13,7 +13,7 @@
  */
 
 import { MATCH_LENGTH_LABELS, type McrMeld } from '../mcr/mcrGame.ts';
-import { WIND_CHARS, tileIdToCode, tileNameKo, tileSvgUrl } from '../mcr/tiles.ts';
+import { WIND_CHARS, WIND_NAMES_KO, tileIdToCode, tileNameKo, tileSvgUrl } from '../mcr/tiles.ts';
 import type { McrTableSnapshot, SeatSnapshot } from '../session/types.ts';
 import {
   type TableAppearancePrefs,
@@ -448,7 +448,7 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
         <div class="rv-edge" style="transform: rotate(${deg}deg);">
           ${isTurn ? '<div class="rv-edge-turn"></div>' : ''}
           <div class="rv-edge-bar">
-            <span class="rv-wind${isDealer ? ' dealer' : ''}">${WIND_CHARS[abs]}</span>
+            <span class="rv-wind${isDealer ? ' dealer' : ''}">${WIND_NAMES_KO[abs]}</span>
             ${scoreHtml}
             ${renderFlowerIconInline(st.flowers.length)}
           </div>
@@ -462,12 +462,12 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
       const st = snap.seats[abs];
       const isThinking = snap.aiThinkingSeat === abs;
       const isTurn = snap.currentSeat === abs && snap.phase === 'turn';
-      const windChar = WIND_CHARS[abs];
+      const windLabel = `${WIND_NAMES_KO[abs]}가`;
       const rolePrefix = isSelf ? '' : dir === 'top' ? '대면' : dir === 'left' ? '상가' : '하가';
       const aiBadge = st.isHuman ? '' : `<span class="mcr-ai-badge" title="AI 플레이어">AI</span>`;
       return `
         <div class="pr-play-plate is-${dir}${isThinking ? ' is-thinking' : ''}${isTurn ? ' is-turn' : ''}">
-          <span class="mcr-wind-chip">${windChar}</span>
+          <span class="mcr-wind-chip">${windLabel}</span>
           ${rolePrefix ? `<span class="pl-role">${rolePrefix}</span>` : ''}
           ${aiBadge}
           <b class="${isSelf ? 'is-self-tag' : 'is-ai-tag'}">${esc(st.name)}${isThinking ? '…' : ''}</b>
@@ -483,21 +483,43 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
   return `
     <div class="rv-board-outer" id="mcr-board-outer"${opts.outerStyleAttr || ''}>
       <svg class="rv-mat-guides-svg" viewBox="0 0 820 640" preserveAspectRatio="none" aria-hidden="true">
-        <!-- Diagonal lines (대각선) -->
+        <!-- Diagonal wooden miter seams (대각선 이음선) -->
         <line x1="0" y1="0" x2="820" y2="640" class="rv-mg-shadow" />
         <line x1="820" y1="0" x2="0" y2="640" class="rv-mg-shadow" />
-        <line x1="0" y1="0" x2="820" y2="640" class="rv-mg-line" />
-        <line x1="820" y1="0" x2="0" y2="640" class="rv-mg-line" />
-        <!-- Horizontal & Vertical cross lines (가로선 · 세로선) -->
+        <line x1="0" y1="0" x2="820" y2="640" class="rv-mg-line is-soft" />
+        <line x1="820" y1="0" x2="0" y2="640" class="rv-mg-line is-soft" />
+        <!-- Horizontal & Vertical center cross wooden hairlines (가로선 · 세로선) -->
         <line x1="0" y1="320" x2="820" y2="320" class="rv-mg-shadow" />
         <line x1="410" y1="0" x2="410" y2="640" class="rv-mg-shadow" />
         <line x1="0" y1="320" x2="820" y2="320" class="rv-mg-line" />
         <line x1="410" y1="0" x2="410" y2="640" class="rv-mg-line" />
-        <!-- Outer & inner zone horizontal/vertical frame lines -->
+        <!-- Outer wooden inlay trim -->
         <rect x="26" y="20" width="768" height="600" rx="10" class="rv-mg-shadow" fill="none" />
         <rect x="26" y="20" width="768" height="600" rx="10" class="rv-mg-line" fill="none" />
-        <rect x="176" y="132" width="468" height="376" rx="8" class="rv-mg-shadow" fill="none" />
-        <rect x="176" y="132" width="468" height="376" rx="8" class="rv-mg-line is-soft" fill="none" />
+        <!-- Automatic table 4-way lift-door paired wooden slits (승강구 얇은 가로·세로 나무 홈선) -->
+        <rect x="172" y="128" width="476" height="384" rx="8" class="rv-mg-shadow" fill="none" />
+        <rect x="172" y="128" width="476" height="384" rx="8" class="rv-mg-line" fill="none" />
+        <rect x="182" y="138" width="456" height="364" rx="6" class="rv-mg-line is-soft" fill="none" />
+        <!-- Fine rail-extension horizontal & vertical wood alignment hairlines -->
+        <line x1="0" y1="128" x2="172" y2="128" class="rv-mg-shadow" />
+        <line x1="648" y1="128" x2="820" y2="128" class="rv-mg-shadow" />
+        <line x1="0" y1="512" x2="172" y2="512" class="rv-mg-shadow" />
+        <line x1="648" y1="512" x2="820" y2="512" class="rv-mg-shadow" />
+        <line x1="172" y1="0" x2="172" y2="128" class="rv-mg-shadow" />
+        <line x1="648" y1="0" x2="648" y2="128" class="rv-mg-shadow" />
+        <line x1="172" y1="512" x2="172" y2="640" class="rv-mg-shadow" />
+        <line x1="648" y1="512" x2="648" y2="640" class="rv-mg-shadow" />
+        <line x1="0" y1="128" x2="172" y2="128" class="rv-mg-line is-soft" />
+        <line x1="648" y1="128" x2="820" y2="128" class="rv-mg-line is-soft" />
+        <line x1="0" y1="512" x2="172" y2="512" class="rv-mg-line is-soft" />
+        <line x1="648" y1="512" x2="820" y2="512" class="rv-mg-line is-soft" />
+        <line x1="172" y1="0" x2="172" y2="128" class="rv-mg-line is-soft" />
+        <line x1="648" y1="0" x2="648" y2="128" class="rv-mg-line is-soft" />
+        <line x1="172" y1="512" x2="172" y2="640" class="rv-mg-line is-soft" />
+        <line x1="648" y1="512" x2="648" y2="640" class="rv-mg-line is-soft" />
+        <!-- Inner center lift-plate wooden rim -->
+        <rect x="312" y="222" width="196" height="196" rx="14" class="rv-mg-shadow" fill="none" />
+        <rect x="312" y="222" width="196" height="196" rx="14" class="rv-mg-line is-soft" fill="none" />
       </svg>
       <div class="rv-board" id="mcr-board-2d"${scaleAttr}>
         ${seatGroupsHtml}

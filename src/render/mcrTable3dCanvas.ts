@@ -10,7 +10,7 @@
  */
 
 import { MATCH_LENGTH_LABELS } from '../mcr/mcrGame.ts';
-import { WIND_CHARS, tileIdToCode, tileSvgUrl } from '../mcr/tiles.ts';
+import { WIND_CHARS, WIND_NAMES_KO, tileIdToCode, tileSvgUrl } from '../mcr/tiles.ts';
 import type { McrTableSnapshot, SeatSnapshot } from '../session/types.ts';
 
 export type TableMatThemeId = 'beige' | 'emerald' | 'navy' | 'sky' | 'charcoal' | 'sakura';
@@ -1036,10 +1036,10 @@ function renderMcrCenterConsoleTexture(snap: McrTableSnapshot): HTMLCanvasElemen
     g.stroke();
 
     g.fillStyle = isEast ? '#fecaca' : '#f1f5f9';
-    g.font = '900 28px Pretendard, "Noto Sans KR", sans-serif';
+    g.font = '900 26px Pretendard, "Noto Sans KR", sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(WIND_CHARS[absSeat], -102, wy + 1);
+    g.fillText(WIND_NAMES_KO[absSeat], -102, wy + 1);
 
     // Score text
     const scoreTxt = st.score > 0 ? `+${st.score}` : `${st.score}`;
@@ -2109,79 +2109,113 @@ export class McrTable3DRenderer {
     ctx.fillStyle = imgVig;
     ctx.fillRect(0, 0, cssW, cssH);
 
-    // Authentic paipu-review Mahjong Table Felt Guidelines (visible cleanly on ALL mats including custom images!):
-    // Dual-stroke (subtle dark grounding shadow + crisp ivory/gold hairline) guarantees readability over any photo/art.
-    const drawGuideStroke = (drawPath: () => void, primaryAlpha: number, lw = 1.25) => {
-      if (customImgCv || pal.isDarkMat) {
-        ctx.strokeStyle = `rgba(6, 10, 18, ${(primaryAlpha * 0.65).toFixed(3)})`;
-        ctx.lineWidth = lw + 1.4;
+    // Authentic paipu-review Automatic Mahjong Table Wooden Hairline Seams & Recessed Grooves
+    // Rendered with realistic wood-bevel pairing (warm dark walnut groove + light champagne-wood rim)
+    // so even custom uploaded mat images sit realistically inside a wooden automatic tabletop!
+    const drawWoodGrooveStroke = (drawPath: () => void, strength: number, lw = 1.15) => {
+      if (customImgCv) {
+        // Dark walnut recessed groove shadow
+        ctx.strokeStyle = `rgba(34, 21, 10, ${(strength * 0.85).toFixed(3)})`;
+        ctx.lineWidth = lw + 1.5;
         ctx.beginPath();
         drawPath();
         ctx.stroke();
 
-        ctx.strokeStyle = `rgba(255, 250, 236, ${primaryAlpha.toFixed(3)})`;
+        // Warm maple/champagne wood-grain inlay highlight
+        ctx.strokeStyle = `rgba(232, 198, 146, ${(strength * 0.78).toFixed(3)})`;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        drawPath();
+        ctx.stroke();
+      } else if (pal.isDarkMat) {
+        ctx.strokeStyle = `rgba(12, 8, 4, ${(strength * 0.72).toFixed(3)})`;
+        ctx.lineWidth = lw + 1.2;
+        ctx.beginPath();
+        drawPath();
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(228, 206, 168, ${(strength * 0.56).toFixed(3)})`;
         ctx.lineWidth = lw;
         ctx.beginPath();
         drawPath();
         ctx.stroke();
       } else {
-        ctx.strokeStyle = `rgba(92, 68, 38, ${(primaryAlpha * 0.68).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(104, 74, 38, ${(strength * 0.58).toFixed(3)})`;
         ctx.lineWidth = lw;
+        ctx.beginPath();
+        drawPath();
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(255, 248, 232, ${(strength * 0.42).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.7, lw * 0.65);
         ctx.beginPath();
         drawPath();
         ctx.stroke();
       }
     };
 
-    const guideAlpha = customImgCv ? 0.34 : pal.isDarkMat ? 0.19 : 0.24;
+    const woodStrength = customImgCv ? 0.58 : pal.isDarkMat ? 0.34 : 0.38;
 
-    // 1) Corner-to-corner diagonal felt lines (대각선)
-    drawGuideStroke(() => {
+    // 1) Subtle miter corner-to-corner diagonal wooden seams (대각선 이음선)
+    drawWoodGrooveStroke(() => {
       ctx.moveTo(mTL.sx, mTL.sy);
       ctx.lineTo(mBR.sx, mBR.sy);
       ctx.moveTo(mTR.sx, mTR.sy);
       ctx.lineTo(mBL.sx, mBL.sy);
-    }, guideAlpha, 1.3);
+    }, woodStrength * 0.72, 1.05);
 
-    // 2) Horizontal & Vertical center cross-axis lines (가로선 · 세로선)
+    // 2) Thin Horizontal & Vertical Wooden Crosshair & Lift-Plate Track Lines (얇은 가로·세로 나무 홈선)
     const hL = pt(-matEdge, 0, 0);
     const hR = pt(matEdge, 0, 0);
     const vT = pt(0, -matEdge, 0);
     const vB = pt(0, matEdge, 0);
-    drawGuideStroke(() => {
+    drawWoodGrooveStroke(() => {
       ctx.moveTo(hL.sx, hL.sy);
       ctx.lineTo(hR.sx, hR.sy);
       ctx.moveTo(vT.sx, vT.sy);
       ctx.lineTo(vB.sx, vB.sy);
-    }, guideAlpha * 0.85, 1.15);
+    }, woodStrength * 0.78, 1.0);
 
-    // 3) Outer play-zone inset border rectangle (가로/세로 외곽선 ±356)
-    const inEdge = 356;
-    const iTL = pt(-inEdge, -inEdge, 0);
-    const iTR = pt(inEdge, -inEdge, 0);
-    const iBR = pt(inEdge, inEdge, 0);
-    const iBL = pt(-inEdge, inEdge, 0);
-    drawGuideStroke(() => {
-      ctx.moveTo(iTL.sx, iTL.sy);
-      ctx.lineTo(iTR.sx, iTR.sy);
-      ctx.lineTo(iBR.sx, iBR.sy);
-      ctx.lineTo(iBL.sx, iBL.sy);
+    // 3) Automatic Table 4-Way Wall Elevator Slit Grooves (승강판 4면 얇은 가로·세로 나무 경계선)
+    const drawWorldRect = (edge: number) => {
+      const a = pt(-edge, -edge, 0);
+      const bb = pt(edge, -edge, 0);
+      const c = pt(edge, edge, 0);
+      const d = pt(-edge, edge, 0);
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(bb.sx, bb.sy);
+      ctx.lineTo(c.sx, c.sy);
+      ctx.lineTo(d.sx, d.sy);
       ctx.closePath();
-    }, guideAlpha * 0.9, 1.2);
+    };
 
-    // 4) Inner river/hand zone guide lines (내곽 가로/세로선 ±226)
-    const midEdge = 226;
-    const midTL = pt(-midEdge, -midEdge, 0);
-    const midTR = pt(midEdge, -midEdge, 0);
-    const midBR = pt(midEdge, midEdge, 0);
-    const midBL = pt(-midEdge, midEdge, 0);
-    drawGuideStroke(() => {
-      ctx.moveTo(midTL.sx, midTL.sy);
-      ctx.lineTo(midTR.sx, midTR.sy);
-      ctx.lineTo(midBR.sx, midBR.sy);
-      ctx.lineTo(midBL.sx, midBL.sy);
-      ctx.closePath();
-    }, guideAlpha * 0.72, 1.05);
+    // Outer wooden inlay trim (±356)
+    drawWoodGrooveStroke(() => drawWorldRect(356), woodStrength * 0.92, 1.15);
+    // Mid play-zone wooden seam (±228) + narrow paired elevator slit (±218)
+    drawWoodGrooveStroke(() => drawWorldRect(228), woodStrength * 0.86, 1.1);
+    drawWoodGrooveStroke(() => drawWorldRect(218), woodStrength * 0.56, 0.85);
+    // Inner center-console recessed lift-plate wood frame (±112)
+    drawWoodGrooveStroke(() => drawWorldRect(112), woodStrength * 0.78, 1.0);
+
+    // 4) Fine vertical/horizontal tile-wall alignment hairlines extending from elevator corners to rails
+    const drawWorldSeg = (x1: number, y1: number, x2: number, y2: number) => {
+      const p1 = pt(x1, y1, 0);
+      const p2 = pt(x2, y2, 0);
+      ctx.moveTo(p1.sx, p1.sy);
+      ctx.lineTo(p2.sx, p2.sy);
+    };
+    drawWoodGrooveStroke(() => {
+      // Horizontal alignment wood hairlines at y = ±112 and y = ±228 to rails
+      drawWorldSeg(-matEdge, -228, -228, -228);
+      drawWorldSeg(228, -228, matEdge, -228);
+      drawWorldSeg(-matEdge, 228, -228, 228);
+      drawWorldSeg(228, 228, matEdge, 228);
+      // Vertical alignment wood hairlines at x = ±228 to rails
+      drawWorldSeg(-228, -matEdge, -228, -228);
+      drawWorldSeg(228, -matEdge, 228, -228);
+      drawWorldSeg(-228, 228, -228, matEdge);
+      drawWorldSeg(228, 228, 228, matEdge);
+    }, woodStrength * 0.68, 0.9);
 
     ctx.restore();
 

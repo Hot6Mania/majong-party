@@ -12,7 +12,7 @@
 
 import { formatActionLabelKo } from '../ai/features/action235.ts';
 import type { McrLegalAction } from '../mcr/mcrGame.ts';
-import { WIND_CHARS, tileNameKo } from '../mcr/tiles.ts';
+import { WIND_CHARS, WIND_NAMES_KO, tileNameKo } from '../mcr/tiles.ts';
 import { YAKU_INFO_MAP, Yaku } from '../mcr/yakuCatalog.ts';
 import { analyzeHandYakuPotential, evaluateFuroSafety } from '../mcr/yakuPotential.ts';
 import {
@@ -62,6 +62,15 @@ interface AfterDiscardFeedback {
   bestEightFan?: number;
   candidates: AiCandidateHint[];
   seq: number;
+}
+
+function getYakuScoreTier(points: number): 'common' | 'uncommon' | 'rare' | 'epic' | 'legend' | 'mythic' {
+  if (points >= 64) return 'mythic';
+  if (points >= 32) return 'legend';
+  if (points >= 16) return 'epic';
+  if (points >= 8) return 'rare';
+  if (points >= 4) return 'uncommon';
+  return 'common';
 }
 
 function renderAiBadgeHtml(isHuman: boolean): string {
@@ -152,6 +161,9 @@ export class McrTableViewController {
   private lastRoundIdx = -1;
   private lastActionSeqKey = '';
   private lastAutoActVersion = -1;
+  private pendingNoCallClaimKey = '';
+  private pendingNoCallFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private rankFirstSlamTimer: ReturnType<typeof setTimeout> | null = null;
   private matchSaved = false;
   private isResuming = false;
   private callShoutTimer: ReturnType<typeof setTimeout> | null = null;
@@ -180,7 +192,7 @@ export class McrTableViewController {
   ) {
     this.container = container;
     this.session = session;
-    this.lobbyPrefs = { ...lobbyPrefs };
+    this.lobbyPrefs = { ...lobbyPrefs, noCallForHuman: false };
     if (!isCoachAndReviewAllowedModelId(this.lobbyPrefs.coachModelId)) {
       this.lobbyPrefs.coachModelId = DEFAULT_COACH_MODEL_ID;
     }
@@ -257,6 +269,17 @@ export class McrTableViewController {
 
     if (snap.roundIndex !== this.lastRoundIdx) {
       this.lastRoundIdx = snap.roundIndex;
+      // 다음 국 시작 시 후로 끄기는 자동 해제 (디폴트 OFF)
+      this.lobbyPrefs.noCallForHuman = false;
+      this.pendingNoCallClaimKey = '';
+      if (this.pendingNoCallFallbackTimer) {
+        clearTimeout(this.pendingNoCallFallbackTimer);
+        this.pendingNoCallFallbackTimer = null;
+      }
+      if (this.rankFirstSlamTimer) {
+        clearTimeout(this.rankFirstSlamTimer);
+        this.rankFirstSlamTimer = null;
+      }
       this.selectedTileIdx = null;
       this.hoveredTileId = null;
       this.showChiPicker = false;
@@ -439,9 +462,10 @@ export class McrTableViewController {
     }
 
     // Convenience auto-actions (자동 화료 / 후로 끄기)
-    if (snap.viewerLegalActions.length > 0 && this.lastAutoActVersion !== snap.version) {
+    // When `후로 끄기` auto-cancels a claim, wait for `coachHints` if AI coaching is enabled so `버린 직후` review STILL triggers!
+    if (snap.viewerLegalActions.length > 0) {
       const hu = snap.viewerLegalActions.find((a) => a.type === 'hu');
-      if (this.lobbyPrefs.autoHuForHuman && hu) {
+      if (this.lobbyPrefs.autoHuForHuman && hu && this.lastAutoActVersion !== snap.version) {
         this.lastAutoActVersion = snap.version;
         setTimeout(() => {
           void this.dispatchHumanAction(hu);
@@ -449,12 +473,37 @@ export class McrTableViewController {
       } else if (this.lobbyPrefs.noCallForHuman && snap.phase === 'claim' && !hu) {
         const skip = snap.viewerLegalActions.find((a) => a.type === 'skip');
         if (skip) {
-          this.lastAutoActVersion = snap.version;
-          setTimeout(() => {
-            void this.dispatchHumanAction(skip);
-          }, 80);
+          const claimKey = `${snap.roundIndex}:${snap.lastActionLabel?.seq ?? snap.lastDiscarder ?? -1}:${snap.lastDiscardedTile ?? -1}`;
+          const needCoach = this.lobbyPrefs.aiCoachMode !== 'off';
+          const coachReady = Boolean(snap.coachHints && snap.coachHints.length > 0);
+          if (!needCoach || coachReady) {
+            if (this.pendingNoCallClaimKey !== `${claimKey}:done`) {
+              this.pendingNoCallClaimKey = `${claimKey}:done`;
+              if (this.pendingNoCallFallbackTimer) {
+                clearTimeout(this.pendingNoCallFallbackTimer);
+                this.pendingNoCallFallbackTimer = null;
+              }
+              setTimeout(() => {
+                void this.dispatchHumanAction(skip);
+              }, 70);
+            }
+          } else if (this.pendingNoCallClaimKey !== claimKey && this.pendingNoCallClaimKey !== `${claimKey}:done`) {
+            this.pendingNoCallClaimKey = claimKey;
+            void this.session.dispatch({ type: 'request_coach' });
+            if (this.pendingNoCallFallbackTimer) clearTimeout(this.pendingNoCallFallbackTimer);
+            this.pendingNoCallFallbackTimer = setTimeout(() => {
+              this.pendingNoCallFallbackTimer = null;
+              if (this.pendingNoCallClaimKey === claimKey) {
+                this.pendingNoCallClaimKey = `${claimKey}:done`;
+                void this.dispatchHumanAction(skip);
+              }
+            }, 950);
+          }
         }
       }
+    } else if (this.pendingNoCallFallbackTimer) {
+      clearTimeout(this.pendingNoCallFallbackTimer);
+      this.pendingNoCallFallbackTimer = null;
     }
 
     if (snap.phase === 'match_end' && !this.matchSaved) {
@@ -521,7 +570,7 @@ export class McrTableViewController {
           this.afterFeedback = null;
           this.syncAfterPortalOverlay();
         }
-      }, verdict === 'match' ? 1850 : 2750);
+      }, verdict === 'match' ? 1850 : 2300);
     }
 
     if (action.type === 'skip') {
@@ -989,6 +1038,8 @@ export class McrTableViewController {
       onItemFinish: (idx) => {
         if (this.settleRevealRoundKey !== roundKey || this.settleRevealDone) return;
         this.settleScoreTickedCount = Math.max(this.settleScoreTickedCount, idx + 1);
+        const pts = this.settleItemScores[idx] ?? 0;
+        if (pts >= 16) playAudio.playYakuTierAccent(pts);
         this.applySettlementRevealDom();
       },
       onComplete: () => {
@@ -1061,12 +1112,33 @@ export class McrTableViewController {
       payEl.classList.toggle('is-visible', this.settleRevealDone);
       payEl.classList.toggle('is-pop', finalPop);
     }
+    const isMatchEnd = this.lastSnap?.phase === 'match_end';
     const scoreRows = this.container.querySelectorAll<HTMLElement>('.settle-score-row');
+    if (this.rankFirstSlamTimer) {
+      clearTimeout(this.rankFirstSlamTimer);
+      this.rankFirstSlamTimer = null;
+    }
     scoreRows.forEach((sr, idx) => {
-      sr.style.setProperty('--sr-delay', `${finalPop ? 560 + idx * 95 : 0}ms`);
+      let delayMs = 0;
+      if (finalPop) {
+        if (isMatchEnd) {
+          // Dramatic suspense cascade: 4위 -> 3위 -> 2위 -> 1위 SLAM!!
+          delayMs = idx === 0 ? 1040 : 520 + (3 - idx) * 125;
+        } else {
+          delayMs = 540 + idx * 90;
+        }
+      }
+      sr.style.setProperty('--sr-delay', `${delayMs}ms`);
       sr.classList.toggle('is-hidden', !this.settleRevealDone);
       sr.classList.toggle('is-revealed', this.settleRevealDone);
+      sr.classList.toggle('is-first-slam', Boolean(finalPop && isMatchEnd && idx === 0));
     });
+    if (finalPop && isMatchEnd) {
+      this.rankFirstSlamTimer = setTimeout(() => {
+        this.rankFirstSlamTimer = null;
+        playAudio.playRankFirstSlam();
+      }, 1040);
+    }
     const skipBtn = this.container.querySelector<HTMLElement>('#settle-skip-reveal');
     if (skipBtn) skipBtn.hidden = this.settleRevealDone;
   }
@@ -1359,11 +1431,13 @@ export class McrTableViewController {
       const yakusHtml = s.scoreResult.yakus
         .map((y, idx) => {
           const info = YAKU_INFO_MAP.get(y.yaku);
+          const tier = getYakuScoreTier(y.score);
           const revealed = this.settleRevealDone || idx < this.settleRevealedCount;
           const speaking = !this.settleRevealDone && idx === this.settleSpeakingIdx;
           const scored = this.settleRevealDone || idx < this.settleScoreTickedCount;
           const durMs = this.settleRowDurations.get(idx);
           const cls = [
+            `tier-${tier}`,
             revealed ? 'is-revealed' : 'is-hidden',
             speaking ? 'is-speaking' : '',
             scored ? 'is-scored' : '',
@@ -1439,7 +1513,7 @@ export class McrTableViewController {
           </div>
           <div class="sw-title">
             <span class="sw-kind-chip ${huTone}">${s.isTsumo ? '쯔모' : '론'}</span>
-            <span>${WIND_CHARS[winnerSeat.seat]}가 ${renderAiBadgeHtml(winnerSeat.isHuman)}<b>${esc(winnerSeat.name)}</b> · ${winTypeText}</span>
+            <span class="sw-player-inline"><span class="sw-seat-ko">${WIND_NAMES_KO[winnerSeat.seat]}가</span>${renderAiBadgeHtml(winnerSeat.isHuman)}<b>${esc(winnerSeat.name)}</b><span class="sw-sep">·</span><span>${winTypeText}</span></span>
           </div>
           <div class="sw-total-col">
             <div class="sw-confirm-burst ${huTone}" id="settle-confirm-burst" aria-hidden="true">
@@ -1486,17 +1560,21 @@ export class McrTableViewController {
 
     const scoresRevealed = !isHu || this.settleRevealDone;
     const scoreRowsHtml = rows
-      .map(
-        (r, i) => `
-      <div class="settle-score-row ${r.st.isHuman ? 'is-human' : ''} ${r.delta > 0 ? 'is-winner' : ''} ${isMatchEnd && i === 0 ? 'is-rank-1' : ''} ${scoresRevealed ? 'is-revealed' : 'is-hidden'}" style="--sr-delay:0ms">
+      .map((r, i) => {
+        const isFirst = isMatchEnd && i === 0;
+        const drawMatchDelay = !isHu && isMatchEnd ? (i === 0 ? 520 : (3 - i) * 120) : 0;
+        const slamCls = !isHu && isFirst ? 'is-first-slam' : '';
+        return `
+      <div class="settle-score-row ${r.st.isHuman ? 'is-human' : ''} ${r.delta > 0 ? 'is-winner' : ''} ${isFirst ? 'is-rank-1' : ''} ${slamCls} ${scoresRevealed ? 'is-revealed' : 'is-hidden'}" style="--sr-delay:${drawMatchDelay}ms">
         <span class="ss-who">
-          <span class="ss-rank-pill ${isMatchEnd ? `r-${i + 1}` : ''}">${isMatchEnd ? `${i + 1}위` : WIND_CHARS[r.st.seat]}</span>
-          ${renderAiBadgeHtml(r.st.isHuman)}<b>${esc(r.st.name)}</b>
+          <span class="ss-rank-pill ${isMatchEnd ? `r-${i + 1}` : ''}">${isMatchEnd ? (i === 0 ? '👑 1위' : `${i + 1}위`) : `${WIND_NAMES_KO[r.st.seat]}가`}</span>
+          ${renderAiBadgeHtml(r.st.isHuman)}<b class="ss-name">${esc(r.st.name)}</b>
         </span>
         <span class="ss-delta ${r.delta > 0 ? 'pos' : r.delta < 0 ? 'neg' : ''}">${r.delta > 0 ? `+${r.delta}` : r.delta}</span>
         <span class="ss-after">${r.after > 0 ? `+${r.after}` : r.after}점</span>
-      </div>`,
-      )
+        ${isFirst ? '<span class="ss-first-burst" aria-hidden="true"><span class="fb-ring r1"></span><span class="fb-ring r2"></span></span>' : ''}
+      </div>`;
+      })
       .join('');
 
     return `
@@ -1768,7 +1846,7 @@ export class McrTableViewController {
             const isTurn = snap.currentSeat === abs && snap.phase === 'turn';
             const isThink = snap.aiThinkingSeat === abs;
             return `<div class="mcr-3d-plate ${cls} ${isTurn ? 'is-turn' : ''}">
-              <span class="mcr-wind-chip">${WIND_CHARS[abs]}</span>
+              <span class="mcr-wind-chip">${WIND_NAMES_KO[abs]}가</span>
               ${renderAiBadgeHtml(st.isHuman)}
               <span class="p-name">${esc(st.name)}</span>
               <span class="p-score ${st.score > 0 ? 'pos' : st.score < 0 ? 'neg' : ''}">${st.score > 0 ? `+${st.score}` : st.score}</span>
@@ -1932,7 +2010,7 @@ export class McrTableViewController {
                 ${
                   !is3d
                     ? `<div class="self-badge ${snap.currentSeat === snap.viewerSeat && snap.phase === 'turn' ? 'is-turn' : ''}">
-                        <span class="mcr-wind-chip">${WIND_CHARS[selfSeat.seat]}</span>
+                        <span class="mcr-wind-chip">${WIND_NAMES_KO[selfSeat.seat]}가</span>
                         <strong>${esc(selfSeat.name)}</strong>
                         <span class="self-score ${selfSeat.score > 0 ? 'pos' : selfSeat.score < 0 ? 'neg' : ''}">${selfSeat.score > 0 ? `+${selfSeat.score}` : selfSeat.score}</span>
                         ${renderFlowerBadgeHtml(selfSeat.flowers.length)}
@@ -2503,6 +2581,8 @@ export class McrTableViewController {
     if (this.callShoutTimer) clearTimeout(this.callShoutTimer);
     if (this.afterFeedbackTimer) clearTimeout(this.afterFeedbackTimer);
     if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
+    if (this.pendingNoCallFallbackTimer) clearTimeout(this.pendingNoCallFallbackTimer);
+    if (this.rankFirstSlamTimer) clearTimeout(this.rankFirstSlamTimer);
     this.afterPortalHost?.remove();
     this.afterPortalHost = null;
     this.fxPortalHost?.remove();

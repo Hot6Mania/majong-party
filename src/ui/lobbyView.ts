@@ -154,6 +154,7 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
     return {
       ...DEFAULT_LOBBY_PREFS,
       ...parsed,
+      noCallForHuman: false, // 후로 끄기는 디폴트 OFF (국 단위 임시 토글)
       aiCoachMode,
       aiPace,
       aiDelayMs: aiPaceToBaseDelayMs(aiPace),
@@ -170,7 +171,8 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
 
 export function saveLobbyPrefs(p: LobbyMatchPrefs): void {
   try {
-    localStorage.setItem(LOBBY_PREF_KEY, JSON.stringify(p));
+    // Never persist `noCallForHuman: true` across matches/reloads
+    localStorage.setItem(LOBBY_PREF_KEY, JSON.stringify({ ...p, noCallForHuman: false }));
   } catch {
     // ignore
   }

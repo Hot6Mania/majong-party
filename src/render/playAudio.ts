@@ -774,6 +774,93 @@ class McrAudioManager {
     return buf.duration;
   }
 
+  /** Subtle crystalline sparkle when a high-value MCR yaku (>= 16 pts) locks in on settlement */
+  playYakuTierAccent(points: number): void {
+    if (points < 16) return;
+    const vol = this.effectiveSfx() * this.channels.horaImpactVolume;
+    if (vol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = vol * 0.55;
+    master.connect(ctx.destination);
+
+    const freqs =
+      points >= 64
+        ? [880, 1174.66, 1567.98, 2093.0]
+        : points >= 32
+          ? [783.99, 1046.5, 1567.98]
+          : [659.25, 987.77];
+
+    freqs.forEach((f, idx) => {
+      const t = now + idx * 0.032;
+      const osc = ctx.createOscillator();
+      osc.type = idx === freqs.length - 1 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.24, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + (points >= 32 ? 0.36 : 0.24));
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t);
+      osc.stop(t + 0.4);
+    });
+  }
+
+  /** Punchy celebratory slam + golden brass/bell chord when 1st place locks in on match end */
+  playRankFirstSlam(): void {
+    const vol = this.effectiveSfx() * this.channels.horaImpactVolume;
+    if (vol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = vol * 0.9;
+    master.connect(ctx.destination);
+
+    // Tactile low impact slam ("팍!")
+    const kick = ctx.createOscillator();
+    kick.type = 'sine';
+    kick.frequency.setValueAtTime(168, now);
+    kick.frequency.exponentialRampToValueAtTime(46, now + 0.16);
+    const kg = ctx.createGain();
+    kg.gain.setValueAtTime(0.001, now);
+    kg.gain.linearRampToValueAtTime(0.75, now + 0.006);
+    kg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    kick.connect(kg);
+    kg.connect(master);
+    kick.start(now);
+    kick.stop(now + 0.22);
+
+    this.playClackAt(ctx, master, now, 0.88, 0.9, {
+      bpFreq: 2400,
+      bodyFreq: 980,
+      subFreq: 165,
+      noiseDecay: 0.012,
+    });
+
+    // Bright triumphant C-major9 golden chord
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1174.66];
+    notes.forEach((f, idx) => {
+      const t = now + 0.02 + idx * 0.026;
+      const osc = ctx.createOscillator();
+      osc.type = idx < 2 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.22, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.56);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t);
+      osc.stop(t + 0.6);
+    });
+  }
+
   /** Crisp 4-tile cascading ceramic flip-open sound for MCR Ankan (암공) verification reveal */
   playAnkanReveal(forcePreview = false): void {
     if (!forcePreview && !this.channels.tileEnabled) return;
