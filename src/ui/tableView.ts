@@ -1653,12 +1653,38 @@ export class McrTableViewController {
     const onlineRcMap = new Map(
       (snap.onlineSettlement?.ratingChanges ?? []).map((rc) => [rc.playerIdx, rc]),
     );
+    // Compute official MCR 3.9.2 Table Points (4 / 2 / 1 / 0, tie-split) for match-end display
+    const matchMpByPlayerIdx = new Map<number, number>();
+    if (isMatchEnd) {
+      const mpLadder = [4, 2, 1, 0];
+      for (const r of rows) {
+        const rc = onlineRcMap.get(r.st.playerIdx);
+        if (rc?.tablePoints !== undefined) {
+          matchMpByPlayerIdx.set(r.st.playerIdx, rc.tablePoints);
+        } else {
+          let better = 0;
+          let equal = 0;
+          for (const o of rows) {
+            if (o.after > r.after) better++;
+            else if (o.after === r.after) equal++;
+          }
+          let sum = 0;
+          for (let pos = better; pos < better + equal; pos++) sum += mpLadder[pos] ?? 0;
+          matchMpByPlayerIdx.set(r.st.playerIdx, Math.round((sum / Math.max(1, equal)) * 100) / 100);
+        }
+      }
+    }
     const scoreRowsHtml = rows
       .map((r, i) => {
         const isFirst = isMatchEnd && i === 0;
         const drawMatchDelay = !isHu && isMatchEnd ? (i === 0 ? 520 : (3 - i) * 120) : 0;
         const slamCls = !isHu && isFirst ? 'is-first-slam' : '';
         const rc = isMatchEnd ? onlineRcMap.get(r.st.playerIdx) : undefined;
+        const mpVal = isMatchEnd ? matchMpByPlayerIdx.get(r.st.playerIdx) : undefined;
+        const mpBadge =
+          mpVal !== undefined && snap.totalRounds > 1
+            ? `<span class="ss-rating-chip ${mpVal >= 2 ? 'pos' : mpVal === 0 ? 'neg' : ''}" title="국표 공식 표준점수 (4·2·1·0)">${Number.isInteger(mpVal) ? mpVal : mpVal.toFixed(1)} MP</span>`
+            : '';
         const ratingBadge =
           rc && !rc.isAi && snap.onlineMode === 'ranked'
             ? `<span class="ss-rating-chip ${rc.delta > 0 ? 'pos' : rc.delta < 0 ? 'neg' : ''}">
@@ -1677,7 +1703,7 @@ export class McrTableViewController {
         <span class="ss-who">
           <span class="ss-rank-pill ${isMatchEnd ? `r-${i + 1}` : ''}">${isMatchEnd ? (i === 0 ? '👑 1위' : `${i + 1}위`) : `${WIND_NAMES_KO[r.st.seat]}가`}</span>
           ${renderAiBadgeHtml(r.st.isHuman)}<b class="ss-name">${esc(r.st.name)}</b>
-          ${ratingBadge}
+          ${mpBadge}${ratingBadge}
         </span>
         <span class="ss-delta ${r.delta > 0 ? 'pos' : r.delta < 0 ? 'neg' : ''}">${r.delta > 0 ? `+${r.delta}` : r.delta}</span>
         <span class="ss-after">${r.after > 0 ? `+${r.after}` : r.after}점</span>

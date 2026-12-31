@@ -38,6 +38,19 @@ export class OnlineDatabase {
   private initSchema(): void {
     const sql = readFileSync(SCHEMA_PATH, 'utf8');
     this.db.exec(sql);
+    // Safe idempotent column migrations for existing live SQLite databases
+    const safeAlter = (stmt: string) => {
+      try {
+        this.db.exec(stmt);
+      } catch {
+        // Column already exists
+      }
+    };
+    safeAlter('ALTER TABLE users ADD COLUMN total_table_points REAL NOT NULL DEFAULT 0');
+    safeAlter('ALTER TABLE match_players ADD COLUMN table_points REAL NOT NULL DEFAULT 0');
+    safeAlter('ALTER TABLE tournament_entries ADD COLUMN best_mp REAL NOT NULL DEFAULT 0');
+    safeAlter('ALTER TABLE tournament_entries ADD COLUMN total_mp REAL NOT NULL DEFAULT 0');
+    safeAlter("ALTER TABLE tournament_entries ADD COLUMN recent_mps_json TEXT NOT NULL DEFAULT '[]'");
     // Ensure Season 0 ('S0' · 프리시즌) exists as active season
     this.db
       .prepare(`
@@ -172,7 +185,7 @@ export class OnlineDatabase {
 
       const updPlayer = this.db.prepare(`
         UPDATE match_players
-        SET final_score = ?, placement = ?, rating_before = ?, rating_after = ?, rating_delta = ?,
+        SET final_score = ?, placement = ?, table_points = ?, rating_before = ?, rating_after = ?, rating_delta = ?,
             disconnect_turns = ?, total_turns = ?, abandoned = ?
         WHERE match_id = ? AND player_idx = ?
       `);
@@ -182,6 +195,7 @@ export class OnlineDatabase {
         updPlayer.run(
           params.finalScores[i] ?? 0,
           params.placements[i] ?? i + 1,
+          rc?.tablePoints ?? 0,
           rc?.before ?? null,
           rc?.after ?? null,
           rc?.delta ?? 0,
@@ -226,7 +240,7 @@ export class OnlineDatabase {
     }>;
 
     const getPlayers = this.db.prepare(`
-      SELECT player_idx, user_id, display_name, is_ai, final_score, placement, rating_delta
+      SELECT player_idx, user_id, display_name, is_ai, final_score, placement, table_points, rating_delta
       FROM match_players
       WHERE match_id = ?
       ORDER BY player_idx ASC
@@ -240,6 +254,7 @@ export class OnlineDatabase {
         is_ai: number;
         final_score: number;
         placement: number | null;
+        table_points: number | null;
         rating_delta: number;
       }>;
       return {
@@ -255,6 +270,7 @@ export class OnlineDatabase {
           isAi: Boolean(p.is_ai),
           score: p.final_score,
           placement: p.placement ?? p.player_idx + 1,
+          tablePoints: p.table_points ?? undefined,
           ratingDelta: p.rating_delta,
         })),
       };

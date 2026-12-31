@@ -167,6 +167,8 @@ export class OnlineLobbyController {
     nicknameTag: string;
     tierCode: string;
     gamesPlayed: number;
+    bestMp?: number;
+    totalMp?: number;
     bestScore: number;
     totalScore: number;
   }> = [];
@@ -773,14 +775,21 @@ export class OnlineLobbyController {
                     this.selectedTournamentStandings.length === 0
                       ? '<div class="mp-sub">아직 기록이 없어요.</div>'
                       : this.selectedTournamentStandings
-                          .map(
-                            (r) => `<div class="olb-row">
+                          .map((r) => {
+                            const isMpRule =
+                              selT.scoringRule === 'mcr_official' ||
+                              selT.scoringRule === 'mcr_best_3_consec' ||
+                              selT.scoringRule === 'mcr_best_5_consec';
+                            const scoreDisp = isMpRule
+                              ? `<b class="olb-rating">${Number(r.bestMp ?? 0).toFixed(1)} MP</b> <small class="olb-meta">(${r.bestScore >= 0 ? `+${r.bestScore}` : r.bestScore}점)</small>`
+                              : `<b class="olb-rating">${r.bestScore >= 0 ? `+${r.bestScore}` : r.bestScore}점</b>`;
+                            return `<div class="olb-row">
                               <span class="olb-rank">${r.rank}</span>
                               <div class="olb-name"><b>${esc(r.nickname)}</b> <small>#${esc(r.nicknameTag)}</small></div>
-                              <b class="olb-rating">${r.bestScore >= 0 ? `+${r.bestScore}` : r.bestScore}점</b>
+                              ${scoreDisp}
                               <small>${r.gamesPlayed}전</small>
-                            </div>`,
-                          )
+                            </div>`;
+                          })
                           .join('')
                   }
                 </div>`
@@ -814,9 +823,12 @@ export class OnlineLobbyController {
               </label>
               <label>순위 집계 방식
                 <select id="ol-tc-rule" class="mp-select">
-                  <option value="best_3_consec" selected>연속 3전 최고 합계</option>
-                  <option value="best_5_consec">연속 5전 최고 합계</option>
-                  <option value="total">전체 누적 점수</option>
+                  <option value="mcr_official" selected>국표 공식 4·2·1·0 순위점 합계 (추천)</option>
+                  <option value="mcr_best_3_consec">연속 3전 공식 4·2·1·0 합계</option>
+                  <option value="mcr_best_5_consec">연속 5전 공식 4·2·1·0 합계</option>
+                  <option value="best_3_consec">연속 3전 원점수 최고 합계</option>
+                  <option value="best_5_consec">연속 5전 원점수 최고 합계</option>
+                  <option value="total">전체 누적 원점수</option>
                 </select>
               </label>
             </div>
@@ -1204,8 +1216,8 @@ export class OnlineLobbyController {
           <div class="op-stats-grid">
             <div class="op-stat"><span>단위전 총 판수</span><b>${user.rankedGames}전</b></div>
             <div class="op-stat"><span>일장전 (16국)</span><b>${user.fullGames}전</b></div>
-            <div class="op-stat"><span>평균 순위</span><b>${avgRank}위</b></div>
-            <div class="op-stat"><span>1 · 2 · 3 · 4위</span><b>${user.rankCounts.join(' / ')}</b></div>
+            <div class="op-stat" title="국표 공식 표준점수 4·2·1·0 평균 (기준 1.75 MP)"><span>평균 순위점 (MP)</span><b>${user.rankedGames > 0 ? `${(user.avgTablePoints ?? 0).toFixed(2)} MP` : '-'}</b></div>
+            <div class="op-stat"><span>평균 순위 · 1~4위</span><b>${avgRank}위 (${user.rankCounts.join('/')})</b></div>
           </div>
 
           <div class="op-section">

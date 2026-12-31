@@ -596,6 +596,7 @@ export class OnlinePartyServer {
                   ranked_games = ranked_games + 1,
                   full_games = full_games + ?,
                   ${rankCol} = ${rankCol} + 1,
+                  total_table_points = total_table_points + ?,
                   abandon_count = ?,
                   match_ban_until = MAX(match_ban_until, ?)
               WHERE id = ?
@@ -605,6 +606,7 @@ export class OnlinePartyServer {
               nextPeak,
               rc.tierAfter,
               payload.matchLength === 'full' ? 1 : 0,
+              rc.tablePoints ?? 0,
               nextAbandon,
               nextBanUntil,
               rc.userId,
@@ -632,7 +634,14 @@ export class OnlinePartyServer {
     if (payload.mode === 'tournament' && payload.tournamentId) {
       const results = payload.players
         .filter((p) => p.isHuman && p.userId)
-        .map((p) => ({ userId: p.userId!, score: payload.finalScores[p.playerIdx] }));
+        .map((p) => {
+          const rc = payload.ratingChanges.find((r) => r.playerIdx === p.playerIdx);
+          return {
+            userId: p.userId!,
+            score: payload.finalScores[p.playerIdx],
+            tablePoints: rc?.tablePoints ?? 0,
+          };
+        });
       this.tournaments.recordTournamentMatchScores(payload.tournamentId, results);
     }
 

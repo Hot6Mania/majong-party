@@ -50,6 +50,10 @@ export interface OnlineUserProfile {
   rankedGames: number;
   fullGames: number;
   rankCounts: [number, number, number, number];
+  /** Cumulative official MCR 4·2·1·0 Table Points across ranked matches */
+  totalTablePoints?: number;
+  /** Average MCR Table Points per ranked match (official baseline = 1.75) */
+  avgTablePoints?: number;
   abandonCount: number;
   matchBanUntil: number;
   nicknameNextChangeAt: number;
@@ -122,6 +126,14 @@ export interface SpectateMatchSummary {
   spectatorCount: number;
 }
 
+export type TournamentScoringRule =
+  | 'mcr_official'
+  | 'mcr_best_3_consec'
+  | 'mcr_best_5_consec'
+  | 'total'
+  | 'best_3_consec'
+  | 'best_5_consec';
+
 export interface TournamentSummary {
   id: string;
   joinCode: string;
@@ -131,7 +143,7 @@ export interface TournamentSummary {
   matchLength: MatchLength;
   timeBaseSec: number;
   timeBankSec: number;
-  scoringRule: 'total' | 'best_3_consec' | 'best_5_consec';
+  scoringRule: TournamentScoringRule;
   startsAt: number;
   endsAt: number;
   status: 'upcoming' | 'open' | 'ended';
@@ -153,6 +165,7 @@ export interface OnlinePaipuSummary {
     isAi: boolean;
     score: number;
     placement: number;
+    tablePoints?: number;
     ratingDelta: number;
   }>;
 }

@@ -85,6 +85,7 @@ interface UserRow {
   rank2_count: number;
   rank3_count: number;
   rank4_count: number;
+  total_table_points?: number;
   abandon_count: number;
   match_ban_until: number;
   account_status: string;
@@ -157,6 +158,11 @@ export class AuthService {
       rankedGames: row.ranked_games,
       fullGames: row.full_games,
       rankCounts: [row.rank1_count, row.rank2_count, row.rank3_count, row.rank4_count],
+      totalTablePoints: Number(row.total_table_points ?? 0),
+      avgTablePoints:
+        row.ranked_games > 0
+          ? Math.round((Number(row.total_table_points ?? 0) / row.ranked_games) * 100) / 100
+          : 0,
       abandonCount: row.abandon_count,
       matchBanUntil: row.match_ban_until,
       nicknameNextChangeAt: row.nickname_changed_at > 0 ? row.nickname_changed_at + NICKNAME_COOLDOWN_MS : 0,

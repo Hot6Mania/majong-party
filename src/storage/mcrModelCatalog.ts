@@ -271,20 +271,20 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     shortName: 'Aug-BC',
     engine: 'resfused38',
     tier: '고급',
-    styleTag: '정석 수순 · 교과서 기풍',
+    styleTag: '추천 코치 1순위 · 교과서 최상위',
     sizeLabel: '28.7 MB',
     sizeBytes: 28_730_000,
-    friendlyDesc: '실전 기보의 정석 수순과 깔끔한 후로 타이밍을 충실하게 따르는 교과서 스타일 상대예요.',
-    techSpec: '증강 기보 행동복제 기준선 · 40블록 ResNet · 38×4×9 입력 · FP16 ONNX',
+    friendlyDesc: '인간 고수 기보의 정석 수순을 충실히 배우면서도 실전 기력이 최상위권인 교과서 AI예요. 배우기 가장 직관적이고 강력해 실시간 AI 코치 1순위로 추천해요.',
+    techSpec: '증강 기보 행동복제 40블록 ResNet · 38×4×9 입력 · FP16 ONNX · 코칭/복기 추천 1순위',
     detailedGuide: {
       strengths: [
-        '좌우/수패 대칭 데이터 증강(Augmentation)으로 학습한 탄탄한 정석 기풍',
-        '인간 고수 기보에 가장 가까운 자연스러운 타패·후로 수순',
+        '좌우/수패 대칭 데이터 증강(Augmentation)으로 학습한 탄탄한 정석 기풍과 최상위 실전 기력',
+        '인간 고수 기보에 가장 가까운 직관적인 타패·후로 수순으로 학습·코칭 효과가 가장 뛰어남',
       ],
-      playstyle: '인간 상급자 기보를 충실히 모방한 교과서형 스타일. 변칙적인 수보다 직관적이고 납득하기 쉬운 정석 수순을 선호합니다.',
+      playstyle: '인간 상급자 기보를 충실히 모방한 교과서형 최상위 강자. 변칙적인 수보다 직관적이고 납득하기 쉬운 정석 수순으로 높은 승률과 안정감을 동시에 냅니다.',
       architecture: '데이터 증강 기보 기반 행동복제(Behavioral Cloning) 40블록 ResNet (38×4×9 특징맵).',
-      bestFor: '인간 상급자 스타일과 대국하거나, 정석 기준선으로 내 수순을 비교해 볼 때',
-      caveats: '강화학습(RL) 모델 대비 극단적 종반 공방에서는 다소 보수적인 선택을 보일 수 있습니다.',
+      bestFor: '실시간 AI 코칭(추천 1순위), 정석 기준선 패보 복기, 인간 상급자 스타일 대국',
+      caveats: 'EV·방총률·8점 달성률 보조 지표를 함께 보고 싶을 때는 엔진 비교에서 Mars-PPO를 같이 켜 두면 좋습니다.',
       sourceUrl: 'https://huggingface.co/Dannibal/ijcai-mahjong-ckpts-2026',
       deepSpecs: [
         { label: '원본 체크포인트', value: 'ckpt/aug/aug_128x40_s0.pkl' },
@@ -428,21 +428,21 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     shortName: 'Mars-PPO',
     engine: 'mars_token',
     tier: '고급',
-    styleTag: '실전 공격 · EV/방총/8점 분석 추천',
+    styleTag: '공격형 · EV/방총/8점 보조 지표',
     sizeLabel: '10.6 MB',
     sizeBytes: 10_640_000,
-    friendlyDesc: '수만 판의 실전 대국으로 단련된 공격형 AI예요. 기대 점수·8점 달성률·방총률·타점 구간까지 함께 분석해 실시간 코치와 복기에 가장 추천해요.',
+    friendlyDesc: '10.6 MB 초경량 공격형 AI예요. 기대 점수(EV)·8점 달성률·방총률·타점 구간까지 함께 분석해 정석 코치(Aug-BC·KDens-S0)와 교차 비교하기 좋아요.',
     techSpec: 'Token Transformer V2 · PPO 강화학습 · 7-헤드 멀티출력 (정책·EV·화료/방총/8점·타점 5구간·상대패 추론)',
     detailedGuide: {
       strengths: [
         '작연에서 유일하게 기대점수(EV)·방총률·8점 달성률·화료 확률·타점 구간을 동시에 산출',
-        '10.6 MB 초경량 크기 + PPO 자기대국 강화학습으로 단련된 날카로운 실전 감각',
-        '실시간 AI 코치, 국면 기대 EV 추이 그래프, 방총 위험도 분석에 최적화',
+        '10.6 MB 초경량 크기 + PPO 자기대국 강화학습 기반의 과감한 공격·후로 전개',
+        '국면 기대 EV 추이 그래프 및 방총 위험도 보조 분석에 최적화',
       ],
-      playstyle: '기대점수(EV)를 극대화하는 실전 공격형. 8점 조건을 빠르게 충족하는 치·퐁과 과감한 밀어붙이기를 선호하며, 손해가 큰 방총은 EV 손실로 명확히 경고합니다.',
+      playstyle: '기대점수(EV)를 노리는 실전 공격형. 과감한 치·퐁과 밀어붙이기를 선호하며, 보조 헤드로 방총률과 8점 달성 확률을 수치화해 보여줍니다.',
       architecture: 'Mars-BC(Token Transformer V2)를 기반으로 수만 판 PPO 강화학습 + 7개 멀티태스크 헤드(Policy, Value EV, Hu/Deal-in/8-Fan 확률, 타점 5구간, 상대패 분포) 학습.',
-      bestFor: '실시간 AI 코칭(추천 1순위), EV 추이 기반 패보 복기, 공격적 실전 대국',
-      caveats: '강화학습 특유의 공격적 후로 성향이 있어, 수비적 관점은 FieldClone·KDens3와 엔진 비교로 함께 보면 완벽합니다.',
+      bestFor: 'EV·방총률·8점 달성률 수치 참고, Aug-BC·KDens-S0와 다중 엔진 교차 비교',
+      caveats: '강화학습 특유의 공격적 후로 성향 때문에 순수 실전 기력은 Aug-BC·KDens-S0·KDens3가 더 높으므로, 기본 코칭은 Aug-BC 또는 KDens-S0를 추천합니다.',
       sourceUrl: 'https://github.com/Mars-Dingdang/Botzone-Chinese-Standard-Mahjong',
       deepSpecs: [
         { label: '원본 체크포인트', value: 'artifacts/botzone_model.pt (TokenTransformer V2 PPO)' },
@@ -524,7 +524,7 @@ export function isCoachAndReviewAllowedModelId(modelId: string | null | undefine
   return isNeuralCatalogEntry(cat);
 }
 
-export const DEFAULT_COACH_MODEL_ID = 'mars-transformer-ppo';
+export const DEFAULT_COACH_MODEL_ID = 'aug-bc-s0';
 
 const MODEL_ABBR_MAP: Readonly<Record<string, string>> = {
   'kdens3-master': 'KD3',
@@ -571,7 +571,7 @@ export function loadSelectedReviewModelIds(installedNeuralIds: readonly string[]
     // ignore
   }
   const defaults: string[] = [];
-  for (const pref of ['mars-transformer-ppo', 'kdens-s0']) {
+  for (const pref of ['aug-bc-s0', 'kdens-s0']) {
     if (avail.has(pref)) defaults.push(pref);
   }
   if (defaults.length > 0) return defaults;

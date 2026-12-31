@@ -570,7 +570,7 @@ export class OnlineClient {
     matchLength?: MatchLength;
     timeBaseSec?: number;
     timeBankSec?: number;
-    scoringRule?: 'total' | 'best_3_consec' | 'best_5_consec';
+    scoringRule?: TournamentSummary['scoringRule'];
     durationHours?: number;
   }): Promise<{ ok: boolean; tournament?: TournamentSummary; error?: string }> {
     return this.apiRequest('/api/tournaments', { method: 'POST', body });
@@ -587,6 +587,8 @@ export class OnlineClient {
     nicknameTag: string;
     tierCode: TierCode;
     gamesPlayed: number;
+    bestMp?: number;
+    totalMp?: number;
     bestScore: number;
     totalScore: number;
   }>> {

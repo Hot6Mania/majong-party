@@ -105,6 +105,8 @@ export interface OnlineSeatRatingChange {
   userId?: string;
   name: string;
   isAi: boolean;
+  /** Official MCR 3.9.2 Table Points (4 / 2 / 1 / 0, equal split on ties) */
+  tablePoints?: number;
   before: number;
   after: number;
   delta: number;

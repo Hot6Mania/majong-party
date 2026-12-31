@@ -47,10 +47,71 @@ export interface RatingComputationInput {
 
 export const LENGTH_K_FACTOR: Record<MatchLength, number> = {
   one_round: 4, // Not used in ranked, kept for completeness
-  east: 10,     // 4 rounds (0.28x)
+  east: 9,      // 4 rounds (0.25x)
   half: 20,     // 8 rounds (0.55x)
   full: 36,     // 16 rounds — official MCR standard (1.00x)
 };
+
+/** Official MCR Rule 3.9.2 Table Points (표준 점수): 4, 2, 1, 0 (average = 1.75, sum = 7.0) */
+export const MCR_TABLE_POINTS_LADDER: readonly [number, number, number, number] = [4, 2, 1, 0];
+export const MCR_TABLE_POINTS_BASELINE = 1.75;
+
+/**
+ * Compute official MCR 3.9.2 Table Points (4 / 2 / 1 / 0) with equal split on ties.
+ * Sum across all 4 seats is ALWAYS strictly 7.0.
+ */
+export function computeMcrTablePoints(
+  scores: readonly [number, number, number, number],
+): [number, number, number, number] {
+  const mp: [number, number, number, number] = [0, 0, 0, 0];
+  for (let i = 0; i < 4; i++) {
+    let better = 0;
+    let equal = 0;
+    for (let j = 0; j < 4; j++) {
+      if (scores[j] > scores[i]) better++;
+      else if (scores[j] === scores[i]) equal++;
+    }
+    let sum = 0;
+    for (let pos = better; pos < better + equal; pos++) {
+      sum += MCR_TABLE_POINTS_LADDER[pos] ?? 0;
+    }
+    mp[i] = Math.round((sum / Math.max(1, equal)) * 100) / 100;
+  }
+  return mp;
+}
+
+/**
+ * Exact 4-player Plackett-Luce expected MCR Table Points (summing strictly to 7.0).
+ * Enumerates all 4! = 24 finish orderings using Elo strength gamma_i = 10^(r_i / 400).
+ * When all 4 ratings are equal, returns [1.75, 1.75, 1.75, 1.75].
+ */
+export function computeExpectedMcrTablePoints(
+  ratings: readonly [number, number, number, number],
+): [number, number, number, number] {
+  const meanR = (ratings[0] + ratings[1] + ratings[2] + ratings[3]) / 4;
+  const g = ratings.map((r) => Math.pow(10, clamp((r - meanR) / 400, -4, 4)));
+  const exp: [number, number, number, number] = [0, 0, 0, 0];
+
+  for (let a = 0; a < 4; a++) {
+    const sumAll = g[0] + g[1] + g[2] + g[3];
+    const pA = g[a] / sumAll;
+    for (let b = 0; b < 4; b++) {
+      if (b === a) continue;
+      const sum3 = sumAll - g[a];
+      const pB = g[b] / sum3;
+      for (let c = 0; c < 4; c++) {
+        if (c === a || c === b) continue;
+        const d = 6 - a - b - c;
+        const sum2 = g[c] + g[d];
+        const pPerm = pA * pB * (g[c] / sum2);
+        exp[a] += pPerm * 4;
+        exp[b] += pPerm * 2;
+        exp[c] += pPerm * 1;
+      }
+    }
+  }
+  return exp;
+}
 
 export const LENGTH_BONUS_SCALE: Record<MatchLength, number> = {
   one_round: 0.1,
@@ -104,10 +165,25 @@ export function computeRankedRatingChanges(input: RatingComputationInput): Onlin
       ? Math.round(humanRatings.reduce((a, b) => a + b, 0) / humanRatings.length)
       : INITIAL_RATING;
 
-  const effRatings = ps.map((p) => (p.isAi ? avgHumanRating : p.rating));
+  const effRatings = ps.map((p) => (p.isAi ? avgHumanRating : p.rating)) as [
+    number,
+    number,
+    number,
+    number,
+  ];
 
-  // Raw MCR score differential bonus (zero-sum across the 4 seats)
-  const rawBonuses = ps.map((p) => clamp(p.finalScore / 45, -6, 6));
+  // Official MCR 3.9.2 Table Points (4 / 2 / 1 / 0, sum = 7.0) & exact Plackett-Luce expected MP
+  const finalScoresTuple: [number, number, number, number] = [
+    ps[0].finalScore,
+    ps[1].finalScore,
+    ps[2].finalScore,
+    ps[3].finalScore,
+  ];
+  const tablePoints = computeMcrTablePoints(finalScoresTuple);
+  const expectedTablePoints = computeExpectedMcrTablePoints(effRatings);
+
+  // Raw MCR score differential tiebreaker bonus (small zero-sum ±3R cap so 4·2·1·0 always dominates)
+  const rawBonuses = ps.map((p) => clamp(p.finalScore / 80, -3, 3));
   const avgRawBonus = rawBonuses.reduce((a, b) => a + b, 0) / 4;
   const zeroSumBonuses = rawBonuses.map((b) => b - avgRawBonus);
 
@@ -121,6 +197,7 @@ export function computeRankedRatingChanges(input: RatingComputationInput): Onlin
         userId: undefined,
         name: p.name,
         isAi: true,
+        tablePoints: tablePoints[i],
         before: effRatings[i],
         after: effRatings[i],
         delta: 0,
@@ -132,19 +209,11 @@ export function computeRankedRatingChanges(input: RatingComputationInput): Onlin
       };
     }
 
-    // 1. Pairwise expected & actual score against the other 3 seats
-    let expectedSum = 0;
-    let actualSum = 0;
-    for (let j = 0; j < 4; j++) {
-      if (i === j) continue;
-      expectedSum += 1 / (1 + Math.pow(10, (effRatings[j] - effRatings[i]) / 400));
-      if (p.finalScore > ps[j].finalScore) actualSum += 1;
-      else if (p.finalScore === ps[j].finalScore) actualSum += 0.5;
-    }
-    const E = expectedSum / 3;
-    const S = actualSum / 3;
+    // 1. Official MCR 4·2·1·0 Table Point surprise normalized by max equal-rating swing (4 - 1.75 = 2.25)
+    //    Equal-rating full match (K=36): 1st +36R, 2nd +4R, 3rd -12R, 4th -28R (exact zero-sum!)
+    const mpDiffNorm = (tablePoints[i] - expectedTablePoints[i]) / 2.25;
 
-    // 2. High-tier east-match anti-farming throttle (Diamond+ east = 0.15x instead of 0.28x)
+    // 2. High-tier east-match anti-farming throttle (Diamond+ east = 0.15x instead of 0.25x)
     let kEff = baseK;
     let bScaleEff = bonusScale;
     const curTier = getTierByCode(p.tierCode);
@@ -156,8 +225,8 @@ export function computeRankedRatingChanges(input: RatingComputationInput): Onlin
     // 3. Placement boost for first 10 ranked games
     const placementMult = p.rankedGames < 10 ? 1.4 : 1.0;
 
-    // 4. Combine Elo + MCR score differential + AI attenuation
-    let delta = Math.round((kEff * (S - E) + zeroSumBonuses[i] * bScaleEff) * placementMult * aiMult);
+    // 4. Combine MCR 4·2·1·0 Table Points Elo + small raw-score tiebreaker + AI attenuation
+    let delta = Math.round((kEff * mpDiffNorm + zeroSumBonuses[i] * bScaleEff) * placementMult * aiMult);
 
     // 5. AI-fill ceiling: matches with AI cannot push a player's rating above 2000 R
     if (humanCount < 4 && delta > 0) {
@@ -182,6 +251,7 @@ export function computeRankedRatingChanges(input: RatingComputationInput): Onlin
       userId: p.userId,
       name: p.name,
       isAi: false,
+      tablePoints: tablePoints[i],
       before: p.rating,
       after,
       delta: actualDelta,

@@ -113,7 +113,7 @@ export async function renderHistoryView(
               <span>패보 일괄 AI 복기를 실행하려면 먼저 딥러닝 모델을 내려받아 주세요.</span>
             </div>
             <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="hist-dl-starter" ${downloadingStarter ? 'disabled' : ''}>
-              ${downloadingStarter ? 'Mars-PPO 내려받는 중…' : '⬇ Mars-PPO (10.6 MB) 바로 받기'}
+              ${downloadingStarter ? 'Aug-BC 내려받는 중…' : '⬇ 추천 코치 Aug-BC (28.7 MB) 바로 받기'}
             </button>
           </div>
         `
@@ -126,7 +126,7 @@ export async function renderHistoryView(
               </div>
               <div class="reb-presets">
                 <button type="button" class="mp-btn mp-btn-xs" id="hist-sel-rec" ${runningMatchId ? 'disabled' : ''}>추천 2종</button>
-                <button type="button" class="mp-btn mp-btn-xs" id="hist-sel-mars" ${runningMatchId ? 'disabled' : ''}>Mars-PPO만</button>
+                <button type="button" class="mp-btn mp-btn-xs" id="hist-sel-mars" ${runningMatchId ? 'disabled' : ''}>Aug-BC만</button>
                 <button type="button" class="mp-btn mp-btn-xs" id="hist-sel-all" ${runningMatchId ? 'disabled' : ''}>전체 (${availableModels.length})</button>
               </div>
             </div>

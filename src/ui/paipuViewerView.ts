@@ -1732,7 +1732,7 @@ export class PaipuViewerController {
         <div class="rv-dcard-empty">
           <span class="rv-need-neural-msg">AI 복기와 모델 비교는 딥러닝 모델 전용이에요.</span>
           <button class="mp-btn mp-btn-sm mp-btn-primary" id="rv-dl-mars-btn" ${this.downloadingReviewModel ? 'disabled' : ''}>
-            ${this.downloadingReviewModel ? 'Mars-PPO 다운로드 중…' : '⬇ Mars-PPO (10.6 MB) 바로 받기'}
+            ${this.downloadingReviewModel ? 'Aug-BC 다운로드 중…' : '⬇ 추천 코치 Aug-BC (28.7 MB) 바로 받기'}
           </button>
           <span id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText)}</span>
         </div>

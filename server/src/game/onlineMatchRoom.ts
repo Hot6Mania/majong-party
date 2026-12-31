@@ -49,6 +49,7 @@ import type {
 import {
   type RatingParticipantInput,
   computeAbandonCooldownMs,
+  computeMcrTablePoints,
   computePlacements,
   computeRankedRatingChanges,
 } from '../rating/ratingEngine.ts';
@@ -908,11 +909,13 @@ export class OnlineMatchRoom {
         participants,
       });
     } else {
+      const tablePoints = computeMcrTablePoints(finalScores);
       ratingChanges = this.players.map((p, idx) => ({
         playerIdx: idx,
         userId: p.userId,
         name: p.name,
         isAi: !p.isHuman,
+        tablePoints: tablePoints[idx],
         before: p.rating ?? INITIAL_RATING,
         after: p.rating ?? INITIAL_RATING,
         delta: 0,

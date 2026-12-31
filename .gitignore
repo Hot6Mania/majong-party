@@ -28,3 +28,9 @@ android/local.properties
 *.keystore
 desktop/src-tauri/resources/*.dll
 server/data/
+
+# Local AI Arena runtime dependencies & benchmark outputs
+tools/ai-arena/.deps-linux/
+tools/ai-arena/.deps-win32/
+tools/ai-arena/node_modules/
+tools/ai-arena/results/

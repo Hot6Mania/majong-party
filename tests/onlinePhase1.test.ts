@@ -8,6 +8,8 @@ import {
 } from '../server/src/game/onlineMatchRoom.ts';
 import {
   ABANDON_PENALTY_RATING,
+  computeExpectedMcrTablePoints,
+  computeMcrTablePoints,
   computePlacements,
   computeRankedRatingChanges,
 } from '../server/src/rating/ratingEngine.ts';
@@ -64,6 +66,19 @@ describe('Phase 1: Rating & Tier Engine (일장전 원칙 · 길이별 차등 ·
     expect(half[0].delta).toBeGreaterThan(east[0].delta);
     expect(full[0].delta).toBeGreaterThanOrEqual(20);
     expect(east[0].delta).toBeLessThanOrEqual(10);
+
+    // Official MCR 4·2·1·0 Table Points checks (sum = 7.0, tie split, top-heavy asymmetric rating)
+    expect(computeMcrTablePoints([120, 30, -40, -110])).toEqual([4, 2, 1, 0]);
+    expect(computeMcrTablePoints([50, 50, 10, -110])).toEqual([3, 3, 1, 0]);
+    expect(computeMcrTablePoints([0, 0, 0, 0])).toEqual([1.75, 1.75, 1.75, 1.75]);
+    const expEq = computeExpectedMcrTablePoints([1500, 1500, 1500, 1500]);
+    expect(expEq.every((v) => Math.abs(v - 1.75) < 1e-6)).toBe(true);
+    expect(full[0].tablePoints).toBe(4);
+    expect(full[1].tablePoints).toBe(2);
+    expect(full[2].tablePoints).toBe(1);
+    expect(full[3].tablePoints).toBe(0);
+    // Top-heavy 4·2·1·0 gap: (1st - 2nd) > (2nd - 3rd)
+    expect(full[0].delta - full[1].delta).toBeGreaterThan(full[1].delta - full[2].delta);
 
     // Near zero-sum conservation for equal-rating 4-human matches
     const sumFull = full.reduce((s, r) => s + r.delta, 0);

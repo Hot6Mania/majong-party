@@ -7,7 +7,7 @@
 
 import { randomInt, randomUUID } from 'node:crypto';
 import type { MatchLength } from '../../../src/mcr/mcrGame.ts';
-import type { TournamentSummary } from '../../../src/online/protocol.ts';
+import type { TournamentScoringRule, TournamentSummary } from '../../../src/online/protocol.ts';
 import type { TierCode } from '../../../src/online/tierMeta.ts';
 import type { OnlineDatabase } from '../db/database.ts';
 
@@ -19,7 +19,7 @@ export interface CreateTournamentInput {
   matchLength?: MatchLength;
   timeBaseSec?: number;
   timeBankSec?: number;
-  scoringRule?: 'total' | 'best_3_consec' | 'best_5_consec';
+  scoringRule?: TournamentScoringRule;
   durationHours?: number;
 }
 
@@ -30,8 +30,23 @@ export interface TournamentStandingRow {
   nicknameTag: string;
   tierCode: TierCode;
   gamesPlayed: number;
+  bestMp: number;
+  totalMp: number;
   bestScore: number;
   totalScore: number;
+}
+
+const VALID_SCORING_RULES: ReadonlySet<TournamentScoringRule> = new Set([
+  'mcr_official',
+  'mcr_best_3_consec',
+  'mcr_best_5_consec',
+  'total',
+  'best_3_consec',
+  'best_5_consec',
+]);
+
+function isMcrMpRule(rule: string): boolean {
+  return rule === 'mcr_official' || rule === 'mcr_best_3_consec' || rule === 'mcr_best_5_consec';
 }
 
 function computeBestConsecutiveWindow(scores: number[], windowSize: number): number {
@@ -45,6 +60,44 @@ function computeBestConsecutiveWindow(scores: number[], windowSize: number): num
     if (i >= windowSize - 1 && running > best) best = running;
   }
   return best === -Infinity ? 0 : best;
+}
+
+/** Official MCR 3.10.1 consecutive window: maximize MP sum first, raw score sum second. */
+function computeBestConsecutiveMcrWindow(
+  mps: number[],
+  scores: number[],
+  windowSize: number,
+): { bestMp: number; bestScore: number } {
+  const n = Math.min(mps.length, scores.length);
+  if (n === 0) return { bestMp: 0, bestScore: 0 };
+  if (n <= windowSize) {
+    return {
+      bestMp: Math.round(mps.slice(0, n).reduce((a, b) => a + b, 0) * 100) / 100,
+      bestScore: scores.slice(0, n).reduce((a, b) => a + b, 0),
+    };
+  }
+  let bestMp = -Infinity;
+  let bestScore = -Infinity;
+  let runMp = 0;
+  let runScore = 0;
+  for (let i = 0; i < n; i++) {
+    runMp += mps[i];
+    runScore += scores[i];
+    if (i >= windowSize) {
+      runMp -= mps[i - windowSize];
+      runScore -= scores[i - windowSize];
+    }
+    if (i >= windowSize - 1) {
+      if (runMp > bestMp + 1e-6 || (Math.abs(runMp - bestMp) <= 1e-6 && runScore > bestScore)) {
+        bestMp = runMp;
+        bestScore = runScore;
+      }
+    }
+  }
+  return {
+    bestMp: bestMp === -Infinity ? 0 : Math.round(bestMp * 100) / 100,
+    bestScore: bestScore === -Infinity ? 0 : bestScore,
+  };
 }
 
 export class TournamentService {
@@ -86,10 +139,10 @@ export class TournamentService {
         : 'full';
     const timeBaseSec = Math.max(3, Math.min(30, Math.floor(Number(input.timeBaseSec) || 5)));
     const timeBankSec = Math.max(5, Math.min(60, Math.floor(Number(input.timeBankSec) || 20)));
-    const scoringRule =
-      input.scoringRule === 'total' || input.scoringRule === 'best_5_consec'
+    const scoringRule: TournamentScoringRule =
+      input.scoringRule && VALID_SCORING_RULES.has(input.scoringRule)
         ? input.scoringRule
-        : 'best_3_consec';
+        : 'mcr_official';
 
     this.store.transaction(() => {
       this.store.db
@@ -188,7 +241,7 @@ export class TournamentService {
 
   recordTournamentMatchScores(
     tournamentId: string,
-    results: Array<{ userId: string; score: number }>,
+    results: Array<{ userId: string; score: number; tablePoints?: number }>,
   ): void {
     const t = this.store.db
       .prepare('SELECT scoring_rule FROM tournaments WHERE id = ?')
@@ -198,43 +251,96 @@ export class TournamentService {
     this.store.transaction(() => {
       for (const r of results) {
         const ent = this.store.db
-          .prepare('SELECT games_played, total_score, recent_scores_json FROM tournament_entries WHERE tournament_id = ? AND user_id = ?')
+          .prepare(
+            'SELECT games_played, total_score, total_mp, recent_scores_json, recent_mps_json FROM tournament_entries WHERE tournament_id = ? AND user_id = ?',
+          )
           .get(tournamentId, r.userId) as
-          | { games_played: number; total_score: number; recent_scores_json: string }
+          | {
+              games_played: number;
+              total_score: number;
+              total_mp: number | null;
+              recent_scores_json: string;
+              recent_mps_json: string | null;
+            }
           | undefined;
         if (!ent) continue;
-        const arr = JSON.parse(ent.recent_scores_json || '[]') as number[];
-        arr.push(r.score);
+        const scoreArr = JSON.parse(ent.recent_scores_json || '[]') as number[];
+        const mpArr = JSON.parse(ent.recent_mps_json || '[]') as number[];
+        const mpVal = Number(r.tablePoints ?? 0);
+        scoreArr.push(r.score);
+        mpArr.push(mpVal);
+
         const totalScore = ent.total_score + r.score;
-        const bestScore =
-          t.scoring_rule === 'total'
-            ? totalScore
-            : computeBestConsecutiveWindow(arr, t.scoring_rule === 'best_5_consec' ? 5 : 3);
+        const totalMp = Math.round((Number(ent.total_mp ?? 0) + mpVal) * 100) / 100;
+
+        let bestScore = totalScore;
+        let bestMp = totalMp;
+        if (t.scoring_rule === 'mcr_official') {
+          bestMp = totalMp;
+          bestScore = totalScore;
+        } else if (t.scoring_rule === 'mcr_best_3_consec' || t.scoring_rule === 'mcr_best_5_consec') {
+          const win = computeBestConsecutiveMcrWindow(
+            mpArr,
+            scoreArr,
+            t.scoring_rule === 'mcr_best_5_consec' ? 5 : 3,
+          );
+          bestMp = win.bestMp;
+          bestScore = win.bestScore;
+        } else if (t.scoring_rule === 'total') {
+          bestScore = totalScore;
+          bestMp = totalMp;
+        } else {
+          const w = t.scoring_rule === 'best_5_consec' ? 5 : 3;
+          bestScore = computeBestConsecutiveWindow(scoreArr, w);
+          bestMp = Math.round(computeBestConsecutiveWindow(mpArr, w) * 100) / 100;
+        }
+
         this.store.db
           .prepare(`
             UPDATE tournament_entries
-            SET games_played = ?, total_score = ?, best_score = ?, recent_scores_json = ?
+            SET games_played = ?, total_score = ?, best_score = ?, total_mp = ?, best_mp = ?,
+                recent_scores_json = ?, recent_mps_json = ?
             WHERE tournament_id = ? AND user_id = ?
           `)
-          .run(ent.games_played + 1, totalScore, bestScore, JSON.stringify(arr), tournamentId, r.userId);
+          .run(
+            ent.games_played + 1,
+            totalScore,
+            bestScore,
+            totalMp,
+            bestMp,
+            JSON.stringify(scoreArr),
+            JSON.stringify(mpArr),
+            tournamentId,
+            r.userId,
+          );
       }
     });
   }
 
   getStandings(tournamentId: string, limit = 50): TournamentStandingRow[] {
+    const t = this.store.db
+      .prepare('SELECT scoring_rule FROM tournaments WHERE id = ?')
+      .get(tournamentId) as { scoring_rule: string } | undefined;
+    const mpFirst = isMcrMpRule(t?.scoring_rule ?? 'mcr_official');
+    const orderSql = mpFirst
+      ? 'ORDER BY e.best_mp DESC, e.best_score DESC, e.total_mp DESC, e.total_score DESC, e.games_played DESC'
+      : 'ORDER BY e.best_score DESC, e.total_score DESC, e.best_mp DESC, e.games_played DESC';
+
     const rows = this.store.db
       .prepare(`
-        SELECT e.user_id, e.games_played, e.best_score, e.total_score,
+        SELECT e.user_id, e.games_played, e.best_mp, e.total_mp, e.best_score, e.total_score,
                u.nickname, u.nickname_tag, u.tier_code
         FROM tournament_entries e
         JOIN users u ON u.id = e.user_id
         WHERE e.tournament_id = ?
-        ORDER BY e.best_score DESC, e.total_score DESC, e.games_played DESC
+        ${orderSql}
         LIMIT ?
       `)
       .all(tournamentId, Math.max(1, Math.min(100, limit))) as Array<{
       user_id: string;
       games_played: number;
+      best_mp: number | null;
+      total_mp: number | null;
       best_score: number;
       total_score: number;
       nickname: string;
@@ -249,6 +355,8 @@ export class TournamentService {
       nicknameTag: r.nickname_tag,
       tierCode: r.tier_code as TierCode,
       gamesPlayed: r.games_played,
+      bestMp: Math.round(Number(r.best_mp ?? 0) * 100) / 100,
+      totalMp: Math.round(Number(r.total_mp ?? 0) * 100) / 100,
       bestScore: r.best_score,
       totalScore: r.total_score,
     }));

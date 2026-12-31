@@ -662,7 +662,7 @@ export async function renderLobbyView(
             ${
               showQuickMarsBtn && marsEntry
                 ? `<button type="button" class="mp-btn" id="dl-modal-quick-btn" ${downloading ? 'disabled' : ''}>
-                    ⚡ 빠르게 시작 · Mars-PPO만 받기 (${esc(marsEntry.sizeLabel)})
+                    ⚡ 추천 코치 시작 · ${esc(marsEntry.shortName)}만 받기 (${esc(marsEntry.sizeLabel)})
                   </button>`
                 : ''
             }
@@ -742,7 +742,7 @@ export async function renderLobbyView(
               <p>기초 휴리스틱 봇으로 대체되지 않아요. 실제 국표마작 딥러닝 AI 대국과 실시간 코칭·패보 복기를 위해 모델을 한 번 내려받아 주세요. 브라우저에 영구 저장되어 다음부터 바로 시작돼요.</p>
             </div>
             <div class="mp-notice-actions">
-              <button class="mp-btn mp-btn-primary mp-btn-sm" id="lobby-quick-dl-btn">⚡ Mars-PPO 빠르게 받기 (10.6 MB)</button>
+              <button class="mp-btn mp-btn-primary mp-btn-sm" id="lobby-quick-dl-btn">⚡ 추천 코치 Aug-BC 바로 받기 (28.7 MB)</button>
               <button class="mp-btn mp-btn-sm" id="lobby-all-dl-btn">선택 AI 모두 받기 (${fmtMb(missingBytes)})</button>
               <button class="mp-btn mp-btn-sm" id="lobby-install-ai-btn">모델 보관함</button>
             </div>
