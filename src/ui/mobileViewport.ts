@@ -233,7 +233,7 @@ export function openAppInstallModal(): void {
         </div>
 
         <div class="mp-install-hero">
-          <img src="/icons/icon-192.png" alt="작연 앱 아이콘" class="mp-install-icon" />
+          <img src="/icons/icon-192.png?v=2" alt="작연 앱 아이콘" class="mp-install-icon" />
           <div class="mp-install-meta">
             <strong>작연 (雀宴 · Mahjong Party)</strong>
             <span>국표마작 로컬 딥러닝 AI 대국 · 실시간 코칭 · 패보 복기</span>

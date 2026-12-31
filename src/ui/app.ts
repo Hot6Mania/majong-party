@@ -107,8 +107,8 @@ export class MahjongPartyApp {
       triggerMobileAddressBarHide();
     }
     const logoSrc = this.darkTheme
-      ? '/brand/jakyeon-logo-darkmode.png'
-      : '/brand/jakyeon-logo-lightmode.png';
+      ? '/brand/jakyeon-logo-darkmode.png?v=2'
+      : '/brand/jakyeon-logo-lightmode.png?v=2';
 
     this.root.innerHTML = `
       <div class="mp-app ${inFullStage ? 'is-in-table' : ''}">

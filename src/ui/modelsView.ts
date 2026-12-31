@@ -57,7 +57,7 @@ export async function inspectAllModelStatuses(): Promise<ModelStatusInfo[]> {
       continue;
     }
     if (entry.engine === 'botzone_bridge') {
-      results.push({ entry, ready: true, sourceLabel: '개발자 외부 연동', publicFileSizes });
+      results.push({ entry, ready: true, sourceLabel: '외부 서버 필요 (미연결 시 전술봇)', publicFileSizes });
       continue;
     }
 
@@ -200,7 +200,7 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
                   canDownload
                     ? `<button class="mp-btn mp-btn-primary mp-btn-sm mc-dl-btn" data-id="${esc(entry.id)}">바로 다운로드</button>`
                     : ready
-                      ? `<span class="mc-ready-tag">${entry.engine === 'heuristic' ? '연습 대국 전용' : '✓ 바로 대국 가능'}</span>`
+                      ? `<span class="mc-ready-tag">${entry.engine === 'heuristic' ? '연습 대국 전용' : entry.engine === 'botzone_bridge' ? '외부 서버 필요' : '✓ 바로 대국 가능'}</span>`
                       : `<button class="mp-btn mp-btn-sm mc-jump-upload">파일 직접 등록</button>`
                 }
               </div>

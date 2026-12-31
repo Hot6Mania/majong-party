@@ -3,14 +3,14 @@
 // - Never interferes with `/api/*` proxies or large ONNX weights (cached in OPFS/IndexedDB Vault)
 // - Network-first for HTML navigation so fresh Cloudflare Pages deployments load immediately
 
-const CACHE_NAME = 'jakyeon-pwa-shell-v2';
+const CACHE_NAME = 'jakyeon-pwa-shell-v3';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
   '/favicon.ico',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/apple-touch-icon.png',
+  '/icons/icon-192.png?v=2',
+  '/icons/icon-512.png?v=2',
+  '/icons/apple-touch-icon.png?v=2',
 ];
 
 self.addEventListener('install', (event) => {

@@ -213,14 +213,6 @@ export async function renderLobbyView(
   let downloadStatusText = '';
   let downloadProgressPct = 0;
   let downloadErrorText = '';
-  const expandedSeatDescs = new Set<number>();
-  let coachDescExpanded = false;
-
-  const shortBadgeFor = (styleTag: string, modelId?: string, forCoach = false): string => {
-    if (forCoach && modelId === 'mars-transformer-ppo') return 'EV·방총·8점 추천';
-    const first = styleTag.split('·')[0].trim();
-    return first.length > 10 ? `${first.slice(0, 9)}…` : first;
-  };
 
   const shuffleThreePairs = (
     models: [string, string, string],
@@ -239,6 +231,73 @@ export async function renderLobbyView(
       models: [models[indices[0]], models[indices[1]], models[indices[2]]],
       voices: [voices[indices[0]], voices[indices[1]], voices[indices[2]]],
     };
+  };
+
+  interface ModelMetaBrief {
+    id: string;
+    name: string;
+    shortName: string;
+    tier: string;
+    styleTag: string;
+    desc: string;
+    sizeLabel: string;
+    color: string;
+    ready: boolean;
+    isHeur: boolean;
+    isBridge: boolean;
+  }
+
+  const getModelBrief = (id: string): ModelMetaBrief => {
+    const st = statusMap.get(id);
+    if (st) {
+      return {
+        id: st.entry.id,
+        name: st.entry.name,
+        shortName: st.entry.shortName,
+        tier: st.entry.tier,
+        styleTag: st.entry.styleTag,
+        desc: st.entry.friendlyDesc,
+        sizeLabel: st.entry.sizeLabel,
+        color: st.entry.accentColor,
+        ready: st.ready,
+        isHeur: st.entry.engine === 'heuristic',
+        isBridge: st.entry.engine === 'botzone_bridge',
+      };
+    }
+    const cm = customModels.find((c) => c.customModelId === id);
+    return {
+      id,
+      name: cm?.customName || cm?.fileName || id,
+      shortName: cm?.customName || cm?.fileName || id,
+      tier: '커스텀',
+      styleTag: '직접 등록한 딥러닝 모델',
+      desc: '모델 보관함에 직접 등록한 사용자 커스텀 신경망 모델이에요.',
+      sizeLabel: '로컬 등록',
+      color: '#14b8a6',
+      ready: true,
+      isHeur: false,
+      isBridge: false,
+    };
+  };
+
+  const renderLiveInfoHtml = (id: string, isPreview = false): string => {
+    const m = getModelBrief(id);
+    const statusChip = m.isBridge
+      ? '<span class="sli-warn">외부 서버 필요</span>'
+      : !m.ready && !m.isHeur
+        ? `<span class="sli-warn">다운로드 필요 · ${esc(m.sizeLabel)}</span>`
+        : '';
+    return `
+      <div class="sli-top">
+        <span class="sli-dot" style="background:${m.color}"></span>
+        <strong class="sli-name">${esc(m.name)}</strong>
+        <span class="sli-tier" style="--tc:${m.color}">${esc(m.tier)}</span>
+        <span class="sli-style">${esc(m.styleTag)}</span>
+        ${statusChip}
+        ${isPreview ? '<span class="sli-preview-tag">미리보기</span>' : ''}
+      </div>
+      <div class="sli-desc">${esc(m.desc)}</div>
+    `;
   };
 
   const refreshModelStatuses = async () => {
@@ -313,44 +372,56 @@ export async function renderLobbyView(
     return missing;
   };
 
-  const buildAiPillsHtml = (
+  /** Toss-style difficulty-grouped minimalist model chip rows (unique color dot per AI + instant hover info!) */
+  const buildGroupedModelChipsHtml = (
     selectedId: string,
     opts: { seatIdx?: number; coachOnly?: boolean; disabled?: boolean },
   ): string => {
-    const pills: string[] = [];
-    for (const s of statuses) {
-      if (opts.coachOnly && !isNeuralCatalogEntry(s.entry)) continue;
-      const isSelected = selectedId === s.entry.id;
-      const isHeur = isHeuristicModelId(s.entry.id);
-      const badge = shortBadgeFor(s.entry.styleTag, s.entry.id, Boolean(opts.coachOnly));
-      const dlBadge = !s.ready && !isHeur ? `<span class="sp-pill-dl" title="다운로드 필요">⬇</span>` : '';
+    const makeChip = (m: ModelMetaBrief) => {
+      const isSelected = selectedId === m.id;
       const attr = opts.coachOnly
-        ? `data-coach-pill="${esc(s.entry.id)}"`
-        : `data-seat-pill="${opts.seatIdx}" data-model-id="${esc(s.entry.id)}"`;
-      pills.push(`
-        <button type="button" class="sp-ai-pill ${isSelected ? 'is-selected' : ''} ${!s.ready && !isHeur ? 'is-need-dl' : ''}" ${attr} ${opts.disabled ? 'disabled' : ''} style="--pill-tier:${s.entry.accentColor}" title="${esc(s.entry.friendlyDesc)}">
-          <span class="sp-pill-dot" aria-hidden="true"></span>
-          <span class="sp-pill-name">${esc(s.entry.shortName)}</span>
-          <span class="sp-pill-badge">${esc(badge)}</span>
-          ${dlBadge}
+        ? `data-coach-pill="${esc(m.id)}"`
+        : `data-seat-pill="${opts.seatIdx}" data-model-id="${esc(m.id)}"`;
+      const recMark =
+        (opts.coachOnly && m.id === 'mars-transformer-ppo') ||
+        (!opts.coachOnly && m.id === 'kdens-s0')
+          ? `<span class="tc-star" aria-hidden="true">★</span>`
+          : '';
+      const dlMark = !m.ready && !m.isHeur && !m.isBridge ? `<span class="tc-dl" aria-hidden="true">⬇</span>` : '';
+      return `
+        <button type="button" class="toss-ai-chip ${isSelected ? 'is-selected' : ''} ${!m.ready && !m.isHeur && !m.isBridge ? 'is-need-dl' : ''}" ${attr} data-hover-mid="${esc(m.id)}" ${opts.disabled ? 'disabled' : ''} style="--chip-col:${m.color}">
+          <span class="tc-dot" aria-hidden="true"></span>
+          <span class="tc-name">${esc(m.shortName)}</span>
+          ${recMark}${dlMark}
         </button>
-      `);
+      `;
+    };
+
+    const allBriefs = statuses.map((s) => getModelBrief(s.entry.id));
+    const customBriefs = customModels.map((cm) => getModelBrief(cm.customModelId!));
+
+    const groups: Array<{ label: string; items: ModelMetaBrief[] }> = [
+      { label: '최상급', items: allBriefs.filter((m) => m.tier === '최상급') },
+      { label: '고급', items: allBriefs.filter((m) => m.tier === '고급') },
+    ];
+    if (!opts.coachOnly) {
+      groups.push({ label: '연습', items: allBriefs.filter((m) => m.isHeur) });
+      const devItems = [...allBriefs.filter((m) => m.isBridge), ...customBriefs];
+      if (devItems.length > 0) groups.push({ label: '기타', items: devItems });
+    } else if (customBriefs.length > 0) {
+      groups.push({ label: '커스텀', items: customBriefs });
     }
-    for (const cm of customModels) {
-      const cid = cm.customModelId!;
-      const isSelected = selectedId === cid;
-      const attr = opts.coachOnly
-        ? `data-coach-pill="${esc(cid)}"`
-        : `data-seat-pill="${opts.seatIdx}" data-model-id="${esc(cid)}"`;
-      pills.push(`
-        <button type="button" class="sp-ai-pill ${isSelected ? 'is-selected' : ''}" ${attr} ${opts.disabled ? 'disabled' : ''} style="--pill-tier:#14b8a6" title="사용자 커스텀 모델">
-          <span class="sp-pill-dot" aria-hidden="true"></span>
-          <span class="sp-pill-name">${esc(cm.customName || cm.fileName)}</span>
-          <span class="sp-pill-badge">커스텀</span>
-        </button>
-      `);
-    }
-    return pills.join('');
+
+    return groups
+      .filter((g) => g.items.length > 0)
+      .map(
+        (g) => `
+        <div class="toss-tier-row">
+          <span class="ttr-lbl">${g.label}</span>
+          <div class="ttr-chips">${g.items.map(makeChip).join('')}</div>
+        </div>`,
+      )
+      .join('');
   };
 
   const buildVoiceOptionsHtml = (selectedVoice: string): string =>
@@ -588,8 +659,8 @@ export async function renderLobbyView(
 
     const isLight = document.documentElement.dataset.theme === 'light';
     const heroLogoSrc = isLight
-      ? '/brand/jakyeon-logo-lightmode.png'
-      : '/brand/jakyeon-logo-darkmode.png';
+      ? '/brand/jakyeon-logo-lightmode.png?v=2'
+      : '/brand/jakyeon-logo-darkmode.png?v=2';
 
     const seatMeta = [
       { idx: 0, label: '하가 · 초기 남가' },
@@ -809,30 +880,16 @@ export async function renderLobbyView(
 
             <div class="mp-coach-pick-box ${prefs.aiCoachMode === 'off' ? 'is-disabled' : ''}" style="margin-top:12px">
               <div class="sp-head">
-                <span class="sp-label">실시간 AI 코치 모델 <small style="color:var(--text-sub);font-weight:500">· 딥러닝 AI 전용</small></span>
-                <div class="sp-badges">
-                  ${(() => {
-                    const cInfo = statusMap.get(coachId);
-                    return cInfo
-                      ? `<span class="mc-tier" style="--accent:${cInfo.entry.accentColor}">${esc(cInfo.entry.tier)}</span>
-                         <span class="sp-tag ${cInfo.ready ? 'is-ok' : 'is-warn'}" style="--accent:${cInfo.entry.accentColor}">${cInfo.ready ? esc(cInfo.entry.styleTag) : '다운로드 필요'}</span>`
-                      : '';
-                  })()}
-                  <button type="button" class="sp-desc-toggle ${coachDescExpanded ? 'is-open' : ''}" id="opt-coach-desc-toggle">설명 ${coachDescExpanded ? '▴' : '▾'}</button>
-                </div>
+                <span class="sp-label">실시간 AI 코치 <small style="color:var(--text-sub);font-weight:500">· 딥러닝 전용</small></span>
+                <span class="mp-sub" style="font-size:11px">마우스를 올리면 설명이 바로 나와요</span>
               </div>
-              <div class="sp-pill-grid" id="opt-coach-pills">
-                ${buildAiPillsHtml(coachId, { coachOnly: true, disabled: prefs.aiCoachMode === 'off' })}
+              <div class="toss-tier-groups" id="opt-coach-pills">
+                ${buildGroupedModelChipsHtml(coachId, { coachOnly: true, disabled: prefs.aiCoachMode === 'off' })}
               </div>
-              ${(() => {
-                const cInfo = statusMap.get(coachId);
-                if (!coachDescExpanded || !cInfo) return '';
-                return `<div class="sp-detail-drawer">
-                  <div class="spd-main">${esc(cInfo.entry.friendlyDesc)}</div>
-                  <div class="spd-meta"><span>${esc(cInfo.entry.techSpec)}</span> · <span>${esc(cInfo.entry.sizeLabel)}</span></div>
-                </div>`;
-              })()}
-              <span class="mp-sub" style="display:block;margin-top:5px;font-size:11px">초급·중급 기초 봇은 실시간 AI 코칭 및 패보 복기에 사용할 수 없어요. (EV·방총·8점 분석: Mars-PPO 추천)</span>
+              <div class="sp-live-info" id="opt-coach-live-info" data-selected-mid="${esc(coachId)}" style="--info-col:${getModelBrief(coachId).color}">
+                ${renderLiveInfoHtml(coachId)}
+              </div>
+              <span class="mp-sub" style="display:block;margin-top:6px;font-size:11px">초급·중급 연습 봇은 실시간 코칭·복기에 사용할 수 없어요.</span>
             </div>
 
             <div class="mp-appearance-section">
@@ -849,7 +906,7 @@ export async function renderLobbyView(
             <div class="mp-panel-head mp-opp-head">
               <div>
                 <h3>2. 대국할 AI 상대 고르기</h3>
-                <span class="mp-sub">알약 선택지로 3명을 고르고 좌석을 자유롭게 섞어보세요</span>
+                <span class="mp-sub">모델마다 고유 색상으로 구분돼요 · 마우스를 올리면 설명을 바로 볼 수 있어요</span>
               </div>
               <div class="mp-opp-tools">
                 <button type="button" class="mp-btn mp-btn-sm" id="lobby-shuffle-seats" title="선택한 3명의 AI를 하가·대면·상가에 랜덤 재배치">🔀 자리 셔플</button>
@@ -876,36 +933,26 @@ export async function renderLobbyView(
               ${seatMeta
                 .map(({ idx, label }) => {
                   const mid = prefs.seatModels[idx];
-                  const info = statusMap.get(mid);
-                  const isOpen = expandedSeatDescs.has(idx);
+                  const mb = getModelBrief(mid);
                   return `
-                  <div class="mp-seat-pick-card" style="--seat-tier:${info?.entry.accentColor ?? '#6366f1'}">
+                  <div class="mp-seat-pick-card" style="--seat-tier:${mb.color}">
                     <div class="sp-head">
-                      <span class="sp-label">${label}</span>
+                      <div class="sp-seat-title">
+                        <span class="sp-label">${label}</span>
+                        <span class="sp-cur-chip" style="--chip-col:${mb.color}"><span class="tc-dot"></span>${esc(mb.shortName)}</span>
+                      </div>
                       <div class="sp-badges">
-                        ${
-                          info
-                            ? `<span class="mc-tier" style="--accent:${info.entry.accentColor}">${esc(info.entry.tier)}</span>
-                               <span class="sp-tag ${info.ready ? 'is-ok' : 'is-warn'}" style="--accent:${info.entry.accentColor}">${info.ready ? esc(info.entry.styleTag) : '다운로드 필요'}</span>`
-                            : ''
-                        }
                         <select class="mp-select sp-voice-pill" data-seat="${idx}" title="캐릭터 보이스">
                           ${buildVoiceOptionsHtml(prefs.seatVoices[idx])}
                         </select>
-                        <button type="button" class="sp-desc-toggle ${isOpen ? 'is-open' : ''}" data-seat-desc-toggle="${idx}">설명 ${isOpen ? '▴' : '▾'}</button>
                       </div>
                     </div>
-                    <div class="sp-pill-grid">
-                      ${buildAiPillsHtml(mid, { seatIdx: idx })}
+                    <div class="toss-tier-groups" data-seat-groups="${idx}">
+                      ${buildGroupedModelChipsHtml(mid, { seatIdx: idx })}
                     </div>
-                    ${
-                      isOpen && info
-                        ? `<div class="sp-detail-drawer">
-                            <div class="spd-main">${esc(info.entry.friendlyDesc)}</div>
-                            <div class="spd-meta"><span>${esc(info.entry.techSpec)}</span> · <span>${esc(info.entry.sizeLabel)}</span></div>
-                          </div>`
-                        : ''
-                    }
+                    <div class="sp-live-info" id="seat-live-info-${idx}" data-selected-mid="${esc(mid)}" style="--info-col:${mb.color}">
+                      ${renderLiveInfoHtml(mid)}
+                    </div>
                   </div>`;
                 })
                 .join('')}
@@ -1038,6 +1085,41 @@ export async function renderLobbyView(
         render();
       });
     });
+    const bindLiveHoverPreview = (groupContainer: Element | null, infoEl: HTMLElement | null) => {
+      if (!groupContainer || !infoEl) return;
+      const reset = () => {
+        const selId = infoEl.dataset.selectedMid;
+        if (!selId) return;
+        infoEl.style.setProperty('--info-col', getModelBrief(selId).color);
+        infoEl.innerHTML = renderLiveInfoHtml(selId, false);
+        infoEl.classList.remove('is-hovering');
+      };
+      groupContainer.querySelectorAll<HTMLButtonElement>('[data-hover-mid]').forEach((btn) => {
+        const showHover = () => {
+          const mid = btn.dataset.hoverMid;
+          if (!mid) return;
+          const isOther = mid !== infoEl.dataset.selectedMid;
+          infoEl.style.setProperty('--info-col', getModelBrief(mid).color);
+          infoEl.innerHTML = renderLiveInfoHtml(mid, isOther);
+          infoEl.classList.toggle('is-hovering', isOther);
+        };
+        btn.addEventListener('mouseenter', showHover);
+        btn.addEventListener('focus', showHover);
+      });
+      groupContainer.addEventListener('mouseleave', reset);
+    };
+
+    bindLiveHoverPreview(
+      container.querySelector('#opt-coach-pills'),
+      container.querySelector<HTMLElement>('#opt-coach-live-info'),
+    );
+    [0, 1, 2].forEach((sIdx) => {
+      bindLiveHoverPreview(
+        container.querySelector(`[data-seat-groups="${sIdx}"]`),
+        container.querySelector<HTMLElement>(`#seat-live-info-${sIdx}`),
+      );
+    });
+
     container.querySelectorAll<HTMLButtonElement>('[data-coach-pill]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = btn.dataset.coachPill ?? '';
@@ -1045,10 +1127,6 @@ export async function renderLobbyView(
         saveLobbyPrefs(prefs);
         render();
       });
-    });
-    container.querySelector('#opt-coach-desc-toggle')?.addEventListener('click', () => {
-      coachDescExpanded = !coachDescExpanded;
-      render();
     });
 
     container.querySelectorAll<HTMLButtonElement>('[data-seat-pill]').forEach((btn) => {
@@ -1060,14 +1138,6 @@ export async function renderLobbyView(
           saveLobbyPrefs(prefs);
           render();
         }
-      });
-    });
-    container.querySelectorAll<HTMLButtonElement>('[data-seat-desc-toggle]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.seatDescToggle);
-        if (expandedSeatDescs.has(idx)) expandedSeatDescs.delete(idx);
-        else expandedSeatDescs.add(idx);
-        render();
       });
     });
     container.querySelectorAll<HTMLSelectElement>('.sp-voice-pill').forEach((sel) => {

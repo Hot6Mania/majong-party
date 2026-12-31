@@ -65,7 +65,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     sourceRepo: '작연 내장 엔진',
     license: 'MIT',
     localFiles: [],
-    accentColor: TIER_COLORS['초급'],
+    accentColor: '#10b981', // 초심자: 민트 에메랄드
   },
   {
     id: 'builtin-tactical',
@@ -82,7 +82,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     sourceRepo: '작연 내장 엔진',
     license: 'MIT',
     localFiles: [],
-    accentColor: TIER_COLORS['중급'],
+    accentColor: '#3b82f6', // 전술형: 코발트 블루
   },
   {
     id: 'builtin-aggressive',
@@ -99,7 +99,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     sourceRepo: '작연 내장 엔진',
     license: 'MIT',
     localFiles: [],
-    accentColor: TIER_COLORS['중급'],
+    accentColor: '#f97316', // 고득점형: 탠저린 오렌지
   },
   {
     id: 'kdens3-master',
@@ -121,7 +121,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
       '/api/model-proxy?file=kdens_s1.fp16.onnx',
       '/api/model-proxy?file=kdens_s2.fp16.onnx',
     ],
-    accentColor: TIER_COLORS['최상급'],
+    accentColor: '#ef4444', // KDens3: 크림슨 레드
   },
   {
     id: 'kdens-s0',
@@ -139,7 +139,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     license: 'MIT',
     localFiles: ['kdens_s0.fp16.onnx'],
     remoteUrls: ['/api/model-proxy?file=kdens_s0.fp16.onnx'],
-    accentColor: TIER_COLORS['고급'],
+    accentColor: '#f59e0b', // KDens-S0: 앰버 골드
   },
   {
     id: 'aug-bc-s0',
@@ -158,7 +158,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     localFiles: ['aug_s0.fp16.onnx'],
     remoteUrls: ['/api/model-proxy?file=aug_s0.fp16.onnx'],
     installHint: 'npm run prepare:models 또는 아래 파일 등록으로 aug_s0.fp16.onnx를 추가할 수 있어요.',
-    accentColor: TIER_COLORS['고급'],
+    accentColor: '#ec4899', // Aug-BC: 로즈 핑크
   },
   {
     id: 'fieldclone-def',
@@ -177,7 +177,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     localFiles: ['fieldclone.fp16.onnx'],
     remoteUrls: ['/api/model-proxy?file=fieldclone.fp16.onnx'],
     installHint: 'npm run prepare:models 또는 아래 파일 등록으로 fieldclone.fp16.onnx를 추가할 수 있어요.',
-    accentColor: TIER_COLORS['고급'],
+    accentColor: '#14b8a6', // FieldClone: 틸 제이드
   },
   {
     id: 'arthals-resnet20',
@@ -195,7 +195,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     license: 'Project Local',
     localFiles: ['arthals_resnet20.fp16.onnx'],
     remoteUrls: ['/api/model-proxy?file=arthals_resnet20.fp16.onnx'],
-    accentColor: TIER_COLORS['고급'],
+    accentColor: '#0ea5e9', // Arthals20: 스카이 시안
   },
   {
     id: 'mars-transformer-bc',
@@ -213,7 +213,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     license: 'Open Source',
     localFiles: ['mars_transformer_bc.fp16.onnx'],
     remoteUrls: ['/api/model-proxy?file=mars_transformer_bc.fp16.onnx'],
-    accentColor: TIER_COLORS['고급'],
+    accentColor: '#6366f1', // Mars-BC: 라벤더 인디고
   },
   {
     id: 'mars-transformer-ppo',
@@ -231,7 +231,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     license: 'Open Source',
     localFiles: ['mars_transformer_ppo.fp16.onnx'],
     remoteUrls: ['/api/model-proxy?file=mars_transformer_ppo.fp16.onnx'],
-    accentColor: TIER_COLORS['고급'],
+    accentColor: '#a855f7', // Mars-PPO: 일렉트릭 바이올렛
   },
   {
     id: 'local-botzone-bridge',
@@ -239,16 +239,16 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     shortName: 'PyBridge',
     engine: 'botzone_bridge',
     tier: '커스텀',
-    styleTag: '개발자용 · 외부 AI 연동',
+    styleTag: '개발자용 · 외부 서버 필요',
     sizeLabel: '외부 실행',
     sizeBytes: 0,
-    friendlyDesc: '내 컴퓨터에서 직접 실행 중인 파이썬 마작 AI를 파일 변환 없이 바로 대국 자리에 앉힐 수 있어요.',
-    techSpec: 'localhost:8765 HTTP 브리지 · tools/botzone-bridge/server.py · PyTorch / Botzone 호환',
-    description: '내 컴퓨터에서 직접 실행 중인 파이썬 마작 AI를 파일 변환 없이 바로 대국 자리에 앉힐 수 있어요.',
+    friendlyDesc: '내 PC에서 파이썬 서버(localhost:8765)를 직접 켜두었을 때 외부 AI를 연결해요. 서버를 켜지 않고 선택하면 기본 전술 봇으로 자동 대체됩니다.',
+    techSpec: 'localhost:8765 HTTP 브리지 · tools/botzone-bridge/server.py 실행 시 연동 (미연결 시 전술 봇 폴백)',
+    description: '내 PC에서 파이썬 서버(localhost:8765)를 직접 켜두었을 때 외부 AI를 연결해요. 서버를 켜지 않고 선택하면 기본 전술 봇으로 자동 대체됩니다.',
     sourceRepo: 'tools/botzone-bridge',
     license: 'MIT',
     localFiles: [],
-    accentColor: TIER_COLORS['커스텀'],
+    accentColor: '#64748b', // PyBridge: 슬레이트 스틸
   },
 ];
 
