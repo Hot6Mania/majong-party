@@ -97,6 +97,8 @@ export interface SettingsViewOptions {
   onCheckUpdate?: () => void;
   hasAvailableUpdate?: boolean;
   latestUpdateVersion?: string;
+  /** When mounted inside Online Lobby's own `settings` scene (never navigates to Play shell) */
+  embeddedInOnline?: boolean;
 }
 
 export async function renderSettingsView(
@@ -640,13 +642,17 @@ export async function renderSettingsView(
             : dataHtml;
 
     container.innerHTML = `
-      <div class="mp-settings-shell">
-        <div class="mp-settings-head">
+      <div class="mp-settings-shell ${opts.embeddedInOnline ? 'is-online-embedded' : ''}">
+        ${
+          opts.embeddedInOnline
+            ? ''
+            : `<div class="mp-settings-head">
           <div>
             <h1>설정</h1>
             <p class="mp-sub">화면 · 해상도 · 계정 연동 · 극한 압축 클라우드 동기화 · 탁자 조작을 한곳에서 관리해요.</p>
           </div>
-        </div>
+        </div>`
+        }
         <div class="mp-settings-tabs" role="tablist">
           ${(
             [

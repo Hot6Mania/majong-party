@@ -19,6 +19,7 @@ import {
   listVaultModels,
   saveModelBytesToVault,
 } from '../storage/mcrModelVault.ts';
+import { openBenchmarkReportModal } from './benchmarkReportModal.ts';
 import { openModelDetailModal } from './modelDetailModal.ts';
 
 const SVG_UPLOAD = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
@@ -148,6 +149,7 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
         <div class="mp-stat-group">
           <div class="mp-stat-pill">준비된 딥러닝 AI <b>${readyNeuralCount}/${totalNeuralCount}종</b> · ${fmtBytes(totalPublicBytes + totalVaultBytes)}</div>
           ${totalVaultBytes > 0 ? `<div class="mp-stat-pill">직접 등록 <b>${fmtBytes(totalVaultBytes)}</b></div>` : ''}
+          <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="models-open-benchmark">9,240국 실측 벤치마크 보기</button>
         </div>
       </div>
 
@@ -314,6 +316,10 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
       if (progEl) progEl.textContent = `내려받지 못했어요: ${err instanceof Error ? err.message : String(err)}`;
     }
   };
+
+  container.querySelector('#models-open-benchmark')?.addEventListener('click', () => {
+    openBenchmarkReportModal('standings');
+  });
 
   container.querySelectorAll<HTMLButtonElement>('.mc-detail-btn').forEach((btn) => {
     btn.addEventListener('click', () => {

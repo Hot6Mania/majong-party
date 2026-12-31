@@ -936,8 +936,8 @@ class McrAudioManager {
         if (buf) {
           const dur = this.playYakuBufferTracked(buf, vol);
           const rawMs = Math.round(dur * 1000);
-          speakMs = Math.max(320, Math.min(1320, Math.round(rawMs * 0.9)));
-          waitMs = Math.max(380, Math.min(1440, rawMs + 85));
+          speakMs = Math.max(320, Math.min(3200, Math.round(rawMs * 0.92)));
+          waitMs = Math.max(380, Math.min(3600, rawMs + 110));
         } else {
           speakMs = 280;
           waitMs = 340;

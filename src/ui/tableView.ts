@@ -27,7 +27,7 @@ import { McrTable3DRenderer } from '../render/mcrTable3dCanvas.ts';
 import { playAudio } from '../render/playAudio.ts';
 import { aiPaceToBaseDelayMs } from '../session/localMcrSession.ts';
 import { RemoteWsMcrSession } from '../session/remoteWsMcrSession.ts';
-import type { AiCandidateHint, AiPaceMode, McrGameSession, McrTableSnapshot } from '../session/types.ts';
+import type { AiCandidateHint, AiPaceMode, McrGameSession, McrTableSnapshot, OnlineMatchMode } from '../session/types.ts';
 import {
   DEFAULT_COACH_MODEL_ID,
   isCoachAndReviewAllowedModelId,
@@ -46,11 +46,13 @@ import { bindAudioMixerEvents, renderAudioMixerHtml } from './audioMixerUi.ts';
 import { onlineClient } from '../online/onlineClient.ts';
 import { ONLINE_STAMPS } from '../online/protocol.ts';
 import { renderRippleIcon } from '../online/rippleIcons.ts';
+import type { OnlinePlayerStatsResponse } from '../online/statsTypes.ts';
 import { getTierByCode } from '../online/tierMeta.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import { type LiveAiCoachMode, type LobbyMatchPrefs, saveLobbyPrefs } from './lobbyView.ts';
 import { isFullscreenActive, isStandalonePwa, toggleAppFullscreen } from './mobileViewport.ts';
 import { inspectAllModelStatuses } from './modelsView.ts';
+import { normalizeStatsLength, openOnlineStatsModal, renderSeatMiniStatsHtml, type StatsLengthFilter } from './onlineStatsPanel.ts';
 import { openYakuGuideModal } from './yakuGuideModal.ts';
 
 interface AfterDiscardFeedback {
@@ -136,12 +138,16 @@ export class McrTableViewController {
 
   private onlineTimerTick: ReturnType<typeof setInterval> | null = null;
   private inspectedOnlineSeat: number | null = null;
+  private inspectedStatsCache = new Map<string, OnlinePlayerStatsResponse>();
+  private inspectedStatsLoadingUid: string | null = null;
+  private inspectedStatsMode: OnlineMatchMode = 'ranked';
+  private inspectedStatsLen: StatsLengthFilter = 'all';
   private seatReportExpanded = false;
   private seatReportCategory: 'stall' | 'cheat' | 'nickname' | 'abandon' | 'other' = 'stall';
   private seatReportStatus = '';
   private lastShownStampSeq = 0;
+  private lastStampSentAt = 0;
   private showStampDrawer = false;
-  private activeStampOverlay: { seat: number; stampId: string } | null = null;
   private activeStampTimer: ReturnType<typeof setTimeout> | null = null;
   private stampHudTopPct = 64;
   private suppressStampClickUntil = 0;
@@ -182,7 +188,7 @@ export class McrTableViewController {
   private lastVersion = -1;
   private lastRoundIdx = -1;
   private lastActionSeqKey = '';
-  private lastAutoActVersion = -1;
+  private lastAutoHuKey = '';
   private pendingNoCallClaimKey = '';
   private pendingNoCallFallbackTimer: ReturnType<typeof setTimeout> | null = null;
   private rankFirstSlamTimer: ReturnType<typeof setTimeout> | null = null;
@@ -323,11 +329,17 @@ export class McrTableViewController {
       this.lastRoundIdx = snap.roundIndex;
       // 다음 국 시작 시 후로 끄기는 자동 해제 (디폴트 OFF)
       this.lobbyPrefs.noCallForHuman = false;
+      this.lastAutoHuKey = '';
       this.pendingNoCallClaimKey = '';
       if (this.pendingNoCallFallbackTimer) {
         clearTimeout(this.pendingNoCallFallbackTimer);
         this.pendingNoCallFallbackTimer = null;
       }
+      if (this.ronLandingTimer) {
+        clearTimeout(this.ronLandingTimer);
+        this.ronLandingTimer = null;
+      }
+      this.ronLandingPending = false;
       if (this.rankFirstSlamTimer) {
         clearTimeout(this.rankFirstSlamTimer);
         this.rankFirstSlamTimer = null;
@@ -461,7 +473,6 @@ export class McrTableViewController {
           // Give the player a comfortable beat to perceive the winning tile, Z-axis blast, & revealed hands before modal!
           this.settlementDelayActive = true;
           if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
-    if (this.ronLandingTimer) clearTimeout(this.ronLandingTimer);
           const settleRoundIdx = snap.roundIndex;
           const delayMs = hasAnkan ? 2200 : 1950;
           this.settlementDelayTimer = setTimeout(() => {
@@ -482,14 +493,22 @@ export class McrTableViewController {
       !triggeredLiveHora &&
       !this.settlementDelayActive
     ) {
-      // Resuming onto an already-settled Hu round: reveal all yakus immediately with no delay
-      const totalItems =
-        (snap.settlement.scoreResult?.yakus.length ?? 0) + ((snap.settlement.flowerCount ?? 0) > 0 ? 1 : 0);
-      this.settleRevealRoundKey = `${snap.roundIndex}:${snap.version}`;
-      this.settleRevealedCount = totalItems;
-      this.settleScoreTickedCount = totalItems;
-      this.settleSpeakingIdx = -1;
-      this.settleRevealDone = true;
+      const huKey = this.getHuSettlementKey(snap);
+      if (prevSnap === null) {
+        // Resuming onto an already-settled Hu round after page reload: reveal all yakus immediately
+        const totalItems =
+          (snap.settlement.scoreResult?.yakus.length ?? 0) + ((snap.settlement.flowerCount ?? 0) > 0 ? 1 : 0);
+        this.settleRevealRoundKey = huKey;
+        this.settleRevealedCount = totalItems;
+        this.settleScoreTickedCount = totalItems;
+        this.settleSpeakingIdx = -1;
+        this.settleRevealDone = true;
+      } else if (this.settleRevealRoundKey !== huKey) {
+        // Live transition into Hu settlement where lastActionLabel wasn't processed separately: still read all yakus!
+        this.startSettlementYakuReveal(snap);
+      }
+      // Otherwise: a subsequent online snapshot (`roundReadySeats`, `match_ended`, `match_stamp`, `match_seat_conn`)
+      // arrived while yaku reveal is already running or completed — NEVER clobber or cut it off!
     }
     if (
       (snap.phase === 'round_end' || snap.phase === 'match_end') &&
@@ -537,19 +556,21 @@ export class McrTableViewController {
     }
 
     // Convenience auto-actions (자동 화료 / 후로 끄기)
-    // When `후로 끄기` auto-cancels a claim, wait for `coachHints` if AI coaching is enabled so `버린 직후` review STILL triggers!
-    if (snap.viewerLegalActions.length > 0) {
-      const hu = snap.viewerLegalActions.find((a) => a.type === 'hu');
-      if (this.lobbyPrefs.autoHuForHuman && hu && this.lastAutoActVersion !== snap.version) {
-        this.lastAutoActVersion = snap.version;
-        setTimeout(() => {
-          void this.dispatchHumanAction(hu);
-        }, 120);
-      } else if (this.lobbyPrefs.noCallForHuman && snap.phase === 'claim' && !hu) {
+    // - 자동 화료: 화료 가능 시 지연 없이 즉시 화료 선언 (우클릭·더블탭 쯔모기리 경합 원천 차단)
+    // - 후로 끄기: 후로 선택지를 아예 표시하지 않고 즉시 스루 (로컬 AI 코치 ON 시에만 최소 대기)
+    if (snap.viewerLegalActions.length > 0 && !snap.isSpectator) {
+      const autoHu = this.getAutoHuAction(snap);
+      if (autoHu) {
+        const huKey = `${snap.roundIndex}:${snap.phase}:${snap.actionSeq ?? snap.lastActionLabel?.seq ?? snap.wallRemaining}:${snap.currentSeat}:${snap.seats[snap.viewerSeat].drawnTile ?? -1}`;
+        if (this.lastAutoHuKey !== huKey) {
+          this.lastAutoHuKey = huKey;
+          void this.dispatchHumanAction(autoHu);
+        }
+      } else if (this.shouldAutoSkipNoCall(snap)) {
         const skip = snap.viewerLegalActions.find((a) => a.type === 'skip');
         if (skip) {
-          const claimKey = `${snap.roundIndex}:${snap.lastActionLabel?.seq ?? snap.lastDiscarder ?? -1}:${snap.lastDiscardedTile ?? -1}`;
-          const needCoach = this.lobbyPrefs.aiCoachMode !== 'off';
+          const claimKey = `${snap.roundIndex}:${snap.phase}:${snap.actionSeq ?? snap.lastActionLabel?.seq ?? snap.lastDiscarder ?? -1}:${snap.lastDiscardedTile ?? -1}`;
+          const needCoach = snap.sessionKind !== 'remote_ws' && this.lobbyPrefs.aiCoachMode !== 'off';
           const coachReady = Boolean(snap.coachHints && snap.coachHints.length > 0);
           if (!needCoach || coachReady) {
             if (this.pendingNoCallClaimKey !== `${claimKey}:done`) {
@@ -558,9 +579,7 @@ export class McrTableViewController {
                 clearTimeout(this.pendingNoCallFallbackTimer);
                 this.pendingNoCallFallbackTimer = null;
               }
-              setTimeout(() => {
-                void this.dispatchHumanAction(skip);
-              }, 70);
+              void this.dispatchHumanAction(skip, { silent: true });
             }
           } else if (this.pendingNoCallClaimKey !== claimKey && this.pendingNoCallClaimKey !== `${claimKey}:done`) {
             this.pendingNoCallClaimKey = claimKey;
@@ -570,9 +589,9 @@ export class McrTableViewController {
               this.pendingNoCallFallbackTimer = null;
               if (this.pendingNoCallClaimKey === claimKey) {
                 this.pendingNoCallClaimKey = `${claimKey}:done`;
-                void this.dispatchHumanAction(skip);
+                void this.dispatchHumanAction(skip, { silent: true });
               }
-            }, 950);
+            }, 450);
           }
         }
       }
@@ -586,24 +605,69 @@ export class McrTableViewController {
       this.onMatchCompleted(snap);
     }
 
-    // Online character emote stamp popup (MCR-Masters DOTween OutBack -> hold -> InBack)
-    if (snap.recentStamp && snap.recentStamp.seq !== this.lastShownStampSeq) {
-      this.lastShownStampSeq = snap.recentStamp.seq;
-      this.activeStampOverlay = { seat: snap.recentStamp.seat, stampId: snap.recentStamp.stampId };
-      if (this.activeStampTimer) clearTimeout(this.activeStampTimer);
-      this.activeStampTimer = setTimeout(() => {
-        this.activeStampOverlay = null;
-        this.activeStampTimer = null;
-        this.render();
-      }, 2100);
+    // Online character emote stamp popup — mounted ONCE in persistent FX portal so re-renders NEVER replay it!
+    const incomingStamp =
+      snap.recentStamp && snap.recentStamp.seq !== this.lastShownStampSeq ? snap.recentStamp : null;
+    if (incomingStamp) {
+      this.lastShownStampSeq = incomingStamp.seq;
     }
 
     this.render();
+
+    if (incomingStamp) {
+      this.showPortalStamp(incomingStamp.seat, snap.viewerSeat, incomingStamp.stampId);
+    }
+  }
+
+  private getAutoHuAction(snap: McrTableSnapshot): McrLegalAction | null {
+    if (!this.lobbyPrefs.autoHuForHuman || snap.isSpectator) return null;
+    return snap.viewerLegalActions.find((a) => a.type === 'hu') ?? null;
+  }
+
+  private shouldAutoSkipNoCall(snap: McrTableSnapshot): boolean {
+    if (!this.lobbyPrefs.noCallForHuman || snap.isSpectator) return false;
+    if (snap.phase !== 'claim' && snap.phase !== 'robbing_kong') return false;
+    if (snap.viewerLegalActions.length === 0) return false;
+    if (snap.viewerLegalActions.some((a) => a.type === 'hu')) return false;
+    return snap.viewerLegalActions.some((a) => a.type === 'skip');
+  }
+
+  private getHuSettlementKey(snap: McrTableSnapshot): string {
+    const s = snap.settlement;
+    return `${snap.roundIndex}:${s?.winnerSeat ?? -1}:${s?.totalPointsWithFlowers ?? 0}:${s?.winningTile ?? -1}`;
+  }
+
+  private showPortalStamp(seat: number, viewerSeat: number, stampId: string): void {
+    const stampDef = ONLINE_STAMPS.find((s) => s.id === stampId);
+    if (!stampDef) return;
+    const host = this.ensureFxPortalHost();
+    const slot = host.querySelector<HTMLElement>('#mcr-fx-stamp-slot');
+    if (!slot) return;
+    const rel = ((seat - viewerSeat) % 4 + 4) % 4;
+    const posCls = rel === 0 ? 'pos-self' : rel === 1 ? 'pos-right' : rel === 2 ? 'pos-top' : 'pos-left';
+    slot.innerHTML = `
+      <div class="mcr-stamp-bubble is-img ${posCls}">
+        <img src="${stampDef.img}" alt="${esc(stampDef.label)}" class="sb-img" draggable="false" />
+      </div>
+    `;
+    if (this.activeStampTimer) clearTimeout(this.activeStampTimer);
+    this.activeStampTimer = setTimeout(() => {
+      this.activeStampTimer = null;
+      const liveSlot = this.fxPortalHost?.querySelector<HTMLElement>('#mcr-fx-stamp-slot');
+      if (liveSlot) liveSlot.innerHTML = '';
+    }, 2100);
   }
 
   /** Capture pre-action AI evaluation for 'after' (버린 직후) mode before dispatching */
-  private async dispatchHumanAction(action: McrLegalAction): Promise<void> {
+  private async dispatchHumanAction(action: McrLegalAction, opts?: { silent?: boolean }): Promise<void> {
     const snap = this.lastSnap;
+    // Absolute guarantee: when 자동 화료 is ON and a legal Hu exists, NEVER allow discard/skip to override Hu!
+    if (snap && action.type !== 'hu') {
+      const forcedHu = this.getAutoHuAction(snap);
+      if (forcedHu) {
+        action = forcedHu;
+      }
+    }
     if (
       snap &&
       this.lobbyPrefs.aiCoachMode === 'after' &&
@@ -660,7 +724,7 @@ export class McrTableViewController {
       }, verdict === 'match' ? 1850 : 2300);
     }
 
-    if (action.type === 'skip') {
+    if (action.type === 'skip' && !opts?.silent) {
       playAudio.playCallSkip();
     }
 
@@ -682,7 +746,7 @@ export class McrTableViewController {
     if (!this.fxPortalHost) {
       const host = document.createElement('div');
       host.className = 'mcr-fx-portal-host';
-      host.innerHTML = `<div class="mcr-fx-phase-slot" id="mcr-fx-phase-slot"></div><div class="mcr-fx-shout-slot" id="mcr-fx-shout-slot"></div>`;
+      host.innerHTML = `<div class="mcr-fx-phase-slot" id="mcr-fx-phase-slot"></div><div class="mcr-fx-shout-slot" id="mcr-fx-shout-slot"></div><div class="mcr-fx-stamp-slot" id="mcr-fx-stamp-slot"></div>`;
       document.body.appendChild(host);
       this.fxPortalHost = host;
     }
@@ -1128,7 +1192,7 @@ export class McrTableViewController {
       itemScores.push(s.flowerCount ?? 0);
     }
 
-    const roundKey = `${snap.roundIndex}:${snap.version}`;
+    const roundKey = this.getHuSettlementKey(snap);
     this.settleRevealRoundKey = roundKey;
     this.settleItemScores = itemScores;
     this.settleRevealedCount = 0;
@@ -1337,6 +1401,8 @@ export class McrTableViewController {
   private renderActionDockHtml(snap: McrTableSnapshot): string {
     const legal = snap.viewerLegalActions;
     if (legal.length === 0) return '';
+    // 후로 끄기 ON이면 후로 선택지를 아예 표시하지 않음 · 자동 화료 ON + 화료 가능 시 즉시 화료
+    if (this.shouldAutoSkipNoCall(snap) || this.getAutoHuAction(snap) !== null) return '';
 
     const hu = legal.find((a) => a.type === 'hu');
     const flower = legal.find((a) => a.type === 'flower');
@@ -1905,10 +1971,10 @@ export class McrTableViewController {
                         : '';
                 const canReport =
                   !snap.isSpectator && st.isHuman && st.userId && st.seat !== snap.viewerSeat;
-                return `<div class="rp-online-seat-row">
+                return `<div class="rp-online-seat-row ${st.isHuman ? 'is-clickable' : ''}" ${st.isHuman ? `data-inspect-seat="${st.seat}" title="클릭해 스탯·프로필 보기"` : ''}>
                   <span class="mcr-wind-chip">${WIND_NAMES_KO[st.seat]}</span>
                   <div class="rp-seat-main">
-                    <strong>${esc(st.name)}</strong>
+                    <strong>${esc(st.name)}${st.seat === snap.viewerSeat ? ' (나)' : ''}</strong>
                     <small>${tier ? `${tier.shortKo} · ${st.rating ?? 1500}R` : st.isHuman ? '플레이어' : 'AI'}</small>
                   </div>
                   ${connBadge}
@@ -2158,19 +2224,8 @@ export class McrTableViewController {
       }
     }
 
-    // 4. Floating Character Stamp Popup (from MCR-Masters CharacterEmoji)
-    if (this.activeStampOverlay) {
-      const stampDef = ONLINE_STAMPS.find((s) => s.id === this.activeStampOverlay!.stampId);
-      if (stampDef) {
-        const rel = ((this.activeStampOverlay.seat - snap.viewerSeat) % 4 + 4) % 4;
-        const posCls = rel === 0 ? 'pos-self' : rel === 1 ? 'pos-right' : rel === 2 ? 'pos-top' : 'pos-left';
-        parts.push(`
-          <div class="mcr-stamp-bubble is-img ${posCls}">
-            <img src="${stampDef.img}" alt="${esc(stampDef.label)}" class="sb-img" draggable="false" />
-          </div>
-        `);
-      }
-    }
+    // 4. Floating Character Stamp Popup is mounted in persistent `fxPortalHost` (`#mcr-fx-stamp-slot`)
+    // so turn/timer re-renders NEVER destroy & replay the stamp animation!
 
     // 4b. MCR-Masters-Unity Right-Edge Slide-Out Stamp HUD (vertically draggable & persisted!)
     if (!snap.isSpectator && snap.phase !== 'match_end') {
@@ -2212,12 +2267,15 @@ export class McrTableViewController {
       `);
     }
 
-    // 5. Inspected opponent seat popover (Tier / Rating / Add Friend / Expandable Inline Report)
+    // 5. Inspected seat popover (Tier / Rating / Live MCR Stats / Add Friend / Expandable Inline Report)
     if (this.inspectedOnlineSeat !== null) {
       const st = snap.seats[this.inspectedOnlineSeat];
       if (st) {
         const tier = st.tierCode ? getTierByCode(st.tierCode) : null;
         const canSocial = st.isHuman && st.userId && st.seat !== snap.viewerSeat;
+        const canStats = Boolean(st.isHuman && st.userId);
+        const cachedStats = st.userId ? this.inspectedStatsCache.get(st.userId) ?? null : null;
+        const statsLoading = Boolean(st.userId && this.inspectedStatsLoadingUid === st.userId);
         const reportCats: Array<[typeof this.seatReportCategory, string]> = [
           ['stall', '고의 지연 (시간 끌기)'],
           ['cheat', '부정행위 의심'],
@@ -2228,7 +2286,7 @@ export class McrTableViewController {
         parts.push(`
           <div class="mcr-seat-popover" id="mcr-seat-popover">
             <div class="spop-head">
-              <strong>${esc(st.name)}</strong>
+              <strong>${esc(st.name)}${st.seat === snap.viewerSeat ? ' <small class="spop-me-tag">(나)</small>' : ''}</strong>
               <button type="button" class="mp-icon-btn" id="spop-close" aria-label="닫기">×</button>
             </div>
             <div class="spop-meta">
@@ -2236,6 +2294,11 @@ export class McrTableViewController {
               ${tier ? `<span class="mp-pill" style="border-color:${tier.color}">${tier.labelKo} · ${st.rating ?? 1500}R</span>` : ''}
               ${st.friendCode ? `<small>코드: ${esc(st.friendCode)}</small>` : ''}
             </div>
+            ${
+              canStats
+                ? renderSeatMiniStatsHtml(cachedStats, statsLoading, this.inspectedStatsMode, this.inspectedStatsLen)
+                : `<div class="spop-stats-empty">AI 대역 좌석이에요.</div>`
+            }
             ${
               canSocial
                 ? `<div class="spop-actions">
@@ -2392,8 +2455,10 @@ export class McrTableViewController {
     const isSpectator = Boolean(snap.isSpectator);
     const selfSeat = snap.seats[snap.viewerSeat];
     const hand = this.syncManualHand(selfSeat.hand ?? [], selfSeat.drawnTile, selfSeat.hasDrawn);
+    const hasAutoHu = this.getAutoHuAction(snap) !== null;
     const canDiscard =
       !isSpectator &&
+      !hasAutoHu &&
       snap.phase === 'turn' &&
       snap.currentSeat === snap.viewerSeat &&
       snap.viewerLegalActions.some((a) => a.type === 'discard');
@@ -2454,8 +2519,10 @@ export class McrTableViewController {
                   : st.connectionState === 'reconnecting'
                     ? `<span class="mcr-conn-reconn" title="재접속 대기 중">…</span>`
                     : '';
-            const inspectAttr = isOnline && rel !== 0 ? `data-inspect-seat="${abs}" title="클릭해 프로필·친구추가·신고"` : '';
-            return `<div class="mcr-3d-plate ${cls} ${isTurn ? 'is-turn' : ''} ${isOnline && rel !== 0 ? 'is-clickable-plate' : ''}" ${inspectAttr} ${plateInlineStyle(cls)}>
+            const inspectAttr = isOnline
+              ? `data-inspect-seat="${abs}" title="${rel === 0 ? '클릭해 내 스탯 보기' : '클릭해 스탯·프로필·친구추가·신고'}"`
+              : '';
+            return `<div class="mcr-3d-plate ${cls} ${isTurn ? 'is-turn' : ''} ${isOnline ? 'is-clickable-plate' : ''}" ${inspectAttr} ${plateInlineStyle(cls)}>
               <span class="mcr-wind-chip">${WIND_NAMES_KO[abs]}가</span>
               ${tier ? `<span class="mcr-tier-pill" style="background:${tier.color}">${tier.shortKo}</span>` : renderAiBadgeHtml(st.isHuman)}
               <span class="p-name">${esc(st.name)}</span>
@@ -2591,6 +2658,11 @@ export class McrTableViewController {
                 : ''
             }
             <button class="mp-btn mp-btn-sm mp-btn-yaku" id="tb-yaku-guide" title="단축키 Y">역 도감</button>
+            ${
+              isOnline && !isSpectator && selfSeat.userId
+                ? `<button class="mp-btn mp-btn-sm" id="tb-online-stats" title="내 단위전·우인전 상세 스탯 및 역 달성 기록 보기">스탯</button>`
+                : ''
+            }
             ${!isStandalonePwa() ? `<button class="mp-btn mp-btn-sm ${isFullscreenActive() ? 'is-on' : ''}" id="tb-fullscreen" title="전체화면 전환 (모바일 주소창 숨김)">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
             <button class="mp-btn mp-btn-sm" id="tb-feedback" title="대국 중 버그 제보 · 기능 건의 (Discord 전달)">피드백</button>
             <button class="mp-btn mp-btn-sm" id="tb-mute" title="마스터 음소거 전환">${playAudio.isAllMuted() ? '음소거' : '소리 켜짐'}</button>
@@ -2636,7 +2708,7 @@ export class McrTableViewController {
               <div class="self-hand-row">
                 ${
                   !is3d
-                    ? `<div class="self-badge ${snap.currentSeat === snap.viewerSeat && snap.phase === 'turn' ? 'is-turn' : ''}">
+                    ? `<div class="self-badge ${snap.currentSeat === snap.viewerSeat && snap.phase === 'turn' ? 'is-turn' : ''} ${isOnline ? 'is-clickable-plate' : ''}" ${isOnline ? `data-inspect-seat="${snap.viewerSeat}" title="클릭해 내 스탯 보기"` : ''}>
                         <span class="mcr-wind-chip">${WIND_NAMES_KO[selfSeat.seat]}가</span>
                         <strong>${esc(selfSeat.name)}</strong>
                         <span class="self-score ${selfSeat.score > 0 ? 'pos' : selfSeat.score < 0 ? 'neg' : ''}">${selfSeat.score > 0 ? `+${selfSeat.score}` : selfSeat.score}</span>
@@ -2814,6 +2886,12 @@ export class McrTableViewController {
   private triggerQuickPassOrTsumogiri(snap: McrTableSnapshot): void {
     const legal = snap.viewerLegalActions;
     if (legal.length === 0) return;
+    // 자동 화료 ON 상태에서 화료 가능하면 우클릭·더블탭 시 절대 쯔모기리/패스하지 않고 즉시 화료!
+    const autoHu = this.getAutoHuAction(snap);
+    if (autoHu) {
+      void this.dispatchHumanAction(autoHu);
+      return;
+    }
     if (snap.phase === 'claim' || snap.phase === 'robbing_kong') {
       const skip = legal.find((a) => a.type === 'skip');
       if (skip) void this.dispatchHumanAction(skip);
@@ -2974,6 +3052,17 @@ export class McrTableViewController {
     this.container.querySelector('#dock-roadmap')?.addEventListener('click', toggleYakuRoadmap);
     this.container.querySelector('#yr-hide-btn')?.addEventListener('click', toggleYakuRoadmap);
     this.container.querySelector('#tb-yaku-guide')?.addEventListener('click', () => openYakuGuideModal());
+    this.container.querySelector('#tb-online-stats')?.addEventListener('click', () => {
+      const me = snap.seats[snap.viewerSeat];
+      if (!me?.userId) return;
+      openOnlineStatsModal({
+        userId: me.userId,
+        fallbackName: me.name,
+        initialMode: snap.onlineMode ?? 'ranked',
+        initialLength: snap.matchLength ?? 'all',
+        initialStats: this.inspectedStatsCache.get(me.userId) ?? null,
+      });
+    });
     this.container.querySelector('#tb-fullscreen')?.addEventListener('click', () => {
       void toggleAppFullscreen().then(() => {
         const btn = this.container.querySelector<HTMLButtonElement>('#tb-fullscreen');
@@ -3050,11 +3139,25 @@ export class McrTableViewController {
     this.container.querySelector('#dock-auto-hu')?.addEventListener('click', () => {
       this.lobbyPrefs.autoHuForHuman = !this.lobbyPrefs.autoHuForHuman;
       saveLobbyPrefs(this.lobbyPrefs);
+      const cur = this.lastSnap;
+      const autoHu = cur ? this.getAutoHuAction(cur) : null;
+      if (autoHu) {
+        void this.dispatchHumanAction(autoHu);
+        return;
+      }
       this.render();
     });
     this.container.querySelector('#dock-no-call')?.addEventListener('click', () => {
       this.lobbyPrefs.noCallForHuman = !this.lobbyPrefs.noCallForHuman;
       saveLobbyPrefs(this.lobbyPrefs);
+      const cur = this.lastSnap;
+      if (cur && this.shouldAutoSkipNoCall(cur)) {
+        const skip = cur.viewerLegalActions.find((a) => a.type === 'skip');
+        if (skip) {
+          void this.dispatchHumanAction(skip, { silent: true });
+          return;
+        }
+      }
       this.render();
     });
     this.container.querySelector('#dock-auto-fl')?.addEventListener('click', () => {
@@ -3101,6 +3204,11 @@ export class McrTableViewController {
     };
 
     const executeHandDiscard = (tid: number) => {
+      const autoHu = this.getAutoHuAction(snap);
+      if (autoHu) {
+        void this.dispatchHumanAction(autoHu);
+        return;
+      }
       if (!canDiscard) return;
       this.selectedTileIdx = null;
       this.hoveredTileId = null;
@@ -3414,7 +3522,11 @@ export class McrTableViewController {
       this.finishSettlementRevealImmediately();
     });
     this.container.querySelector('#settle-next-btn')?.addEventListener('click', () => {
-      playAudio.stopYakuSequence();
+      // In online matches, other seats may still be reading yakus until the next round actually starts;
+      // onSnapshot automatically stops yaku voice when snap.roundIndex advances.
+      if (snap.sessionKind !== 'remote_ws') {
+        playAudio.stopYakuSequence();
+      }
       void this.session.dispatch({ type: 'next_round' });
     });
     this.container.querySelector('#settle-paipu-btn')?.addEventListener('click', () => {
@@ -3578,36 +3690,82 @@ export class McrTableViewController {
       });
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        if (performance.now() < this.suppressStampSendUntil) return;
+        const now = performance.now();
+        if (now < this.suppressStampSendUntil || now - this.lastStampSentAt < 650) return;
+        this.lastStampSentAt = now;
         btn.blur();
         const sid = btn.dataset.sendStamp!;
         void this.session.dispatch({ type: 'send_stamp', stampId: sid });
       });
     });
-    this.container.querySelectorAll<HTMLElement>('[data-inspect-seat]').forEach((el) => {
-      el.addEventListener('click', () => {
-        const s = Number(el.dataset.inspectSeat);
-        this.inspectedOnlineSeat = this.inspectedOnlineSeat === s ? null : s;
+    const toggleSeatInspect = (s: number) => {
+      if (this.inspectedOnlineSeat === s) {
+        this.inspectedOnlineSeat = null;
         this.seatReportExpanded = false;
         this.seatReportStatus = '';
         this.render();
+        return;
+      }
+      this.inspectedOnlineSeat = s;
+      this.seatReportExpanded = false;
+      this.seatReportStatus = '';
+      this.inspectedStatsMode = snap.onlineMode ?? 'ranked';
+      this.inspectedStatsLen = normalizeStatsLength(snap.matchLength);
+      const targetSeat = snap.seats[s];
+      if (targetSeat?.isHuman && targetSeat.userId) {
+        const uid = targetSeat.userId;
+        this.inspectedStatsLoadingUid = uid;
+        this.render();
+        void onlineClient.getPlayerStats(uid).then((res) => {
+          if (res) this.inspectedStatsCache.set(uid, res);
+          if (this.inspectedStatsLoadingUid === uid) this.inspectedStatsLoadingUid = null;
+          if (this.inspectedOnlineSeat === s) this.render();
+        });
+      } else {
+        this.render();
+      }
+    };
+
+    this.container.querySelectorAll<HTMLElement>('[data-inspect-seat]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const s = Number(el.dataset.inspectSeat);
+        if (Number.isFinite(s)) toggleSeatInspect(s);
       });
     });
-    // Also allow clicking 2D opponent plates in online mode to open profile & expandable report
+    // Also allow clicking 2D player plates in online mode to open stats, profile & expandable report
     if (snap.sessionKind === 'remote_ws') {
       this.container.querySelectorAll<HTMLElement>('#mcr-board-2d .pr-play-plate[data-seat]').forEach((el) => {
         const s = Number(el.dataset.seat);
-        if (Number.isFinite(s) && s !== snap.viewerSeat) {
+        if (Number.isFinite(s)) {
           el.style.cursor = 'pointer';
-          el.addEventListener('click', () => {
-            this.inspectedOnlineSeat = this.inspectedOnlineSeat === s ? null : s;
-            this.seatReportExpanded = false;
-            this.seatReportStatus = '';
-            this.render();
-          });
+          el.addEventListener('click', () => toggleSeatInspect(s));
         }
       });
     }
+    this.container.querySelectorAll<HTMLButtonElement>('[data-spop-st-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.inspectedStatsMode = btn.dataset.spopStMode as OnlineMatchMode;
+        this.render();
+      });
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-spop-st-len]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.inspectedStatsLen = btn.dataset.spopStLen as StatsLengthFilter;
+        this.render();
+      });
+    });
+    this.container.querySelector<HTMLButtonElement>('#spop-open-full-stats')?.addEventListener('click', () => {
+      if (this.inspectedOnlineSeat === null) return;
+      const st = snap.seats[this.inspectedOnlineSeat];
+      if (!st?.userId) return;
+      openOnlineStatsModal({
+        userId: st.userId,
+        fallbackName: st.name,
+        initialMode: this.inspectedStatsMode,
+        initialLength: this.inspectedStatsLen,
+        initialStats: this.inspectedStatsCache.get(st.userId) ?? null,
+      });
+    });
     this.container.querySelector('#spop-close')?.addEventListener('click', () => {
       this.inspectedOnlineSeat = null;
       this.seatReportExpanded = false;

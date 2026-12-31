@@ -8,6 +8,7 @@
  *    (input tensors, backbone layers, training pipeline, ONNX quantization, repo link)
  */
 
+import { openBenchmarkReportModal } from './benchmarkReportModal.ts';
 import {
   MCR_MODEL_CATALOG,
   MCR_MODEL_MAP,
@@ -69,7 +70,10 @@ export function openModelDetailModal(
       <div class="mdm-section mdm-bench-card">
         <div class="mdm-sec-head">
           <h4>9,240국 복식 리그 실측 성적표</h4>
-          <span class="mdm-chip is-accent">7종 중 #${bm.rank} · 16국 일장전 ${bm.avgMp.toFixed(2)} MP</span>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span class="mdm-chip is-accent">7종 중 #${bm.rank} · 16국 일장전 ${bm.avgMp.toFixed(2)} MP</span>
+            <button type="button" class="mp-btn mp-btn-xs" id="mdm-open-full-bench">전체 실측표 · 상성 보기 ↗</button>
+          </div>
         </div>
         <div class="mdm-bench-grid">
           <div class="mdm-bench-cell"><span>일장전 평균 MP</span><strong class="${bm.avgMp >= 1.75 ? 'is-pos' : 'is-neg'}">${bm.avgMp.toFixed(2)}</strong><small>4·2·1·0 기준 1.75</small></div>
@@ -215,6 +219,9 @@ export function openModelDetailModal(
     `;
 
     overlay.querySelector('#mdm-close-btn')?.addEventListener('click', close);
+    overlay.querySelector('#mdm-open-full-bench')?.addEventListener('click', () => {
+      openBenchmarkReportModal('standings');
+    });
     overlay.querySelector('#mdm-ok-btn')?.addEventListener('click', close);
     overlay.querySelector('#mdm-jump-deep')?.addEventListener('click', () => {
       activeTab = 'deep';

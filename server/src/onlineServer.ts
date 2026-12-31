@@ -675,6 +675,25 @@ export class OnlinePartyServer {
       telemetryByPlayerIdx: payload.telemetryByPlayerIdx,
     });
 
+    // Aggregate per-mode (단위전/우인전/대회전) & per-length (동풍/반장/일장) MCR statistics + 81-yaku counts
+    this.db.recordMatchPlayerStats({
+      mode: payload.mode,
+      matchLength: payload.matchLength,
+      rounds: payload.rounds,
+      players: payload.players.map((p) => {
+        const rc = payload.ratingChanges.find((r) => r.playerIdx === p.playerIdx);
+        return {
+          playerIdx: p.playerIdx,
+          userId: p.userId,
+          isAi: !p.isHuman,
+          finalScore: payload.finalScores[p.playerIdx] ?? 0,
+          placement: payload.placements[p.playerIdx] ?? p.playerIdx + 1,
+          tablePoints: rc?.tablePoints ?? 0,
+        };
+      }),
+      updatedAt: payload.finishedAt,
+    });
+
     if (payload.mode === 'tournament' && payload.tournamentId) {
       const results = payload.players
         .filter((p) => p.isHuman && p.userId)
@@ -1237,6 +1256,22 @@ export class OnlinePartyServer {
         return;
       }
 
+      if (
+        method === 'GET' &&
+        url.pathname.startsWith('/api/stats/') &&
+        url.pathname.length > '/api/stats/'.length &&
+        url.pathname !== '/api/stats/me'
+      ) {
+        const targetUid = decodeURIComponent(url.pathname.slice('/api/stats/'.length));
+        const stats = this.db.getUserStatsResponse(targetUid);
+        if (!stats) {
+          this.sendJson(req, res, 404, { ok: false, error: '플레이어 스탯을 찾을 수 없어요.' });
+          return;
+        }
+        this.sendJson(req, res, 200, { ok: true, stats });
+        return;
+      }
+
       // Admin moderation routes
       if (url.pathname.startsWith('/api/admin/')) {
         const key = String(req.headers['x-admin-key'] || '');
@@ -1396,6 +1431,12 @@ export class OnlinePartyServer {
           this.sendJson(req, res, 200, { ok: true, matchId });
           return;
         }
+      }
+
+      if (method === 'GET' && url.pathname === '/api/stats/me') {
+        const stats = this.db.getUserStatsResponse(user.id);
+        this.sendJson(req, res, stats ? 200 : 404, stats ? { ok: true, stats } : { ok: false, error: '스탯을 불러올 수 없어요.' });
+        return;
       }
 
       if (method === 'PATCH' && url.pathname === '/api/profile') {

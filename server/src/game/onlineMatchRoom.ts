@@ -230,6 +230,7 @@ export class OnlineMatchRoom {
   private version = 0;
   private stampSeq = 0;
   private recentStamp: OnlineTableStamp | null = null;
+  private lastStampByUser = new Map<string, number>();
   private lastLoggedRoundIndex = -1;
   private lastLoggedRoundEventCount = 0;
   private canonicalSeq = 0;
@@ -433,18 +434,22 @@ export class OnlineMatchRoom {
     });
   }
 
-  /** Handle human stamp emote (preset safe emotes only) */
+  /** Handle human stamp emote (preset safe emotes only, throttled to prevent accidental double-sends) */
   handleSendStamp(userId: string, stampId: string): Promise<void> {
     return this.enqueue(() => {
       if (this.disposed || this.finished) return;
       const absSeat = this.getSeatByUserId(userId);
       if (absSeat < 0) return;
+      const now = Date.now();
+      const prevTs = this.lastStampByUser.get(userId) ?? 0;
+      if (now - prevTs < 600) return;
+      this.lastStampByUser.set(userId, now);
       const safeId = String(stampId || '').slice(0, 24);
       const stamp: OnlineTableStamp = {
         seat: absSeat,
         stampId: safeId,
         seq: ++this.stampSeq,
-        ts: Date.now(),
+        ts: now,
       };
       this.recentStamp = stamp;
       for (const p of this.players) {
@@ -642,11 +647,22 @@ export class OnlineMatchRoom {
     if (this.roundEndTimer) clearTimeout(this.roundEndTimer);
     this.roundReadySeats.clear();
 
-    // If zero online humans remain (e.g., all disconnected or testing), advance quickly
+    // If zero online humans remain (e.g., all disconnected or testing), advance quickly.
+    // On Hu rounds with live timing, give enough time for all yakus + flower bonus to finish speaking aloud.
     const hasOnlineHuman = this.players.some(
       (p) => p.isHuman && this.connStates[p.playerIdx] !== 'disconnected' && this.connStates[p.playerIdx] !== 'afk',
     );
-    const delayMs = hasOnlineHuman ? this.timing.roundEndAutoNextMs : 800;
+    const settle = this.engine.settlement;
+    const yakuItems =
+      settle?.kind === 'hu'
+        ? (settle.scoreResult?.yakus.length ?? 0) + ((settle.flowerCount ?? 0) > 0 ? 1 : 0)
+        : 0;
+    const huVoiceBudgetMs = yakuItems > 0 ? Math.min(48_000, 12_000 + yakuItems * 2_400) : 0;
+    const effectiveAutoMs =
+      this.timing.roundEndAutoNextMs >= 5_000
+        ? Math.max(this.timing.roundEndAutoNextMs, huVoiceBudgetMs)
+        : this.timing.roundEndAutoNextMs;
+    const delayMs = hasOnlineHuman ? effectiveAutoMs : 800;
 
     this.roundEndTimer = setTimeout(() => {
       void this.enqueue(() => {

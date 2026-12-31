@@ -4855,7 +4855,8 @@ body.is-in-table.is-mobile-browser {
 }
 
 .mcr-fx-phase-slot,
-.mcr-fx-shout-slot {
+.mcr-fx-shout-slot,
+.mcr-fx-stamp-slot {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -15696,6 +15697,722 @@ html[data-theme='light'] .dr-clk-num {
   }
   .ol-tc-tile-grid,
   .ol-tc-tile-grid.is-time {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+
+/* ============================================================================
+   Online MCR Detailed Stats Panel (Mahjong Soul + Amae-Koromo hybrid)
+   & In-Game Seat Mini-Stats & Embedded Online Lobby Settings & AI Benchmark
+   ============================================================================ */
+
+.ol-top-ico-btn.is-active {
+  border-color: rgba(125, 211, 252, 0.58);
+  background: rgba(56, 189, 248, 0.16);
+  color: #e0f2fe;
+}
+
+.olb-row.is-clickable {
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.olb-row.is-clickable:hover {
+  background: rgba(56, 189, 248, 0.08);
+  border-color: rgba(125, 211, 252, 0.34);
+}
+.olb-stats-btn {
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+
+.rp-online-seat-row.is-clickable {
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background 0.14s ease;
+}
+.rp-online-seat-row.is-clickable:hover {
+  background: rgba(56, 189, 248, 0.12);
+}
+
+/* Online Lobby Embedded Settings Card (stays inside `/online` pond scene!) */
+.ol-settings-card {
+  max-width: 960px;
+}
+.mp-settings-shell.is-online-embedded {
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+}
+.mp-settings-shell.is-online-embedded .mp-settings-tabs {
+  background: rgba(8, 22, 36, 0.62);
+  border-color: rgba(125, 211, 252, 0.22);
+}
+.mp-settings-shell.is-online-embedded .mp-settings-tab {
+  color: rgba(226, 232, 240, 0.78);
+}
+.mp-settings-shell.is-online-embedded .mp-settings-tab.is-active {
+  background: rgba(56, 189, 248, 0.2);
+  color: #f8fafc;
+}
+.mp-settings-shell.is-online-embedded .mp-set-card {
+  background: rgba(10, 24, 38, 0.72);
+  border-color: rgba(125, 211, 252, 0.18);
+  color: #f1f5f9;
+}
+.mp-settings-shell.is-online-embedded .mp-set-card h2,
+.mp-settings-shell.is-online-embedded .mp-set-copy strong {
+  color: #f8fafc;
+}
+.mp-settings-shell.is-online-embedded .mp-set-copy span,
+.mp-settings-shell.is-online-embedded .mp-sub {
+  color: rgba(203, 213, 225, 0.76);
+}
+.mp-settings-shell.is-online-embedded .mp-set-row {
+  border-color: rgba(148, 163, 184, 0.14);
+}
+
+/* Full MCR Stats Panel (`oms-*`) */
+.oms-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+.oms-prof-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(14, 29, 52, 0.88), rgba(17, 36, 62, 0.76));
+  border: 1px solid rgba(212, 175, 55, 0.24);
+}
+.oms-prof-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.oms-prof-name strong {
+  font-size: 16px;
+  color: #f8fafc;
+}
+.oms-prof-name > span:not(.mp-pill) {
+  font-size: 12px;
+  color: rgba(148, 163, 184, 0.85);
+}
+.oms-prof-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: rgba(203, 213, 225, 0.78);
+}
+.oms-prof-sub b {
+  color: #fbbf24;
+}
+
+.oms-top-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.oms-mode-tabs,
+.oms-sub-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.oms-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(15, 29, 50, 0.74);
+  color: rgba(226, 232, 240, 0.82);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.oms-mode-btn small {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  color: rgba(226, 232, 240, 0.8);
+}
+.oms-mode-btn.is-active {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: linear-gradient(135deg, rgba(217, 155, 38, 0.28), rgba(14, 34, 62, 0.92));
+  color: #fef3c7;
+}
+.oms-mode-btn.is-active small {
+  background: rgba(251, 191, 36, 0.24);
+  color: #fde68a;
+}
+
+.oms-sub-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.56);
+  color: rgba(203, 213, 225, 0.82);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.oms-sub-btn.is-active {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(14, 116, 144, 0.34);
+  color: #e0f2fe;
+}
+
+.oms-len-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.oms-len-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: linear-gradient(180deg, rgba(16, 33, 59, 0.78), rgba(11, 23, 42, 0.88));
+  color: rgba(226, 232, 240, 0.82);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.oms-len-btn b {
+  font-size: 13px;
+  font-weight: 700;
+}
+.oms-len-btn span {
+  font-size: 11.5px;
+  color: rgba(148, 163, 184, 0.85);
+}
+.oms-len-btn.is-active {
+  border-color: rgba(245, 188, 92, 0.62);
+  background: linear-gradient(180deg, rgba(35, 58, 96, 0.92), rgba(19, 34, 60, 0.95));
+  color: #fde68a;
+  box-shadow: inset 0 1px 0 rgba(253, 224, 71, 0.2);
+}
+.oms-len-btn.is-active span {
+  color: #fcd34d;
+}
+
+.oms-strip-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.oms-strip-item {
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(10, 20, 38, 0.66);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.oms-strip-item span {
+  font-size: 11px;
+  color: rgba(148, 163, 184, 0.86);
+}
+.oms-strip-item b {
+  font-size: 13.5px;
+  color: #f8fafc;
+}
+
+/* Mahjong Soul style golden section banner */
+.oms-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(21, 41, 74, 0.95), rgba(14, 28, 52, 0.82));
+  border: 1px solid rgba(212, 175, 55, 0.34);
+}
+.oms-banner-title {
+  font-family: 'Noto Serif KR', serif;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #f6c478;
+  letter-spacing: 0.02em;
+}
+.oms-banner-sub {
+  font-size: 11.5px;
+  color: rgba(203, 213, 225, 0.72);
+  margin-left: 8px;
+}
+.oms-banner-sub b {
+  color: #fde68a;
+}
+
+.oms-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 20px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: rgba(11, 21, 39, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+.oms-col {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.oms-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.12);
+}
+.oms-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.oms-k {
+  font-size: 13px;
+  color: rgba(203, 213, 225, 0.84);
+}
+.oms-v {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+.oms-v small {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(148, 163, 184, 0.85);
+}
+.oms-v.is-gold {
+  color: #f5b958;
+}
+.oms-v.is-accent {
+  color: #5eead4;
+}
+.oms-v.is-danger {
+  color: #fb7185;
+}
+.oms-v.is-muted {
+  color: rgba(148, 163, 184, 0.9);
+}
+
+/* Mahjong Soul `役達成回数` leader-line list */
+.oms-yaku-tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.oms-mini-btn {
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.7);
+  color: rgba(226, 232, 240, 0.78);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.oms-mini-btn.is-active {
+  border-color: rgba(245, 185, 88, 0.6);
+  background: rgba(245, 185, 88, 0.2);
+  color: #fde68a;
+}
+
+.oms-yaku-list {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(11, 21, 39, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.oms-yaku-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.oms-yaku-row.is-zero {
+  opacity: 0.46;
+}
+.oms-yr-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.oms-yr-pts {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+}
+.oms-yr-pts.t-88 {
+  background: rgba(239, 68, 68, 0.25);
+  color: #fca5a5;
+}
+.oms-yr-pts.t-24 {
+  background: rgba(245, 158, 11, 0.24);
+  color: #fde68a;
+}
+.oms-yr-pts.t-12 {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+.oms-yr-name {
+  font-weight: 600;
+  color: #f1f5f9;
+}
+.oms-yr-zh {
+  font-size: 11px;
+  color: rgba(148, 163, 184, 0.72);
+}
+.oms-yr-line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.28), rgba(148, 163, 184, 0.08));
+}
+.oms-yr-cnt {
+  min-width: 32px;
+  text-align: right;
+  font-size: 14px;
+  font-weight: 800;
+  color: #f5b958;
+}
+.oms-yaku-row.is-zero .oms-yr-cnt {
+  color: rgba(148, 163, 184, 0.6);
+}
+
+.oms-loading,
+.oms-empty {
+  padding: 22px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(203, 213, 225, 0.78);
+  border-radius: 10px;
+  background: rgba(11, 21, 39, 0.66);
+  border: 1px dashed rgba(148, 163, 184, 0.22);
+}
+
+/* Full Stats Overlay Modal */
+.oms-modal-overlay {
+  z-index: 140;
+}
+.oms-modal {
+  width: min(860px, 95vw);
+  max-height: 90dvh;
+  background: #0d182b;
+  border: 1px solid rgba(212, 175, 55, 0.32);
+  color: #f1f5f9;
+  display: flex;
+  flex-direction: column;
+}
+.oms-modal-head {
+  background: linear-gradient(90deg, rgba(17, 32, 58, 0.96), rgba(12, 23, 44, 0.96));
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+.oms-modal-head h3 {
+  color: #f8fafc;
+}
+.oms-modal-body {
+  overflow-y: auto;
+  padding: 16px;
+}
+
+/* In-game Seat Popover Mini-Stats */
+.mcr-seat-popover {
+  min-width: 280px;
+  max-width: min(350px, 92vw);
+}
+.spop-me-tag {
+  font-size: 11px;
+  color: #7dd3fc;
+  font-weight: 600;
+}
+.spop-stats-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(9, 18, 34, 0.78);
+  border: 1px solid rgba(125, 211, 252, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.spop-st-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.spop-st-pills {
+  display: inline-flex;
+  gap: 3px;
+}
+.spop-st-pill {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.65);
+  color: rgba(203, 213, 225, 0.8);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.spop-st-pill.is-active {
+  border-color: rgba(245, 185, 88, 0.65);
+  background: rgba(245, 185, 88, 0.2);
+  color: #fde68a;
+}
+.spop-st-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.spop-st-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(15, 28, 49, 0.72);
+}
+.spop-st-grid span {
+  font-size: 10px;
+  color: rgba(148, 163, 184, 0.82);
+}
+.spop-st-grid b {
+  font-size: 12px;
+  color: #f1f5f9;
+}
+.spop-st-grid b.is-gold {
+  color: #f5b958;
+}
+.spop-st-grid b.is-danger {
+  color: #fb7185;
+}
+.spop-stats-loading,
+.spop-stats-empty {
+  font-size: 11.5px;
+  color: rgba(148, 163, 184, 0.88);
+  text-align: center;
+  padding: 8px 4px;
+}
+.spop-open-full-stats {
+  width: 100%;
+  justify-content: center;
+}
+
+/* AI 9,240-Round Benchmark Report Modal (`bm-*`) */
+.bm-modal-overlay {
+  z-index: 145;
+}
+.bm-modal {
+  width: min(1040px, 96vw);
+  max-height: 92dvh;
+  background: #0d1626;
+  border: 1px solid rgba(125, 211, 252, 0.26);
+  color: #f1f5f9;
+  display: flex;
+  flex-direction: column;
+}
+.bm-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(10, 19, 34, 0.86);
+  flex-wrap: wrap;
+}
+.bm-tab-btn {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 27, 46, 0.72);
+  color: rgba(203, 213, 225, 0.82);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.bm-tab-btn.is-active {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(14, 116, 144, 0.34);
+  color: #e0f2fe;
+}
+.bm-modal-body {
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.bm-meta-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(15, 27, 46, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 12px;
+  color: rgba(203, 213, 225, 0.86);
+}
+.bm-meta-strip b {
+  color: #fde68a;
+}
+.bm-table-wrap {
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(11, 21, 38, 0.86);
+}
+.bm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.bm-table th,
+.bm-table td {
+  padding: 9px 11px;
+  text-align: left;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  white-space: nowrap;
+}
+.bm-table th {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: rgba(148, 163, 184, 0.92);
+  background: rgba(15, 28, 49, 0.86);
+}
+.bm-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.bm-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 11.5px;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+.bm-rank.r-1 { background: rgba(251, 191, 36, 0.25); color: #fde68a; }
+.bm-rank.r-2 { background: rgba(226, 232, 240, 0.22); color: #f8fafc; }
+.bm-rank.r-3 { background: rgba(217, 119, 6, 0.26); color: #fdba74; }
+.bm-model-cell {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.bm-model-cell small {
+  color: rgba(148, 163, 184, 0.78);
+  font-size: 11px;
+}
+.bm-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-right: 4px;
+}
+.bm-ci {
+  display: block;
+  font-size: 10.5px;
+  color: rgba(148, 163, 184, 0.78);
+  font-weight: 500;
+}
+.bm-muted {
+  color: rgba(148, 163, 184, 0.78);
+}
+.bm-table .is-pos { color: #34d399; }
+.bm-table .is-neg { color: #fb7185; }
+.bm-table .is-gold { color: #f5b958; }
+.bm-h2h-table th,
+.bm-h2h-table td {
+  text-align: center;
+}
+.bm-h2h-table tbody th {
+  text-align: left;
+}
+.bm-h2h-self {
+  color: rgba(148, 163, 184, 0.45);
+}
+.bm-insights-card {
+  padding: 12px 15px;
+  border-radius: 10px;
+  background: rgba(15, 28, 49, 0.76);
+  border: 1px solid rgba(212, 175, 55, 0.22);
+}
+.bm-insights-card h4 {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  color: #fde68a;
+}
+.bm-insights-card ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: rgba(226, 232, 240, 0.88);
+  line-height: 1.5;
+}
+.bm-insights-card strong {
+  color: #fef3c7;
+}
+.bm-iframe {
+  width: 100%;
+  height: min(68dvh, 660px);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 10px;
+  background: #0b1120;
+}
+
+@media (max-width: 720px) {
+  .oms-grid-3 {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .oms-strip-bar,
+  .oms-len-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

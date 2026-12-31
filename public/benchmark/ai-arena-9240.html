@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>작연 MCR AI 아레나 리포트 · 20270101-040006_deep_1v3</title>
+<style>
+  :root {
+    --bg: #0b1120; --card: #111827; --card2: #1e293b; --text: #f1f5f9; --sub: #94a3b8;
+    --border: rgba(148,163,184,0.2); --pos: #4ade80; --neg: #f87171;
+  }
+  [data-theme="light"] {
+    --bg: #f8fafc; --card: #ffffff; --card2: #f1f5f9; --text: #0f172a; --sub: #475569;
+    --border: rgba(15,23,42,0.12); --pos: #15803d; --neg: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); padding: 24px 18px 56px; }
+  .wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+  .meta { font-size: 13px; color: var(--sub); }
+  .theme-btn { border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 7px 12px; border-radius: 9px; font-weight: 700; cursor: pointer; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; letter-spacing: -0.01em; }
+  .sub-note { font-size: 12px; color: var(--sub); margin: -6px 0 12px; }
+  .insights { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.5; }
+  .elo-list { display: flex; flex-direction: column; gap: 10px; }
+  .elo-row { display: grid; grid-template-columns: 185px minmax(180px, 1fr) 175px; align-items: center; gap: 12px; }
+  .elo-lbl { display: flex; align-items: center; gap: 7px; font-size: 13.5px; }
+  .rank-num { width: 22px; font-weight: 800; color: var(--sub); }
+  .elo-val { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 800; }
+  .elo-track { position: relative; height: 22px; border-radius: 999px; background: var(--card2); border: 1px solid var(--border); }
+  .elo-ref { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--sub); opacity: 0.45; }
+  .elo-ci { position: absolute; top: 7px; height: 8px; border-radius: 999px; opacity: 0.42; }
+  .elo-dot { position: absolute; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; border: 2px solid var(--card); }
+  .elo-pts { text-align: right; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .elo-pts small { font-weight: 500; color: var(--sub); }
+  .pos { color: var(--pos); } .neg { color: var(--neg); }
+  .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 3px; flex-shrink: 0; margin-right: 6px; vertical-align: middle; }
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 7px; border: 1px solid var(--border); text-align: center; white-space: nowrap; }
+  tbody th { text-align: left; padding-left: 10px; background: var(--card2); font-weight: 700; }
+  thead th { background: var(--card2); font-weight: 800; }
+  td.diag { background: rgba(148,163,184,0.08); color: var(--sub); }
+  td small { display: block; font-size: 10.5px; opacity: 0.78; margin-top: 2px; }
+  .stars { color: #facc15; margin-left: 2px; font-weight: 900; }
+  .row-avg { background: var(--card2); }
+  @media (max-width: 720px) { .elo-row { grid-template-columns: 1fr; gap: 4px; } .elo-pts { text-align: left; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <h1>작연(雀宴) 고급 이상 7종 MCR AI 벤치마크 아레나</h1>
+      <div class="meta">Run <b>20270101-040006_deep_1v3</b> · 프리셋 <b>deep</b> · 상성 <b>1v3</b> · 총 <b>9,240국</b> (2,310 복식 패산)</div>
+    </div>
+    <button class="theme-btn" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme==='light'?'dark':'light'">라이트/다크 전환</button>
+  </div>
+
+  <section class="card">
+    <h2>핵심 인사이트</h2>
+    <ul class="insights"><li>종합 1위: <b>Aug-BC</b> (공식 16국 일장전 평균 <b>2.46 MP</b> (4·2·1·0 기준 1.75, 1위율 41.4%), 국당 +4.75점, 일장전 평균 +75.9점, Elo 1564)</li><li>1~2위 격차 (Aug-BC vs KDens-S0): 공유 4인 패산 기준 국당 -0.04점 (오차범위 내 박빙, p=0.978)</li><li>최상위↔최하위 격차 (Aug-BC vs FieldClone): 일장전(16국) 환산 약 177.4점 차이</li><li>가장 압도적인 상성 (1v3): <b>KDens-S0 → FieldClone</b> (국당 +11.44점, 패산 승률 80.0%)</li><li>가장 힘든 상성 (1v3): <b>FieldClone → Aug-BC</b> (국당 -9.10점, 패산 승률 20.0%)</li><li>기풍 극단: 최고 화료율 <b>Aug-BC</b> (29.5%) · 최저 방총률 <b>Arthals20</b> (16.2%) · 최고 평균 역점 <b>FieldClone</b> (14.2점) · 최고 추론 속도 <b>Aug-BC</b> (12.3ms/수)</li></ul>
+  </section>
+
+  <section class="card">
+    <h2>1. 전반적 종합 서열 · 16국 가상 일장전 공식 4·2·1·0 표준점수(MP) &amp; Elo (Stage 1 · 245 일장전 / 4,200국)</h2>
+    <p class="sub-note">국표 룰북 제9조 3.9.2 · 제10조 3.10.1 기준(1위 4점 · 2위 2점 · 3위 1점 · 4위 0점, 평균 1.75 MP). 가로 막대는 Plackett-Luce Elo 95% 신뢰구간입니다.</p>
+    <div class="elo-list">
+        <div class="elo-row">
+          <div class="elo-lbl">
+            <span class="rank-num">#1</span>
+            <i class="swatch" style="background:#ec4899"></i>
+            <strong>Aug-BC</strong>
+            <span class="elo-val">1564</span>
+          </div>
+          <div class="elo-track">
+            <span class="elo-ref" style="left:51.8%"></span>
+            <span class="elo-ci" style="left:69.4%;width:15.0%;background:#ec4899"></span>
+            <span class="elo-dot" style="left:77.5%;background:#ec4899"></span>
+          </div>
+          <div class="elo-pts pos">
+            <b>2.46 MP</b> <small>(1위 41% · +72점/16국)</small>
+          </div>
+        </div>
+      
+        <div class="elo-row">
+          <div class="elo-lbl">
+            <span class="rank-num">#2</span>
+            <i class="swatch" style="background:#f59e0b"></i>
+            <strong>KDens-S0</strong>
+            <span class="elo-val">1550</span>
+          </div>
+          <div class="elo-track">
+            <span class="elo-ref" style="left:51.8%"></span>
+            <span class="elo-ci" style="left:64.3%;width:14.8%;background:#f59e0b"></span>
+            <span class="elo-dot" style="left:71.8%;background:#f59e0b"></span>
+          </div>
+          <div class="elo-pts pos">
+            <b>2.46 MP</b> <small>(1위 42% · +70점/16국)</small>
+          </div>
+        </div>
+      
+        <div class="elo-row">
+          <div class="elo-lbl">
+            <span class="rank-num">#3</span>
+            <i class="swatch" style="background:#ef4444"></i>
+            <strong>KDens3</strong>
+            <span class="elo-val">1567</span>
+          </div>
+          <div class="elo-track">
+            <span class="elo-ref" style="left:51.8%"></span>
+            <span class="elo-ci" style="left:72.0%;width:15.0%;background:#ef4444"></span>
+            <span class="elo-dot" style="left:78.7%;background:#ef4444"></span>
+          </div>
+          <div class="elo-pts pos">
+            <b>2.36 MP</b> <small>(1위 36% · +58점/16국)</small>
+          </div>
+        </div>
+      
+        <div class="elo-row">
+          <div class="elo-lbl">
+            <span class="rank-num">#4</span>
+            <i class="swatch" style="background:#0ea5e9"></i>
+            <strong>Arthals20</strong>
+            <span class="elo-val">1499</span>
+          </div>
+          <div class="elo-track">
+            <span class="elo-ref" style="left:51.8%"></span>
+            <span class="elo-ci" style="left:44.2%;width:15.5%;background:#0ea5e9"></span>
+            <span class="elo-dot" style="left:51.6%;background:#0ea5e9"></span>
+          </div>
+          <div class="elo-pts neg">
+            <b>1.70 MP</b> <small>(1위 19% · +2점/16국)</small>
+          </div>
+        </div>
+      
+        <div class="elo-row">
+          <div class="elo-lbl">
+            <span class="rank-num">#5</span>
+            <i class="swatch" style="background:#6366f1"></i>
+            <strong>Mars-BC</strong>
+            <span class="elo-val">1499</span>
+          </div>
+          <div class="elo-track">
+            <span class="elo-ref" style="left:51.8%"></span>
+            <span class="elo-ci" style="left:44.6%;width:13.8%;background:#6366f1"></span>
+            <span class="elo-dot" style="left:51.3%;background:#6366f1"></span>
+          </div>
+          <div class="elo-pts neg">
+            <b>1.60 MP</b> <small>(1위 18% · -12점/16국)</small>
+          </div>
+        </div>
+      
+        <div class="elo-row">
+          <div class="elo-lbl">
+            <span class="rank-num">#6</span>
+            <i class="swatch" style="background:#a855f7"></i>
+            <strong>Mars-PPO</strong>
+            <span class="elo-val">1411</span>
+          </div>
+          <div class="elo-track">
+            <span class="elo-ref" style="left:51.8%"></span>
+            <span class="elo-ci" style="left:8.0%;width:15.1%;background:#a855f7"></span>
+            <span class="elo-dot" style="left:16.0%;background:#a855f7"></span>
+          </div>
+          <div class="elo-pts neg">
+            <b>0.90 MP</b> <small>(1위 11% · -91점/16국)</small>
+          </div>
+        </div>
+      
+        <div class="elo-row">
+          <div class="elo-lbl">
+            <span class="rank-num">#7</span>
+            <i class="swatch" style="background:#14b8a6"></i>
+            <strong>FieldClone</strong>
+            <span class="elo-val">1411</span>
+          </div>
+          <div class="elo-track">
+            <span class="elo-ref" style="left:51.8%"></span>
+            <span class="elo-ci" style="left:9.0%;width:14.4%;background:#14b8a6"></span>
+            <span class="elo-dot" style="left:16.1%;background:#14b8a6"></span>
+          </div>
+          <div class="elo-pts neg">
+            <b>0.78 MP</b> <small>(1위 7% · -99점/16국)</small>
+          </div>
+        </div>
+      </div>
+  </section>
+
+  <section class="card">
+    <h2>2. 7×7 상성 히트맵 (Stage 2 · 1v3 · 5,040국)</h2>
+    <p class="sub-note">각 셀은 <b>행(A) 1명 vs 열(B) 3명</b> 복식전에서의 A 국당 평균 득실과 패산 승률입니다. (마우스 호버로 95% CI·p값 확인)</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>행(A) \ 열(B)</th><th>Aug</th><th>KS0</th><th>KD3</th><th>Ar2</th><th>MBC</th><th>MPO</th><th>FC</th><th>평균</th></tr></thead>
+        <tbody><tr><th><i class="swatch" style="background:#ec4899"></i>Aug-BC</th><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.14)" title="Aug-BC vs KDens-S0 (30패산 120국)
+국당 +0.75점 (95% CI [-2.88, +4.13], p=0.657)
+16국 일장전 (7회): 평균 2.21 MP (기준 1.75, 95% CI [0.93, 3.43])
+패산 승률 56.7% · 평균 2.42위"><b>+0.75</b><small>2.21 MP</small></td><td style="background:rgba(239, 68, 68, 0.21)" title="Aug-BC vs KDens3 (30패산 120국)
+국당 -1.67점 (95% CI [-4.24, +0.83], p=0.192)
+16국 일장전 (7회): 평균 1.57 MP (기준 1.75, 95% CI [0.71, 2.57])
+패산 승률 40.0% · 평균 2.58위"><b>-1.67</b><small>1.57 MP</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="Aug-BC vs Arthals20 (30패산 120국)
+국당 +10.26점 (95% CI [+4.17, +16.32], p=0.001)
+16국 일장전 (7회): 평균 3.71 MP (기준 1.75, 95% CI [3.14, 4.00])
+패산 승률 73.3% · 평균 2.25위"><b>+10.26</b><span class="stars">***</span><small>3.71 MP</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="Aug-BC vs Mars-BC (30패산 120국)
+국당 +6.03점 (95% CI [+1.27, +11.03], p=0.011)
+16국 일장전 (7회): 평균 3.14 MP (기준 1.75, 95% CI [2.29, 3.71])
+패산 승률 66.7% · 평균 2.41위"><b>+6.03</b><span class="stars">*</span><small>3.14 MP</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="Aug-BC vs Mars-PPO (30패산 120국)
+국당 +9.29점 (95% CI [+3.00, +16.19], p=0.005)
+16국 일장전 (7회): 평균 2.71 MP (기준 1.75, 95% CI [1.43, 3.71])
+패산 승률 65.0% · 평균 2.28위"><b>+9.29</b><span class="stars">**</span><small>2.71 MP</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="Aug-BC vs FieldClone (30패산 120국)
+국당 +8.32점 (95% CI [+2.32, +14.82], p=0.005)
+16국 일장전 (7회): 평균 3.43 MP (기준 1.75, 95% CI [2.86, 4.00])
+패산 승률 63.3% · 평균 2.19위"><b>+8.32</b><span class="stars">**</span><small>3.43 MP</small></td><td class="row-avg pos"><b>+5.50</b></td></tr><tr><th><i class="swatch" style="background:#f59e0b"></i>KDens-S0</th><td style="background:rgba(239, 68, 68, 0.09)" title="KDens-S0 vs Aug-BC (30패산 120국)
+국당 -0.16점 (95% CI [-2.31, +2.02], p=0.894)
+16국 일장전 (7회): 평균 1.57 MP (기준 1.75, 95% CI [0.86, 2.43])
+패산 승률 51.7% · 평균 2.52위"><b>-0.16</b><small>1.57 MP</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.12)" title="KDens-S0 vs KDens3 (30패산 120국)
+국당 +0.49점 (95% CI [-0.71, +1.66], p=0.408)
+16국 일장전 (7회): 평균 2.25 MP (기준 1.75, 95% CI [1.36, 3.14])
+패산 승률 61.7% · 평균 2.50위"><b>+0.49</b><small>2.25 MP</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="KDens-S0 vs Arthals20 (30패산 120국)
+국당 +5.50점 (95% CI [+0.53, +10.87], p=0.028)
+16국 일장전 (7회): 평균 2.86 MP (기준 1.75, 95% CI [1.71, 3.71])
+패산 승률 63.3% · 평균 2.35위"><b>+5.50</b><span class="stars">*</span><small>2.86 MP</small></td><td style="background:rgba(34, 197, 94, 0.50)" title="KDens-S0 vs Mars-BC (30패산 120국)
+국당 +5.30점 (95% CI [+1.13, +9.47], p=0.014)
+16국 일장전 (7회): 평균 3.29 MP (기준 1.75, 95% CI [2.43, 4.00])
+패산 승률 61.7% · 평균 2.26위"><b>+5.30</b><span class="stars">*</span><small>3.29 MP</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="KDens-S0 vs Mars-PPO (30패산 120국)
+국당 +5.97점 (95% CI [+1.57, +10.46], p=0.005)
+16국 일장전 (7회): 평균 2.29 MP (기준 1.75, 95% CI [1.43, 3.14])
+패산 승률 61.7% · 평균 2.27위"><b>+5.97</b><span class="stars">**</span><small>2.29 MP</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="KDens-S0 vs FieldClone (30패산 120국)
+국당 +11.44점 (95% CI [+6.30, +16.82], p=0.000)
+16국 일장전 (7회): 평균 4.00 MP (기준 1.75, 95% CI [4.00, 4.00])
+패산 승률 80.0% · 평균 2.26위"><b>+11.44</b><span class="stars">***</span><small>4.00 MP</small></td><td class="row-avg pos"><b>+4.76</b></td></tr><tr><th><i class="swatch" style="background:#ef4444"></i>KDens3</th><td style="background:rgba(239, 68, 68, 0.37)" title="KDens3 vs Aug-BC (30패산 120국)
+국당 -3.66점 (95% CI [-6.53, -0.68], p=0.018)
+16국 일장전 (7회): 평균 1.14 MP (기준 1.75, 95% CI [0.43, 1.71])
+패산 승률 25.0% · 평균 2.61위"><b>-3.66</b><span class="stars">*</span><small>1.14 MP</small></td><td style="background:rgba(239, 68, 68, 0.21)" title="KDens3 vs KDens-S0 (30패산 120국)
+국당 -1.63점 (95% CI [-4.01, +0.35], p=0.117)
+16국 일장전 (7회): 평균 1.29 MP (기준 1.75, 95% CI [0.29, 2.57])
+패산 승률 41.7% · 평균 2.54위"><b>-1.63</b><small>1.29 MP</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.46)" title="KDens3 vs Arthals20 (30패산 120국)
+국당 +4.70점 (95% CI [-0.13, +10.03], p=0.060)
+16국 일장전 (7회): 평균 2.86 MP (기준 1.75, 95% CI [1.71, 4.00])
+패산 승률 55.0% · 평균 2.42위"><b>+4.70</b><small>2.86 MP</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="KDens3 vs Mars-BC (30패산 120국)
+국당 +8.89점 (95% CI [+2.84, +15.30], p=0.002)
+16국 일장전 (7회): 평균 2.86 MP (기준 1.75, 95% CI [1.86, 3.71])
+패산 승률 56.7% · 평균 2.20위"><b>+8.89</b><span class="stars">**</span><small>2.86 MP</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="KDens3 vs Mars-PPO (30패산 120국)
+국당 +10.92점 (95% CI [+5.11, +16.59], p=0.001)
+16국 일장전 (7회): 평균 3.00 MP (기준 1.75, 95% CI [1.71, 4.00])
+패산 승률 75.0% · 평균 2.14위"><b>+10.92</b><span class="stars">***</span><small>3.00 MP</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="KDens3 vs FieldClone (30패산 120국)
+국당 +6.11점 (95% CI [+1.41, +10.59], p=0.011)
+16국 일장전 (7회): 평균 2.71 MP (기준 1.75, 95% CI [1.43, 3.71])
+패산 승률 66.7% · 평균 2.25위"><b>+6.11</b><span class="stars">*</span><small>2.71 MP</small></td><td class="row-avg pos"><b>+4.22</b></td></tr><tr><th><i class="swatch" style="background:#0ea5e9"></i>Arthals20</th><td style="background:rgba(239, 68, 68, 0.26)" title="Arthals20 vs Aug-BC (30패산 120국)
+국당 -2.21점 (95% CI [-5.99, +1.98], p=0.280)
+16국 일장전 (7회): 평균 1.14 MP (기준 1.75, 95% CI [0.43, 1.86])
+패산 승률 48.3% · 평균 2.51위"><b>-2.21</b><small>1.14 MP</small></td><td style="background:rgba(239, 68, 68, 0.16)" title="Arthals20 vs KDens-S0 (30패산 120국)
+국당 -1.02점 (95% CI [-4.92, +2.81], p=0.600)
+16국 일장전 (7회): 평균 1.71 MP (기준 1.75, 95% CI [0.86, 2.57])
+패산 승률 46.7% · 평균 2.54위"><b>-1.02</b><small>1.71 MP</small></td><td style="background:rgba(239, 68, 68, 0.49)" title="Arthals20 vs KDens3 (30패산 120국)
+국당 -5.10점 (95% CI [-9.03, -1.23], p=0.011)
+16국 일장전 (7회): 평균 0.57 MP (기준 1.75, 95% CI [0.14, 1.14])
+패산 승률 40.0% · 평균 2.65위"><b>-5.10</b><span class="stars">*</span><small>0.57 MP</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.20)" title="Arthals20 vs Mars-BC (30패산 120국)
+국당 +1.52점 (95% CI [-3.98, +7.55], p=0.611)
+16국 일장전 (7회): 평균 2.50 MP (기준 1.75, 95% CI [1.50, 3.50])
+패산 승률 50.0% · 평균 2.54위"><b>+1.52</b><small>2.50 MP</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="Arthals20 vs Mars-PPO (30패산 120국)
+국당 +7.47점 (95% CI [+3.24, +11.87], p=0.001)
+16국 일장전 (7회): 평균 2.86 MP (기준 1.75, 95% CI [2.29, 3.71])
+패산 승률 71.7% · 평균 2.30위"><b>+7.47</b><span class="stars">**</span><small>2.86 MP</small></td><td style="background:rgba(34, 197, 94, 0.38)" title="Arthals20 vs FieldClone (30패산 120국)
+국당 +3.74점 (95% CI [-0.47, +8.11], p=0.087)
+16국 일장전 (7회): 평균 2.71 MP (기준 1.75, 95% CI [1.86, 3.57])
+패산 승률 61.7% · 평균 2.32위"><b>+3.74</b><small>2.71 MP</small></td><td class="row-avg pos"><b>+0.73</b></td></tr><tr><th><i class="swatch" style="background:#6366f1"></i>Mars-BC</th><td style="background:rgba(239, 68, 68, 0.33)" title="Mars-BC vs Aug-BC (30패산 120국)
+국당 -3.10점 (95% CI [-7.24, +1.17], p=0.163)
+16국 일장전 (7회): 평균 0.86 MP (기준 1.75, 95% CI [0.29, 1.43])
+패산 승률 36.7% · 평균 2.54위"><b>-3.10</b><small>0.86 MP</small></td><td style="background:rgba(239, 68, 68, 0.44)" title="Mars-BC vs KDens-S0 (30패산 120국)
+국당 -4.49점 (95% CI [-8.50, -0.16], p=0.043)
+16국 일장전 (7회): 평균 1.00 MP (기준 1.75, 95% CI [0.29, 1.71])
+패산 승률 38.3% · 평균 2.63위"><b>-4.49</b><span class="stars">*</span><small>1.00 MP</small></td><td style="background:rgba(239, 68, 68, 0.42)" title="Mars-BC vs KDens3 (30패산 120국)
+국당 -4.30점 (95% CI [-9.12, +0.48], p=0.077)
+16국 일장전 (7회): 평균 1.43 MP (기준 1.75, 95% CI [0.29, 2.71])
+패산 승률 40.0% · 평균 2.60위"><b>-4.30</b><small>1.43 MP</small></td><td style="background:rgba(34, 197, 94, 0.27)" title="Mars-BC vs Arthals20 (30패산 120국)
+국당 +2.42점 (95% CI [-2.40, +7.42], p=0.360)
+16국 일장전 (7회): 평균 2.71 MP (기준 1.75, 95% CI [1.57, 3.71])
+패산 승률 58.3% · 평균 2.38위"><b>+2.42</b><small>2.71 MP</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.52)" title="Mars-BC vs Mars-PPO (30패산 120국)
+국당 +6.78점 (95% CI [+2.53, +11.14], p=0.002)
+16국 일장전 (7회): 평균 3.14 MP (기준 1.75, 95% CI [2.29, 4.00])
+패산 승률 63.3% · 평균 2.38위"><b>+6.78</b><span class="stars">**</span><small>3.14 MP</small></td><td style="background:rgba(34, 197, 94, 0.39)" title="Mars-BC vs FieldClone (30패산 120국)
+국당 +3.82점 (95% CI [-1.22, +8.93], p=0.140)
+16국 일장전 (7회): 평균 2.71 MP (기준 1.75, 95% CI [1.86, 3.57])
+패산 승률 56.7% · 평균 2.32위"><b>+3.82</b><small>2.71 MP</small></td><td class="row-avg pos"><b>+0.19</b></td></tr><tr><th><i class="swatch" style="background:#a855f7"></i>Mars-PPO</th><td style="background:rgba(239, 68, 68, 0.52)" title="Mars-PPO vs Aug-BC (30패산 120국)
+국당 -5.47점 (95% CI [-9.03, -2.02], p=0.002)
+16국 일장전 (7회): 평균 0.43 MP (기준 1.75, 95% CI [0.14, 0.86])
+패산 승률 36.7% · 평균 2.66위"><b>-5.47</b><span class="stars">**</span><small>0.43 MP</small></td><td style="background:rgba(239, 68, 68, 0.52)" title="Mars-PPO vs KDens-S0 (30패산 120국)
+국당 -7.58점 (95% CI [-11.33, -3.74], p=0.000)
+16국 일장전 (7회): 평균 0.29 MP (기준 1.75, 95% CI [0.00, 0.71])
+패산 승률 23.3% · 평균 2.75위"><b>-7.58</b><span class="stars">***</span><small>0.29 MP</small></td><td style="background:rgba(239, 68, 68, 0.52)" title="Mars-PPO vs KDens3 (30패산 120국)
+국당 -8.38점 (95% CI [-12.63, -4.27], p=0.000)
+16국 일장전 (7회): 평균 0.14 MP (기준 1.75, 95% CI [0.00, 0.43])
+패산 승률 26.7% · 평균 2.74위"><b>-8.38</b><span class="stars">***</span><small>0.14 MP</small></td><td style="background:rgba(239, 68, 68, 0.34)" title="Mars-PPO vs Arthals20 (30패산 120국)
+국당 -3.26점 (95% CI [-6.42, -0.26], p=0.031)
+16국 일장전 (7회): 평균 0.43 MP (기준 1.75, 95% CI [0.14, 0.86])
+패산 승률 33.3% · 평균 2.58위"><b>-3.26</b><span class="stars">*</span><small>0.43 MP</small></td><td style="background:rgba(239, 68, 68, 0.45)" title="Mars-PPO vs Mars-BC (30패산 120국)
+국당 -4.66점 (95% CI [-8.19, -0.93], p=0.019)
+16국 일장전 (7회): 평균 1.29 MP (기준 1.75, 95% CI [0.43, 2.29])
+패산 승률 23.3% · 평균 2.63위"><b>-4.66</b><span class="stars">*</span><small>1.29 MP</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.45)" title="Mars-PPO vs FieldClone (30패산 120국)
+국당 +4.67점 (95% CI [-0.93, +10.63], p=0.109)
+16국 일장전 (7회): 평균 2.86 MP (기준 1.75, 95% CI [1.71, 3.71])
+패산 승률 60.0% · 평균 2.39위"><b>+4.67</b><small>2.86 MP</small></td><td class="row-avg neg"><b>-4.11</b></td></tr><tr><th><i class="swatch" style="background:#14b8a6"></i>FieldClone</th><td style="background:rgba(239, 68, 68, 0.52)" title="FieldClone vs Aug-BC (30패산 120국)
+국당 -9.10점 (95% CI [-12.72, -5.29], p=0.000)
+16국 일장전 (7회): 평균 0.14 MP (기준 1.75, 95% CI [0.00, 0.43])
+패산 승률 20.0% · 평균 2.75위"><b>-9.10</b><span class="stars">***</span><small>0.14 MP</small></td><td style="background:rgba(239, 68, 68, 0.52)" title="FieldClone vs KDens-S0 (30패산 120국)
+국당 -8.84점 (95% CI [-12.57, -4.25], p=0.000)
+16국 일장전 (7회): 평균 0.71 MP (기준 1.75, 95% CI [0.00, 1.86])
+패산 승률 11.7% · 평균 2.77위"><b>-8.84</b><span class="stars">***</span><small>0.71 MP</small></td><td style="background:rgba(239, 68, 68, 0.52)" title="FieldClone vs KDens3 (30패산 120국)
+국당 -5.59점 (95% CI [-8.60, -2.59], p=0.000)
+16국 일장전 (7회): 평균 1.00 MP (기준 1.75, 95% CI [0.29, 2.14])
+패산 승률 31.7% · 평균 2.70위"><b>-5.59</b><span class="stars">***</span><small>1.00 MP</small></td><td style="background:rgba(239, 68, 68, 0.43)" title="FieldClone vs Arthals20 (30패산 120국)
+국당 -4.36점 (95% CI [-8.09, -0.68], p=0.021)
+16국 일장전 (7회): 평균 1.00 MP (기준 1.75, 95% CI [0.14, 2.14])
+패산 승률 35.0% · 평균 2.70위"><b>-4.36</b><span class="stars">*</span><small>1.00 MP</small></td><td style="background:rgba(239, 68, 68, 0.44)" title="FieldClone vs Mars-BC (30패산 120국)
+국당 -4.45점 (95% CI [-8.84, +0.65], p=0.089)
+16국 일장전 (7회): 평균 1.00 MP (기준 1.75, 95% CI [0.43, 1.57])
+패산 승률 26.7% · 평균 2.69위"><b>-4.45</b><small>1.00 MP</small></td><td style="background:rgba(239, 68, 68, 0.46)" title="FieldClone vs Mars-PPO (30패산 120국)
+국당 -4.77점 (95% CI [-8.92, -0.61], p=0.027)
+16국 일장전 (7회): 평균 0.57 MP (기준 1.75, 95% CI [0.14, 1.14])
+패산 승률 26.7% · 평균 2.71위"><b>-4.77</b><span class="stars">*</span><small>0.57 MP</small></td><td class="diag">—</td><td class="row-avg neg"><b>-6.18</b></td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. 7×7 직격(론) 매트릭스 (행 A가 열 B에게 론으로 따낸 횟수 · 공유 100국당 비율)</h2>
+    <p class="sub-note">초록색이 진할수록 반대 방향(B→A)보다 A→B 직격 비율이 높습니다.</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>화료(A) \ 방총(B)</th><th>Aug</th><th>KS0</th><th>KD3</th><th>Ar2</th><th>MBC</th><th>MPO</th><th>FC</th></tr></thead>
+        <tbody><tr><th><i class="swatch" style="background:#ec4899"></i>Aug-BC</th><td class="diag">—</td><td style="background:rgba(239, 68, 68, 0.09)" title="Aug-BC → KDens-S0 직격 론 136회 (총 2987점, 공유 1440국)
+반대 방향(KDens-S0 → Aug-BC): 137회"><b>136</b><small>9.4%</small></td><td style="background:rgba(239, 68, 68, 0.22)" title="Aug-BC → KDens3 직격 론 126회 (총 2810점, 공유 1440국)
+반대 방향(KDens3 → Aug-BC): 144회"><b>126</b><small>8.8%</small></td><td style="background:rgba(34, 197, 94, 0.25)" title="Aug-BC → Arthals20 직격 론 118회 (총 2672점, 공유 1440국)
+반대 방향(Arthals20 → Aug-BC): 96회"><b>118</b><small>8.2%</small></td><td style="background:rgba(34, 197, 94, 0.39)" title="Aug-BC → Mars-BC 직격 론 135회 (총 3128점, 공유 1440국)
+반대 방향(Mars-BC → Aug-BC): 95회"><b>135</b><small>9.4%</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="Aug-BC → Mars-PPO 직격 론 153회 (총 3572점, 공유 1440국)
+반대 방향(Mars-PPO → Aug-BC): 75회"><b>153</b><small>10.6%</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="Aug-BC → FieldClone 직격 론 175회 (총 4008점, 공유 1440국)
+반대 방향(FieldClone → Aug-BC): 62회"><b>175</b><small>12.2%</small></td></tr><tr><th><i class="swatch" style="background:#f59e0b"></i>KDens-S0</th><td style="background:rgba(34, 197, 94, 0.09)" title="KDens-S0 → Aug-BC 직격 론 137회 (총 3050점, 공유 1440국)
+반대 방향(Aug-BC → KDens-S0): 136회"><b>137</b><small>9.5%</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.13)" title="KDens-S0 → KDens3 직격 론 132회 (총 2958점, 공유 1440국)
+반대 방향(KDens3 → KDens-S0): 126회"><b>132</b><small>9.2%</small></td><td style="background:rgba(34, 197, 94, 0.26)" title="KDens-S0 → Arthals20 직격 론 128회 (총 2824점, 공유 1440국)
+반대 방향(Arthals20 → KDens-S0): 104회"><b>128</b><small>8.9%</small></td><td style="background:rgba(34, 197, 94, 0.32)" title="KDens-S0 → Mars-BC 직격 론 139회 (총 3167점, 공유 1440국)
+반대 방향(Mars-BC → KDens-S0): 108회"><b>139</b><small>9.7%</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="KDens-S0 → Mars-PPO 직격 론 152회 (총 3341점, 공유 1440국)
+반대 방향(Mars-PPO → KDens-S0): 68회"><b>152</b><small>10.6%</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="KDens-S0 → FieldClone 직격 론 135회 (총 3242점, 공유 1440국)
+반대 방향(FieldClone → KDens-S0): 74회"><b>135</b><small>9.4%</small></td></tr><tr><th><i class="swatch" style="background:#ef4444"></i>KDens3</th><td style="background:rgba(34, 197, 94, 0.22)" title="KDens3 → Aug-BC 직격 론 144회 (총 3260점, 공유 1440국)
+반대 방향(Aug-BC → KDens3): 126회"><b>144</b><small>10.0%</small></td><td style="background:rgba(239, 68, 68, 0.13)" title="KDens3 → KDens-S0 직격 론 126회 (총 2940점, 공유 1440국)
+반대 방향(KDens-S0 → KDens3): 132회"><b>126</b><small>8.8%</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.41)" title="KDens3 → Arthals20 직격 론 150회 (총 3199점, 공유 1440국)
+반대 방향(Arthals20 → KDens3): 107회"><b>150</b><small>10.4%</small></td><td style="background:rgba(34, 197, 94, 0.36)" title="KDens3 → Mars-BC 직격 론 138회 (총 2940점, 공유 1440국)
+반대 방향(Mars-BC → KDens3): 102회"><b>138</b><small>9.6%</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="KDens3 → Mars-PPO 직격 론 150회 (총 3407점, 공유 1440국)
+반대 방향(Mars-PPO → KDens3): 69회"><b>150</b><small>10.4%</small></td><td style="background:rgba(34, 197, 94, 0.52)" title="KDens3 → FieldClone 직격 론 150회 (총 3445점, 공유 1440국)
+반대 방향(FieldClone → KDens3): 67회"><b>150</b><small>10.4%</small></td></tr><tr><th><i class="swatch" style="background:#0ea5e9"></i>Arthals20</th><td style="background:rgba(239, 68, 68, 0.25)" title="Arthals20 → Aug-BC 직격 론 96회 (총 2142점, 공유 1440국)
+반대 방향(Aug-BC → Arthals20): 118회"><b>96</b><small>6.7%</small></td><td style="background:rgba(239, 68, 68, 0.26)" title="Arthals20 → KDens-S0 직격 론 104회 (총 2333점, 공유 1440국)
+반대 방향(KDens-S0 → Arthals20): 128회"><b>104</b><small>7.2%</small></td><td style="background:rgba(239, 68, 68, 0.41)" title="Arthals20 → KDens3 직격 론 107회 (총 2493점, 공유 1440국)
+반대 방향(KDens3 → Arthals20): 150회"><b>107</b><small>7.4%</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.08)" title="Arthals20 → Mars-BC 직격 론 96회 (총 2221점, 공유 1440국)
+반대 방향(Mars-BC → Arthals20): 96회"><b>96</b><small>6.7%</small></td><td style="background:rgba(34, 197, 94, 0.42)" title="Arthals20 → Mars-PPO 직격 론 122회 (총 2793점, 공유 1440국)
+반대 방향(Mars-PPO → Arthals20): 78회"><b>122</b><small>8.5%</small></td><td style="background:rgba(34, 197, 94, 0.46)" title="Arthals20 → FieldClone 직격 론 117회 (총 2721점, 공유 1440국)
+반대 방향(FieldClone → Arthals20): 67회"><b>117</b><small>8.1%</small></td></tr><tr><th><i class="swatch" style="background:#6366f1"></i>Mars-BC</th><td style="background:rgba(239, 68, 68, 0.39)" title="Mars-BC → Aug-BC 직격 론 95회 (총 2313점, 공유 1440국)
+반대 방향(Aug-BC → Mars-BC): 135회"><b>95</b><small>6.6%</small></td><td style="background:rgba(239, 68, 68, 0.32)" title="Mars-BC → KDens-S0 직격 론 108회 (총 2563점, 공유 1440국)
+반대 방향(KDens-S0 → Mars-BC): 139회"><b>108</b><small>7.5%</small></td><td style="background:rgba(239, 68, 68, 0.36)" title="Mars-BC → KDens3 직격 론 102회 (총 2374점, 공유 1440국)
+반대 방향(KDens3 → Mars-BC): 138회"><b>102</b><small>7.1%</small></td><td style="background:rgba(34, 197, 94, 0.08)" title="Mars-BC → Arthals20 직격 론 96회 (총 2193점, 공유 1440국)
+반대 방향(Arthals20 → Mars-BC): 96회"><b>96</b><small>6.7%</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.38)" title="Mars-BC → Mars-PPO 직격 론 98회 (총 2331점, 공유 1440국)
+반대 방향(Mars-PPO → Mars-BC): 59회"><b>98</b><small>6.8%</small></td><td style="background:rgba(34, 197, 94, 0.35)" title="Mars-BC → FieldClone 직격 론 101회 (총 2363점, 공유 1440국)
+반대 방향(FieldClone → Mars-BC): 66회"><b>101</b><small>7.0%</small></td></tr><tr><th><i class="swatch" style="background:#a855f7"></i>Mars-PPO</th><td style="background:rgba(239, 68, 68, 0.52)" title="Mars-PPO → Aug-BC 직격 론 75회 (총 1699점, 공유 1440국)
+반대 방향(Aug-BC → Mars-PPO): 153회"><b>75</b><small>5.2%</small></td><td style="background:rgba(239, 68, 68, 0.52)" title="Mars-PPO → KDens-S0 직격 론 68회 (총 1576점, 공유 1440국)
+반대 방향(KDens-S0 → Mars-PPO): 152회"><b>68</b><small>4.7%</small></td><td style="background:rgba(239, 68, 68, 0.52)" title="Mars-PPO → KDens3 직격 론 69회 (총 1745점, 공유 1440국)
+반대 방향(KDens3 → Mars-PPO): 150회"><b>69</b><small>4.8%</small></td><td style="background:rgba(239, 68, 68, 0.42)" title="Mars-PPO → Arthals20 직격 론 78회 (총 1795점, 공유 1440국)
+반대 방향(Arthals20 → Mars-PPO): 122회"><b>78</b><small>5.4%</small></td><td style="background:rgba(239, 68, 68, 0.38)" title="Mars-PPO → Mars-BC 직격 론 59회 (총 1336점, 공유 1440국)
+반대 방향(Mars-BC → Mars-PPO): 98회"><b>59</b><small>4.1%</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.29)" title="Mars-PPO → FieldClone 직격 론 88회 (총 2015점, 공유 1440국)
+반대 방향(FieldClone → Mars-PPO): 61회"><b>88</b><small>6.1%</small></td></tr><tr><th><i class="swatch" style="background:#14b8a6"></i>FieldClone</th><td style="background:rgba(239, 68, 68, 0.52)" title="FieldClone → Aug-BC 직격 론 62회 (총 1421점, 공유 1440국)
+반대 방향(Aug-BC → FieldClone): 175회"><b>62</b><small>4.3%</small></td><td style="background:rgba(239, 68, 68, 0.52)" title="FieldClone → KDens-S0 직격 론 74회 (총 1671점, 공유 1440국)
+반대 방향(KDens-S0 → FieldClone): 135회"><b>74</b><small>5.1%</small></td><td style="background:rgba(239, 68, 68, 0.52)" title="FieldClone → KDens3 직격 론 67회 (총 1564점, 공유 1440국)
+반대 방향(KDens3 → FieldClone): 150회"><b>67</b><small>4.7%</small></td><td style="background:rgba(239, 68, 68, 0.46)" title="FieldClone → Arthals20 직격 론 67회 (총 1560점, 공유 1440국)
+반대 방향(Arthals20 → FieldClone): 117회"><b>67</b><small>4.7%</small></td><td style="background:rgba(239, 68, 68, 0.35)" title="FieldClone → Mars-BC 직격 론 66회 (총 1629점, 공유 1440국)
+반대 방향(Mars-BC → FieldClone): 101회"><b>66</b><small>4.6%</small></td><td style="background:rgba(239, 68, 68, 0.29)" title="FieldClone → Mars-PPO 직격 론 61회 (총 1463점, 공유 1440국)
+반대 방향(Mars-PPO → FieldClone): 88회"><b>61</b><small>4.2%</small></td><td class="diag">—</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>4. 7종 AI 실전 기풍 프로파일 (전체 9,240국 집계)</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>AI 모델</th><th>화료율</th><th>쯔모 비중</th><th>방총률</th><th>평균 역점</th><th>화패포함</th><th>16점+</th><th>24점+</th><th>후로국률</th><th>평균 화료순</th><th>추론속도</th></tr></thead>
+        <tbody>
+        <tr>
+          <th><i class="swatch" style="background:#ec4899"></i>Aug-BC</th>
+          <td><b>29.5%</b></td>
+          <td>29%</td>
+          <td class=""><b>16.6%</b></td>
+          <td><b>13.5</b></td>
+          <td>14.9</td>
+          <td>25.5%</td>
+          <td>10.0%</td>
+          <td>62.6%</td>
+          <td>12.5순</td>
+          <td>12.3ms</td>
+        </tr>
+      
+        <tr>
+          <th><i class="swatch" style="background:#f59e0b"></i>KDens-S0</th>
+          <td><b>29.2%</b></td>
+          <td>28%</td>
+          <td class=""><b>17.1%</b></td>
+          <td><b>13.3</b></td>
+          <td>14.7</td>
+          <td>23.7%</td>
+          <td>9.1%</td>
+          <td>60.2%</td>
+          <td>12.5순</td>
+          <td>12.3ms</td>
+        </tr>
+      
+        <tr>
+          <th><i class="swatch" style="background:#ef4444"></i>KDens3</th>
+          <td><b>29.1%</b></td>
+          <td>26%</td>
+          <td class=""><b>16.8%</b></td>
+          <td><b>13.2</b></td>
+          <td>14.6</td>
+          <td>23.1%</td>
+          <td>9.6%</td>
+          <td>61.8%</td>
+          <td>12.7순</td>
+          <td>36.7ms</td>
+        </tr>
+      
+        <tr>
+          <th><i class="swatch" style="background:#0ea5e9"></i>Arthals20</th>
+          <td><b>22.6%</b></td>
+          <td>28%</td>
+          <td class=""><b>16.2%</b></td>
+          <td><b>13.5</b></td>
+          <td>14.9</td>
+          <td>24.3%</td>
+          <td>9.6%</td>
+          <td>62.3%</td>
+          <td>12.5순</td>
+          <td>15.6ms</td>
+        </tr>
+      
+        <tr>
+          <th><i class="swatch" style="background:#6366f1"></i>Mars-BC</th>
+          <td><b>22.4%</b></td>
+          <td>30%</td>
+          <td class=""><b>16.3%</b></td>
+          <td><b>13.8</b></td>
+          <td>15.3</td>
+          <td>26.0%</td>
+          <td>13.3%</td>
+          <td>36.2%</td>
+          <td>13.1순</td>
+          <td>40.9ms</td>
+        </tr>
+      
+        <tr>
+          <th><i class="swatch" style="background:#a855f7"></i>Mars-PPO</th>
+          <td><b>16.3%</b></td>
+          <td>29%</td>
+          <td class=""><b>17.2%</b></td>
+          <td><b>13.9</b></td>
+          <td>15.4</td>
+          <td>26.4%</td>
+          <td>14.2%</td>
+          <td>37.9%</td>
+          <td>13.1순</td>
+          <td>40.7ms</td>
+        </tr>
+      
+        <tr>
+          <th><i class="swatch" style="background:#14b8a6"></i>FieldClone</th>
+          <td><b>15.6%</b></td>
+          <td>30%</td>
+          <td class=""><b>18.0%</b></td>
+          <td><b>14.2</b></td>
+          <td>15.6</td>
+          <td>30.3%</td>
+          <td>15.2%</td>
+          <td>50.2%</td>
+          <td>13.0순</td>
+          <td>12.3ms</td>
+        </tr>
+      </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+</body>
+</html>

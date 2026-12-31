@@ -212,9 +212,55 @@ CREATE TABLE IF NOT EXISTS user_cloud_matches (
   PRIMARY KEY (user_id, match_id)
 );
 
+CREATE TABLE IF NOT EXISTS user_mode_stats (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL,
+  match_length TEXT NOT NULL,
+  games INTEGER NOT NULL DEFAULT 0,
+  rank1 INTEGER NOT NULL DEFAULT 0,
+  rank2 INTEGER NOT NULL DEFAULT 0,
+  rank3 INTEGER NOT NULL DEFAULT 0,
+  rank4 INTEGER NOT NULL DEFAULT 0,
+  total_table_points REAL NOT NULL DEFAULT 0,
+  total_final_score INTEGER NOT NULL DEFAULT 0,
+  max_match_score INTEGER NOT NULL DEFAULT 0,
+  rounds INTEGER NOT NULL DEFAULT 0,
+  hu_count INTEGER NOT NULL DEFAULT 0,
+  tsumo_count INTEGER NOT NULL DEFAULT 0,
+  ron_count INTEGER NOT NULL DEFAULT 0,
+  menzen_hu_count INTEGER NOT NULL DEFAULT 0,
+  deal_in_count INTEGER NOT NULL DEFAULT 0,
+  draw_count INTEGER NOT NULL DEFAULT 0,
+  call_rounds INTEGER NOT NULL DEFAULT 0,
+  hu_after_call INTEGER NOT NULL DEFAULT 0,
+  deal_in_after_call INTEGER NOT NULL DEFAULT 0,
+  draw_after_call INTEGER NOT NULL DEFAULT 0,
+  hu_fan_sum INTEGER NOT NULL DEFAULT 0,
+  hu_total_pts_sum INTEGER NOT NULL DEFAULT 0,
+  hu_gain_sum INTEGER NOT NULL DEFAULT 0,
+  deal_in_fan_sum INTEGER NOT NULL DEFAULT 0,
+  deal_in_loss_sum INTEGER NOT NULL DEFAULT 0,
+  round_delta_sum INTEGER NOT NULL DEFAULT 0,
+  hu_turn_sum INTEGER NOT NULL DEFAULT 0,
+  flower_sum INTEGER NOT NULL DEFAULT 0,
+  high_fan_16 INTEGER NOT NULL DEFAULT 0,
+  high_fan_24 INTEGER NOT NULL DEFAULT 0,
+  high_fan_32 INTEGER NOT NULL DEFAULT 0,
+  high_fan_64 INTEGER NOT NULL DEFAULT 0,
+  high_fan_88 INTEGER NOT NULL DEFAULT 0,
+  max_hu_fan INTEGER NOT NULL DEFAULT 0,
+  max_hu_total_pts INTEGER NOT NULL DEFAULT 0,
+  max_hu_streak INTEGER NOT NULL DEFAULT 0,
+  cur_hu_streak INTEGER NOT NULL DEFAULT 0,
+  yaku_counts_json TEXT NOT NULL DEFAULT '{}',
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, mode, match_length)
+);
+
 CREATE INDEX IF NOT EXISTS idx_users_rating ON users(rating DESC);
 CREATE INDEX IF NOT EXISTS idx_matches_mode_status ON matches(mode, status, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_match_players_user ON match_players(user_id, match_id);
 CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_cloud_matches_user ON user_cloud_matches(user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_mode_stats_user ON user_mode_stats(user_id);

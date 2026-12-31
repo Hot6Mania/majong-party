@@ -27,6 +27,15 @@ import {
   bindDateTimeRangePicker,
   renderDateTimeRangePickerHtml,
 } from './dateTimeRangePicker.ts';
+import {
+  bindOnlineStatsPanelEvents,
+  createDefaultStatsPanelState,
+  type OnlineStatsPanelState,
+  openOnlineStatsModal,
+  renderOnlineStatsPanelHtml,
+} from './onlineStatsPanel.ts';
+import type { OnlinePlayerStatsResponse } from '../online/statsTypes.ts';
+import { renderSettingsView } from './settingsView.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import type {
   FriendRoomView,
@@ -86,7 +95,8 @@ export type OnlineLobbyScene =
   | 'spectate'
   | 'paipu'
   | 'rank'
-  | 'profile';
+  | 'profile'
+  | 'settings';
 
 const TIER_GROUP_LANTERN_COUNTS: Record<string, number> = {
   bronze: 4,
@@ -115,13 +125,17 @@ const SCENE_TITLES: Record<OnlineLobbyScene, string> = {
   spectate: '실시간 관전 · 7분 딜레이',
   paipu: '온라인 패보 · AI 복기',
   rank: `${CURRENT_SEASON.fullLabelKo} 순위`,
-  profile: '내 프로필 · Discord 연동',
+  profile: '내 프로필 · 전적 스탯',
+  settings: '환경 설정',
 };
 
 export interface OnlineLobbyCallbacks {
   onBackToAiLobby: () => void;
   onGoModels?: () => void;
-  onGoSettings?: () => void;
+  onThemeChanged?: () => void;
+  onCheckUpdate?: () => void;
+  hasAvailableUpdate?: boolean;
+  latestUpdateVersion?: string;
   onEnterOnlineMatch: (info: { matchId: string; mode: OnlineMatchMode; matchLength: MatchLength }) => void;
   onEnterSpectate: (match: SpectateMatchSummary) => void;
   onOpenOnlinePaipu: (detail: OnlinePaipuDetailResponse) => void;
@@ -208,6 +222,9 @@ export class OnlineLobbyController {
   private paipuList: OnlinePaipuSummary[] = [];
   private leaderboardMode: 'overall' | 'full_only' = 'overall';
   private leaderboardEntries: OnlineLeaderboardItem[] = [];
+  private profileStats: OnlinePlayerStatsResponse | null = null;
+  private profileStatsLoading = false;
+  private profileStatsState: OnlineStatsPanelState = createDefaultStatsPanelState('ranked', 'all');
   private friendInvites: Array<{
     fromNickname: string;
     roomCode: string;
@@ -356,6 +373,18 @@ export class OnlineLobbyController {
       if (isStale()) return;
       this.leaderboardEntries = lb.entries;
       if (prevSig !== JSON.stringify(lb.entries)) this.render();
+    } else if (next === 'profile') {
+      const uid = this.clientState.user?.id;
+      if (uid) {
+        this.profileStatsLoading = !this.profileStats;
+        const nextStats = await onlineClient.getPlayerStats(uid, true);
+        if (isStale()) return;
+        this.profileStatsLoading = false;
+        if (nextStats) {
+          this.profileStats = nextStats;
+          this.render();
+        }
+      }
     }
   }
 
@@ -1656,13 +1685,14 @@ export class OnlineLobbyController {
               : `<div class="olb-table">${this.leaderboardEntries
                   .map((e) => {
                     const t = getTierByCode(e.tierCode);
-                    return `<div class="olb-row">
+                    return `<div class="olb-row is-clickable" data-lb-stats-uid="${esc(e.userId)}" data-lb-stats-name="${esc(e.nickname)}" title="클릭해 상세 스탯 · 역 달성 기록 보기">
                       <span class="olb-rank r-${e.rank <= 3 ? e.rank : 'n'}">${e.rank}</span>
                       <span class="olb-emblem">${renderTierEmblemSvg(e.tierCode, 28)}</span>
                       <div class="olb-name"><b>${esc(e.nickname)}</b> <small>#${esc(e.nicknameTag)}</small></div>
                       <span class="mp-pill" style="border-color:${t.color}">${t.shortKo}</span>
                       <b class="olb-rating">${e.rating} R</b>
                       <small class="olb-meta">${e.rankedGames}전 (일장 ${e.fullGames}) · 평순 ${e.avgPlacement}</small>
+                      <button type="button" class="mp-btn mp-btn-xs olb-stats-btn" data-lb-stats-uid="${esc(e.userId)}" data-lb-stats-name="${esc(e.nickname)}">스탯</button>
                     </div>`;
                   })
                   .join('')}</div>`
@@ -1709,6 +1739,17 @@ export class OnlineLobbyController {
             <div class="op-stat"><span>평균 순위 · 1~4위</span><b>${avgRank}위 (${user.rankCounts.join('/')})</b></div>
           </div>
 
+          <div class="op-section op-detailed-stats-sec">
+            <h4>대전 상세 스탯 · 역 달성 기록</h4>
+            <div id="ol-profile-stats-host">
+              ${
+                this.profileStats
+                  ? renderOnlineStatsPanelHtml(this.profileStats, this.profileStatsState, { hideProfileHeader: true })
+                  : `<div class="oms-loading">${this.profileStatsLoading ? '대전 상세 스탯을 불러오고 있어요…' : '대전 스탯을 불러오는 중이에요…'}</div>`
+              }
+            </div>
+          </div>
+
           <div class="op-section">
             <h4>닉네임 · 대국 보이스</h4>
             <div class="mp-form-row">
@@ -1743,6 +1784,14 @@ export class OnlineLobbyController {
               <button type="button" class="mp-btn mp-btn-sm" id="prof-logout-btn">로그아웃 · 계정 전환</button>
             </div>
           </div>
+        </div>
+      `;
+    }
+
+    if (this.scene === 'settings') {
+      return `
+        <div class="ol-scene-card ol-settings-card">
+          <div id="ol-embedded-settings-host"></div>
         </div>
       `;
     }
@@ -1905,11 +1954,9 @@ export class OnlineLobbyController {
             <button type="button" class="ol-top-ico-btn" id="ol-top-feedback" title="버그 제보 · 대국 진단 로그 전달">
               <span>피드백</span>
             </button>
-            ${
-              this.cb.onGoSettings
-                ? `<button type="button" class="ol-top-ico-btn" id="ol-top-settings" title="화면 · 해상도 · 동기화 설정"><span>설정</span></button>`
-                : ''
-            }
+            <button type="button" class="ol-top-ico-btn ${this.scene === 'settings' ? 'is-active' : ''}" id="ol-top-settings" title="화면 · 해상도 · 탁자 · 동기화 설정">
+              <span>설정</span>
+            </button>
             <button type="button" class="ol-top-ico-btn is-ai-back" id="ol-top-ai">
               ${renderRippleIcon('practice', 15)} <span>AI 연습</span>
             </button>
@@ -1984,7 +2031,9 @@ export class OnlineLobbyController {
     if (!user) return;
 
     this.container.querySelector('#ol-top-ai')?.addEventListener('click', () => this.cb.onBackToAiLobby());
-    this.container.querySelector('#ol-top-settings')?.addEventListener('click', () => this.cb.onGoSettings?.());
+    this.container.querySelector('#ol-top-settings')?.addEventListener('click', () => {
+      void this.navigateScene(this.scene === 'settings' ? 'home' : 'settings');
+    });
     this.container.querySelector('#ol-top-feedback')?.addEventListener('click', () => {
       openFeedbackModal({
         currentView: `online:${this.scene}`,
@@ -2512,6 +2561,49 @@ export class OnlineLobbyController {
         this.render();
       });
     });
+    this.container.querySelectorAll<HTMLElement>('[data-lb-stats-uid]').forEach((el) => {
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const uid = el.dataset.lbStatsUid;
+        if (!uid) return;
+        openOnlineStatsModal({
+          userId: uid,
+          fallbackName: el.dataset.lbStatsName || undefined,
+          initialMode: 'ranked',
+          initialLength: this.leaderboardMode === 'full_only' ? 'full' : 'all',
+        });
+      });
+    });
+
+    // Profile Scene — Detailed MCR Stats Panel
+    const bindProfileStatsHost = () => {
+      const host = this.container.querySelector<HTMLElement>('#ol-profile-stats-host');
+      if (!host || !this.profileStats) return;
+      bindOnlineStatsPanelEvents(host, this.profileStatsState, () => {
+        if (!this.profileStats) return;
+        const liveHost = this.container.querySelector<HTMLElement>('#ol-profile-stats-host');
+        if (!liveHost) return;
+        liveHost.innerHTML = renderOnlineStatsPanelHtml(this.profileStats, this.profileStatsState, {
+          hideProfileHeader: true,
+        });
+        bindProfileStatsHost();
+      });
+    };
+    bindProfileStatsHost();
+
+    // Embedded Online Lobby Settings Scene (stays inside `/online` without leaving to Play settings!)
+    if (this.scene === 'settings') {
+      const settingsHost = this.container.querySelector<HTMLElement>('#ol-embedded-settings-host');
+      if (settingsHost) {
+        void renderSettingsView(settingsHost, {
+          embeddedInOnline: true,
+          onThemeChanged: () => this.cb.onThemeChanged?.(),
+          onCheckUpdate: this.cb.onCheckUpdate,
+          hasAvailableUpdate: this.cb.hasAvailableUpdate,
+          latestUpdateVersion: this.cb.latestUpdateVersion,
+        });
+      }
+    }
 
     // Profile Scene
     this.container.querySelector('#prof-voice')?.addEventListener('change', (e) => {

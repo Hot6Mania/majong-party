@@ -16,6 +16,15 @@ import {
 } from 'node:zlib';
 import type { MatchLength, McrPlayerConfig, McrRoundHistoryRecord } from '../../../src/mcr/mcrGame.ts';
 import type { OnlinePaipuDetailResponse, OnlinePaipuSummary } from '../../../src/online/protocol.ts';
+import {
+  createEmptyStatsBucket,
+  createEmptyStatsMatrix,
+  extractPerPlayerMatchStats,
+  toStatsMatchLength,
+  type OnlinePlayerStatsResponse,
+  type StatsMatchLength,
+  type UserModeStatsBucket,
+} from '../../../src/online/statsTypes.ts';
 import { CURRENT_SEASON } from '../../../src/online/tierMeta.ts';
 import type { OnlineMatchMode, OnlineSeatRatingChange } from '../../../src/session/types.ts';
 
@@ -71,6 +80,375 @@ export class OnlineDatabase {
         CURRENT_SEASON.subLabelKo,
         Date.now(),
       );
+
+    // One-time backfill of `user_mode_stats` from existing finished match paipu blobs
+    this.backfillMissingUserModeStats();
+  }
+
+  private backfillMissingUserModeStats(): void {
+    try {
+      const existing = this.db
+        .prepare('SELECT COUNT(*) AS cnt FROM user_mode_stats')
+        .get() as { cnt: number };
+      if ((existing?.cnt ?? 0) > 0) return;
+
+      const finishedMatches = this.db
+        .prepare(`
+          SELECT m.id, m.mode, m.match_length, m.finished_at, b.rounds_gzip
+          FROM matches m
+          JOIN match_paipu_blobs b ON b.match_id = m.id
+          WHERE m.status = 'finished'
+          ORDER BY COALESCE(m.finished_at, m.started_at) ASC
+        `)
+        .all() as Array<{
+        id: string;
+        mode: OnlineMatchMode;
+        match_length: MatchLength;
+        finished_at: number | null;
+        rounds_gzip: Uint8Array;
+      }>;
+      if (finishedMatches.length === 0) return;
+
+      const getPlayers = this.db.prepare(`
+        SELECT player_idx, user_id, is_ai, final_score, placement, table_points
+        FROM match_players
+        WHERE match_id = ?
+        ORDER BY player_idx ASC
+      `);
+
+      this.transaction(() => {
+        for (const m of finishedMatches) {
+          let rounds: McrRoundHistoryRecord[] = [];
+          try {
+            rounds = JSON.parse(gunzipSync(Buffer.from(m.rounds_gzip)).toString('utf8')) as McrRoundHistoryRecord[];
+          } catch {
+            continue;
+          }
+          const pRows = getPlayers.all(m.id) as Array<{
+            player_idx: number;
+            user_id: string | null;
+            is_ai: number;
+            final_score: number;
+            placement: number | null;
+            table_points: number | null;
+          }>;
+          const players = pRows.map((p) => ({
+            playerIdx: p.player_idx,
+            userId: p.user_id ?? undefined,
+            isAi: Boolean(p.is_ai),
+            finalScore: p.final_score ?? 0,
+            placement: p.placement ?? p.player_idx + 1,
+            tablePoints: p.table_points ?? 0,
+          }));
+          this.recordMatchPlayerStatsInternal({
+            mode: m.mode,
+            matchLength: m.match_length,
+            rounds,
+            players,
+            updatedAt: m.finished_at ?? Date.now(),
+          });
+        }
+      });
+    } catch {
+      // Never block DB startup on backfill errors
+    }
+  }
+
+  /** Atomically fold a finished online match into `user_mode_stats` for every participating human player */
+  recordMatchPlayerStats(params: {
+    mode: OnlineMatchMode;
+    matchLength: MatchLength;
+    rounds: McrRoundHistoryRecord[];
+    players: Array<{
+      playerIdx: number;
+      userId?: string;
+      isAi: boolean;
+      finalScore: number;
+      placement: number;
+      tablePoints: number;
+    }>;
+    updatedAt?: number;
+  }): void {
+    this.transaction(() => {
+      this.recordMatchPlayerStatsInternal(params);
+    });
+  }
+
+  private recordMatchPlayerStatsInternal(params: {
+    mode: OnlineMatchMode;
+    matchLength: MatchLength;
+    rounds: McrRoundHistoryRecord[];
+    players: Array<{
+      playerIdx: number;
+      userId?: string;
+      isAi: boolean;
+      finalScore: number;
+      placement: number;
+      tablePoints: number;
+    }>;
+    updatedAt?: number;
+  }): void {
+    const mode: OnlineMatchMode =
+      params.mode === 'friend' || params.mode === 'tournament' ? params.mode : 'ranked';
+    const matchLength: StatsMatchLength = toStatsMatchLength(params.matchLength);
+    const perPlayer = extractPerPlayerMatchStats(params.rounds);
+    const now = params.updatedAt ?? Date.now();
+
+    const getExisting = this.db.prepare(`
+      SELECT games, max_match_score, max_hu_fan, max_hu_total_pts, max_hu_streak, cur_hu_streak, yaku_counts_json
+      FROM user_mode_stats
+      WHERE user_id = ? AND mode = ? AND match_length = ?
+    `);
+    const upsert = this.db.prepare(`
+      INSERT INTO user_mode_stats (
+        user_id, mode, match_length,
+        games, rank1, rank2, rank3, rank4, total_table_points, total_final_score, max_match_score,
+        rounds, hu_count, tsumo_count, ron_count, menzen_hu_count, deal_in_count, draw_count,
+        call_rounds, hu_after_call, deal_in_after_call, draw_after_call,
+        hu_fan_sum, hu_total_pts_sum, hu_gain_sum, deal_in_fan_sum, deal_in_loss_sum,
+        round_delta_sum, hu_turn_sum, flower_sum,
+        high_fan_16, high_fan_24, high_fan_32, high_fan_64, high_fan_88,
+        max_hu_fan, max_hu_total_pts, max_hu_streak, cur_hu_streak, yaku_counts_json, updated_at
+      ) VALUES (
+        ?, ?, ?,
+        1, ?, ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?,
+        ?, ?, ?, ?, ?,
+        ?, ?, ?,
+        ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?
+      )
+      ON CONFLICT(user_id, mode, match_length) DO UPDATE SET
+        games = user_mode_stats.games + 1,
+        rank1 = user_mode_stats.rank1 + excluded.rank1,
+        rank2 = user_mode_stats.rank2 + excluded.rank2,
+        rank3 = user_mode_stats.rank3 + excluded.rank3,
+        rank4 = user_mode_stats.rank4 + excluded.rank4,
+        total_table_points = user_mode_stats.total_table_points + excluded.total_table_points,
+        total_final_score = user_mode_stats.total_final_score + excluded.total_final_score,
+        max_match_score = excluded.max_match_score,
+        rounds = user_mode_stats.rounds + excluded.rounds,
+        hu_count = user_mode_stats.hu_count + excluded.hu_count,
+        tsumo_count = user_mode_stats.tsumo_count + excluded.tsumo_count,
+        ron_count = user_mode_stats.ron_count + excluded.ron_count,
+        menzen_hu_count = user_mode_stats.menzen_hu_count + excluded.menzen_hu_count,
+        deal_in_count = user_mode_stats.deal_in_count + excluded.deal_in_count,
+        draw_count = user_mode_stats.draw_count + excluded.draw_count,
+        call_rounds = user_mode_stats.call_rounds + excluded.call_rounds,
+        hu_after_call = user_mode_stats.hu_after_call + excluded.hu_after_call,
+        deal_in_after_call = user_mode_stats.deal_in_after_call + excluded.deal_in_after_call,
+        draw_after_call = user_mode_stats.draw_after_call + excluded.draw_after_call,
+        hu_fan_sum = user_mode_stats.hu_fan_sum + excluded.hu_fan_sum,
+        hu_total_pts_sum = user_mode_stats.hu_total_pts_sum + excluded.hu_total_pts_sum,
+        hu_gain_sum = user_mode_stats.hu_gain_sum + excluded.hu_gain_sum,
+        deal_in_fan_sum = user_mode_stats.deal_in_fan_sum + excluded.deal_in_fan_sum,
+        deal_in_loss_sum = user_mode_stats.deal_in_loss_sum + excluded.deal_in_loss_sum,
+        round_delta_sum = user_mode_stats.round_delta_sum + excluded.round_delta_sum,
+        hu_turn_sum = user_mode_stats.hu_turn_sum + excluded.hu_turn_sum,
+        flower_sum = user_mode_stats.flower_sum + excluded.flower_sum,
+        high_fan_16 = user_mode_stats.high_fan_16 + excluded.high_fan_16,
+        high_fan_24 = user_mode_stats.high_fan_24 + excluded.high_fan_24,
+        high_fan_32 = user_mode_stats.high_fan_32 + excluded.high_fan_32,
+        high_fan_64 = user_mode_stats.high_fan_64 + excluded.high_fan_64,
+        high_fan_88 = user_mode_stats.high_fan_88 + excluded.high_fan_88,
+        max_hu_fan = excluded.max_hu_fan,
+        max_hu_total_pts = excluded.max_hu_total_pts,
+        max_hu_streak = excluded.max_hu_streak,
+        cur_hu_streak = excluded.cur_hu_streak,
+        yaku_counts_json = excluded.yaku_counts_json,
+        updated_at = excluded.updated_at
+    `);
+
+    for (const p of params.players) {
+      if (p.isAi || !p.userId) continue;
+      const d = perPlayer[p.playerIdx];
+      if (!d) continue;
+
+      const prev = getExisting.get(p.userId, mode, matchLength) as
+        | {
+            games: number;
+            max_match_score: number;
+            max_hu_fan: number;
+            max_hu_total_pts: number;
+            max_hu_streak: number;
+            cur_hu_streak: number;
+            yaku_counts_json: string;
+          }
+        | undefined;
+
+      let curStreak = prev?.cur_hu_streak ?? 0;
+      let maxStreak = prev?.max_hu_streak ?? 0;
+      for (const won of d.roundHuSequence) {
+        if (won) {
+          curStreak++;
+          if (curStreak > maxStreak) maxStreak = curStreak;
+        } else {
+          curStreak = 0;
+        }
+      }
+
+      const mergedYaku: Record<string, number> = {};
+      if (prev?.yaku_counts_json) {
+        try {
+          const parsed = JSON.parse(prev.yaku_counts_json) as Record<string, number>;
+          for (const [k, v] of Object.entries(parsed)) {
+            if (typeof v === 'number' && v > 0) mergedYaku[k] = v;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      for (const [k, v] of Object.entries(d.yakuCounts)) {
+        if (v > 0) mergedYaku[k] = (mergedYaku[k] ?? 0) + v;
+      }
+
+      const nextMaxMatchScore = prev && prev.games > 0 ? Math.max(prev.max_match_score, p.finalScore) : p.finalScore;
+      const nextMaxHuFan = Math.max(prev?.max_hu_fan ?? 0, d.maxHuFan);
+      const nextMaxHuTotalPts = Math.max(prev?.max_hu_total_pts ?? 0, d.maxHuTotalPts);
+
+      const r1 = p.placement === 1 ? 1 : 0;
+      const r2 = p.placement === 2 ? 1 : 0;
+      const r3 = p.placement === 3 ? 1 : 0;
+      const r4 = p.placement === 4 ? 1 : 0;
+
+      upsert.run(
+        p.userId,
+        mode,
+        matchLength,
+        r1,
+        r2,
+        r3,
+        r4,
+        p.tablePoints,
+        p.finalScore,
+        nextMaxMatchScore,
+        d.rounds,
+        d.huCount,
+        d.tsumoCount,
+        d.ronCount,
+        d.menzenHuCount,
+        d.dealInCount,
+        d.drawCount,
+        d.callRounds,
+        d.huAfterCall,
+        d.dealInAfterCall,
+        d.drawAfterCall,
+        d.huFanSum,
+        d.huTotalPtsSum,
+        d.huGainSum,
+        d.dealInFanSum,
+        d.dealInLossSum,
+        d.roundDeltaSum,
+        d.huTurnSum,
+        d.flowerSum,
+        d.highFan16,
+        d.highFan24,
+        d.highFan32,
+        d.highFan64,
+        d.highFan88,
+        nextMaxHuFan,
+        nextMaxHuTotalPts,
+        maxStreak,
+        curStreak,
+        JSON.stringify(mergedYaku),
+        now,
+      );
+    }
+  }
+
+  getUserStatsResponse(userId: string): OnlinePlayerStatsResponse | null {
+    const u = this.db
+      .prepare(`
+        SELECT id, nickname, nickname_tag, tier_code, rating, peak_rating, friend_code
+        FROM users
+        WHERE id = ?
+      `)
+      .get(userId) as
+      | {
+          id: string;
+          nickname: string;
+          nickname_tag: string;
+          tier_code: string;
+          rating: number;
+          peak_rating: number;
+          friend_code: string;
+        }
+      | undefined;
+    if (!u) return null;
+
+    const buckets = createEmptyStatsMatrix();
+    const rows = this.db
+      .prepare('SELECT * FROM user_mode_stats WHERE user_id = ?')
+      .all(userId) as Array<Record<string, unknown>>;
+
+    for (const r of rows) {
+      const mode = String(r.mode) as OnlineMatchMode;
+      const len = toStatsMatchLength(String(r.match_length));
+      if (!buckets[mode] || !buckets[mode][len]) continue;
+      let yakuCounts: Record<string, number> = {};
+      try {
+        const parsed = JSON.parse(String(r.yaku_counts_json || '{}'));
+        if (parsed && typeof parsed === 'object') yakuCounts = parsed as Record<string, number>;
+      } catch {
+        // ignore
+      }
+      const b: UserModeStatsBucket = {
+        ...createEmptyStatsBucket(),
+        games: Number(r.games) || 0,
+        rank1: Number(r.rank1) || 0,
+        rank2: Number(r.rank2) || 0,
+        rank3: Number(r.rank3) || 0,
+        rank4: Number(r.rank4) || 0,
+        totalTablePoints: Number(r.total_table_points) || 0,
+        totalFinalScore: Number(r.total_final_score) || 0,
+        maxMatchScore: Number(r.max_match_score) || 0,
+        rounds: Number(r.rounds) || 0,
+        huCount: Number(r.hu_count) || 0,
+        tsumoCount: Number(r.tsumo_count) || 0,
+        ronCount: Number(r.ron_count) || 0,
+        menzenHuCount: Number(r.menzen_hu_count) || 0,
+        dealInCount: Number(r.deal_in_count) || 0,
+        drawCount: Number(r.draw_count) || 0,
+        callRounds: Number(r.call_rounds) || 0,
+        huAfterCall: Number(r.hu_after_call) || 0,
+        dealInAfterCall: Number(r.deal_in_after_call) || 0,
+        drawAfterCall: Number(r.draw_after_call) || 0,
+        huFanSum: Number(r.hu_fan_sum) || 0,
+        huTotalPtsSum: Number(r.hu_total_pts_sum) || 0,
+        huGainSum: Number(r.hu_gain_sum) || 0,
+        dealInFanSum: Number(r.deal_in_fan_sum) || 0,
+        dealInLossSum: Number(r.deal_in_loss_sum) || 0,
+        roundDeltaSum: Number(r.round_delta_sum) || 0,
+        huTurnSum: Number(r.hu_turn_sum) || 0,
+        flowerSum: Number(r.flower_sum) || 0,
+        highFan16: Number(r.high_fan_16) || 0,
+        highFan24: Number(r.high_fan_24) || 0,
+        highFan32: Number(r.high_fan_32) || 0,
+        highFan64: Number(r.high_fan_64) || 0,
+        highFan88: Number(r.high_fan_88) || 0,
+        maxHuFan: Number(r.max_hu_fan) || 0,
+        maxHuTotalPts: Number(r.max_hu_total_pts) || 0,
+        maxHuStreak: Number(r.max_hu_streak) || 0,
+        curHuStreak: Number(r.cur_hu_streak) || 0,
+        yakuCounts,
+      };
+      buckets[mode][len] = b;
+    }
+
+    return {
+      profile: {
+        userId: u.id,
+        nickname: u.nickname,
+        nicknameTag: u.nickname_tag,
+        tierCode: u.tier_code,
+        rating: u.rating,
+        peakRating: u.peak_rating,
+        friendCode: u.friend_code,
+        seasonLabel: CURRENT_SEASON.labelKo,
+      },
+      buckets,
+    };
   }
 
   /** Run a callback inside an atomic SQLite transaction */

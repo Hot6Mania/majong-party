@@ -846,7 +846,12 @@ export class MahjongPartyApp {
           {
             onBackToAiLobby: () => this.switchTab('play'),
             onGoModels: () => this.switchTab('models'),
-            onGoSettings: () => this.switchTab('settings'),
+            onThemeChanged: () => {
+              this.darkTheme = resolveEffectiveTheme(getThemePref()) === 'dark';
+            },
+            onCheckUpdate: () => void this.triggerManualUpdateCheck(),
+            hasAvailableUpdate: Boolean(this.availableUpdate?.hasUpdate),
+            latestUpdateVersion: this.availableUpdate?.latestVersion,
             onEnterOnlineMatch: (info) => this.enterOnlineMatch(info),
             onEnterSpectate: (match) => this.enterOnlineSpectate(match),
             onOpenOnlinePaipu: (detail) => this.openOnlinePaipuDetail(detail, 'online'),

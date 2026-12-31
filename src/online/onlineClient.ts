@@ -21,6 +21,7 @@ import type {
   SpectateMatchSummary,
   TournamentSummary,
 } from './protocol.ts';
+import type { OnlinePlayerStatsResponse } from './statsTypes.ts';
 import type { TierCode } from './tierMeta.ts';
 
 const TOKEN_STORAGE_KEY = 'mahjong_party_online_token_v1';
@@ -93,6 +94,7 @@ export class OnlineClient {
   private shouldMaintainConnection = false;
 
   private msgListeners = new Set<MsgListener>();
+  private statsCache = new Map<string, { data: OnlinePlayerStatsResponse; fetchedAt: number }>();
   private stateListeners = new Set<StateListener>();
 
   private state: OnlineClientState = {
@@ -624,6 +626,29 @@ export class OnlineClient {
       { auth: false },
     );
     return res.ok && res.paipu ? res.paipu : null;
+  }
+
+  async getPlayerStats(userId: string, force = false): Promise<OnlinePlayerStatsResponse | null> {
+    const uid = String(userId || '').trim();
+    if (!uid) return null;
+    const cached = this.statsCache.get(uid);
+    if (!force && cached && Date.now() - cached.fetchedAt < 15_000) {
+      return cached.data;
+    }
+    const res = await this.apiRequest<{ ok: boolean; stats?: OnlinePlayerStatsResponse }>(
+      `/api/stats/${encodeURIComponent(uid)}`,
+      { auth: false },
+    );
+    if (res.ok && res.stats) {
+      this.statsCache.set(uid, { data: res.stats, fetchedAt: Date.now() });
+      return res.stats;
+    }
+    return cached?.data ?? null;
+  }
+
+  invalidateStatsCache(userId?: string): void {
+    if (userId) this.statsCache.delete(userId);
+    else this.statsCache.clear();
   }
 
   async submitReport(body: {
