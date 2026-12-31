@@ -285,6 +285,17 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
         engineLabel: modelId,
       };
     }
+    // Official Botzone MCR wrapper parity: always take a legal 8+ fan Hu immediately
+    // (danger-specialist checkpoints like FieldClone are fine-tuned on non-Hu decisions only).
+    const huAct = ctx.legalActions.find((a) => a.type === 'hu');
+    if (huAct) {
+      return {
+        chosen: huAct,
+        candidates: [{ action: huAct, label: formatActionLabelKo(huAct), prob: 1 }],
+        latencyMs: 0,
+        engineLabel: modelId,
+      };
+    }
 
     const cat: McrModelCatalogEntry | undefined = MCR_MODEL_MAP.get(modelId);
     if (cat?.engine === 'heuristic') {

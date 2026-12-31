@@ -262,6 +262,11 @@ export class NodeOnnxPool {
     if (flowerAct) {
       return { chosen: flowerAct, inferMs: 0, usedModel: false };
     }
+    // Official Botzone MCR wrapper parity: always take a legal 8+ fan Hu immediately
+    const huAct = ctx.legalActions.find((a) => a.type === 'hu');
+    if (huAct) {
+      return { chosen: huAct, inferMs: 0, usedModel: false };
+    }
 
     const spec = ARENA_MODEL_MAP.get(modelId);
     if (!spec) throw new Error(`알 수 없는 아레나 모델: ${modelId}`);

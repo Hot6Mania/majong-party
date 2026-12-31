@@ -82,6 +82,28 @@ describe('MCR AI Feature Encoders & Action235 Mappings', () => {
     expect(m2.featureMask.length).toBe(256);
     expect(m2.actionMask.length).toBe(m2.legalActions.length);
     expect(m2.legalActions.length).toBeGreaterThan(0);
+    // Verify exact Mars-Dingdang +1 categorical offset & ActionType IntEnum (PLAY=1 -> 2, HU=6 -> 7)
+    // Token 1 is first hand tile: kind=2 (HAND), player=0+1=1, action=-1+1=0
+    expect(m2.features[1 * 12 + 0]).toBe(2);
+    expect(m2.features[1 * 12 + 2]).toBe(1);
+    expect(m2.features[1 * 12 + 3]).toBe(0);
+    // First legal action is discard (PLAY=1 -> encoded as 2) with 2 action tokens (header + tile)
+    expect(m2.actions[0 * 4 * 12 + 0]).toBe(7);
+    expect(m2.actions[0 * 4 * 12 + 3]).toBe(2);
+    expect(m2.actionTokenMask[0]).toBe(1);
+    expect(m2.actionTokenMask[1]).toBe(1);
+
+    // Check HU action encoding: kind=7, tile=-1+1=0, player=-1+1=0, action=6+1=7, flags=1
+    const huEnc = encodeMarsTokenV2({
+      ...ctx,
+      phase: 'claim',
+      legalActions: [{ type: 'skip' }, { type: 'hu', tile: TileId.M1 }],
+    });
+    // Action 0 = skip (PASS=0 -> 1, flags=0); Action 1 = hu (HU=6 -> 7, flags=1)
+    expect(huEnc.actions[0 * 4 * 12 + 3]).toBe(1);
+    expect(huEnc.actions[0 * 4 * 12 + 5]).toBe(0);
+    expect(huEnc.actions[1 * 4 * 12 + 3]).toBe(7);
+    expect(huEnc.actions[1 * 4 * 12 + 5]).toBe(1);
   });
 
   it('runs all 3 built-in heuristic personalities and selects legal actions with valid probabilities', () => {
