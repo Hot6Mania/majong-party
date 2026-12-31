@@ -47,8 +47,10 @@ import { openYakuGuideModal } from './yakuGuideModal.ts';
 
 interface AfterDiscardFeedback {
   verdict: 'match' | 'inacc' | 'blunder';
+  actualAction: McrLegalAction;
   actualLabel: string;
   actualProb: number;
+  bestAction: McrLegalAction;
   bestLabel: string;
   bestProb: number;
   evDiff?: number;
@@ -58,6 +60,31 @@ interface AfterDiscardFeedback {
   bestEightFan?: number;
   candidates: AiCandidateHint[];
   seq: number;
+}
+
+function renderAiBadgeHtml(isHuman: boolean): string {
+  return isHuman ? '' : `<span class="mcr-ai-badge" title="AI 플레이어">AI</span>`;
+}
+
+function renderActionTileChipHtml(action: McrLegalAction, label: string, size: 'hd' | 'sm' = 'hd'): string {
+  if (action.type === 'discard' && action.tile !== undefined && action.tile >= 0) {
+    return renderTileSvg(action.tile, size);
+  }
+  const short =
+    action.type === 'skip'
+      ? '패스'
+      : action.type === 'hu'
+        ? '후'
+        : action.type === 'chi'
+          ? '치'
+          : action.type === 'pon'
+            ? '퐁'
+            : action.type === 'ankan'
+              ? '안깡'
+              : action.type === 'daiminkan' || action.type === 'shominkan'
+                ? '깡'
+                : label;
+  return `<span class="mcr-act-tile-chip is-${size} is-act-${action.type}"><b>${esc(short)}</b>${action.tile !== undefined && action.tile >= 0 ? renderTileSvg(action.tile, 'sm') : ''}</span>`;
 }
 
 function esc(s: unknown): string {
@@ -99,6 +126,7 @@ export class McrTableViewController {
   private hoveredTileId: number | null = null;
   private showChiPicker = false;
   private showThemePopover = false;
+  private rightPanelTab: 'ai' | 'settings' = 'ai';
   private audioMixerOpen = false;
   private dockExpanded = false;
   private waitPopPinned = false;
@@ -107,6 +135,7 @@ export class McrTableViewController {
   private dragMoved = false;
 
   private afterFeedback: AfterDiscardFeedback | null = null;
+  private lastAfterReview: AfterDiscardFeedback | null = null;
   private afterFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   private afterFeedbackSeq = 0;
   private afterPortalHost: HTMLDivElement | null = null;
@@ -230,6 +259,7 @@ export class McrTableViewController {
       this.waitPopPinned = false;
       this.manualHand = [];
       this.afterFeedback = null;
+      this.lastAfterReview = null;
       this.coachCombo = 0;
       this.settlementDelayActive = false;
       if (this.settlementDelayTimer) {
@@ -417,8 +447,10 @@ export class McrTableViewController {
       const seq = ++this.afterFeedbackSeq;
       this.afterFeedback = {
         verdict,
+        actualAction: action,
         actualLabel: formatActionLabelKo(action),
         actualProb,
+        bestAction: top.action,
         bestLabel: top.label,
         bestProb: top.prob,
         evDiff,
@@ -426,9 +458,10 @@ export class McrTableViewController {
         bestDealIn: top.dealInProb,
         actualEightFan: matched?.eightFanProb,
         bestEightFan: top.eightFanProb,
-        candidates: cands.slice(0, 3),
+        candidates: cands.slice(0, 5),
         seq,
       };
+      this.lastAfterReview = this.afterFeedback;
       // Mount ONCE in persistent portal host so opponent turns NEVER re-trigger entrance animation!
       this.syncAfterPortalOverlay();
       if (this.afterFeedbackTimer) clearTimeout(this.afterFeedbackTimer);
@@ -437,7 +470,7 @@ export class McrTableViewController {
           this.afterFeedback = null;
           this.syncAfterPortalOverlay();
         }
-      }, verdict === 'match' ? 1650 : 2750);
+      }, verdict === 'match' ? 1850 : 2750);
     }
 
     if (action.type === 'skip') {
@@ -527,11 +560,39 @@ export class McrTableViewController {
       </div>
     `;
 
+    // paipu-review 2-stage floating tile animation:
+    // Rises 1 full tile height above the hand -> holds cleanly -> glides further upward & fades out!
+    const floatTilesHtml =
+      fb.verdict === 'match'
+        ? `
+          <div class="mcr-after-float-stage is-match">
+            <div class="maf-tile-unit is-best">
+              <span class="maf-tag is-match">${vLabel}</span>
+              <div class="maf-tile-box">${renderActionTileChipHtml(fb.actualAction, fb.actualLabel, 'hd')}</div>
+              <span class="maf-pct">${Math.round(fb.actualProb * 100)}%</span>
+            </div>
+          </div>
+        `
+        : `
+          <div class="mcr-after-float-stage is-${fb.verdict}">
+            <div class="maf-tile-unit is-wrong">
+              <span class="maf-tag is-${fb.verdict}">내 선택 · ${Math.round(fb.actualProb * 100)}%</span>
+              <div class="maf-tile-box">${renderActionTileChipHtml(fb.actualAction, fb.actualLabel, 'hd')}</div>
+            </div>
+            <span class="maf-arrow" aria-hidden="true">→</span>
+            <div class="maf-tile-unit is-best">
+              <span class="maf-tag is-match">AI 추천 · ${Math.round(fb.bestProb * 100)}%</span>
+              <div class="maf-tile-box">${renderActionTileChipHtml(fb.bestAction, fb.bestLabel, 'hd')}</div>
+            </div>
+          </div>
+        `;
+
     this.afterPortalHost.style.display = 'block';
     this.afterPortalHost.innerHTML = `
       <div class="mcr-after-portal" data-fb-seq="${fb.seq}">
         <div class="mcr-after-vignette is-${fb.verdict}"></div>
         ${pondRippleHtml}
+        ${floatTilesHtml}
         <div class="mcr-after-card is-${fb.verdict}">
           <span class="ac-badge">${vLabel}</span>
           <span class="ac-detail">${detailParts.join(' · ')}</span>
@@ -1024,6 +1085,8 @@ export class McrTableViewController {
   }
 
   private renderCoachBarHtml(snap: McrTableSnapshot): string {
+    // In sidebar UI mode, AI candidates live cleanly in the right-side panel instead of overlapping the stage!
+    if (this.lobbyPrefs.tableUiLayout === 'sidebar') return '';
     if (this.lobbyPrefs.aiCoachMode !== 'always') return '';
     if (!snap.coachHints || snap.coachHints.length === 0) {
       return `<div class="mcr-coach-bar"><span class="coach-tag">AI 추천</span> <span class="coach-sub">국면을 읽고 있어요...</span></div>`;
@@ -1214,7 +1277,7 @@ export class McrTableViewController {
           </div>
           <div class="sw-title">
             <span class="sw-kind-chip ${huTone}">${s.isTsumo ? '쯔모' : '론'}</span>
-            <span>${WIND_CHARS[winnerSeat.seat]}가 <b>${esc(winnerSeat.name)}</b> · ${winTypeText}</span>
+            <span>${WIND_CHARS[winnerSeat.seat]}가 ${renderAiBadgeHtml(winnerSeat.isHuman)}<b>${esc(winnerSeat.name)}</b> · ${winTypeText}</span>
           </div>
           <div class="sw-total-col">
             <div class="sw-confirm-burst ${huTone}" id="settle-confirm-burst" aria-hidden="true">
@@ -1265,7 +1328,7 @@ export class McrTableViewController {
       <div class="settle-score-row ${r.st.isHuman ? 'is-human' : ''} ${r.delta > 0 ? 'is-winner' : ''} ${isMatchEnd && i === 0 ? 'is-rank-1' : ''} ${scoresRevealed ? 'is-revealed' : 'is-hidden'}" style="--sr-delay:0ms">
         <span class="ss-who">
           <span class="ss-rank-pill ${isMatchEnd ? `r-${i + 1}` : ''}">${isMatchEnd ? `${i + 1}위` : WIND_CHARS[r.st.seat]}</span>
-          <b>${esc(r.st.name)}</b>
+          ${renderAiBadgeHtml(r.st.isHuman)}<b>${esc(r.st.name)}</b>
         </span>
         <span class="ss-delta ${r.delta > 0 ? 'pos' : r.delta < 0 ? 'neg' : ''}">${r.delta > 0 ? `+${r.delta}` : r.delta}</span>
         <span class="ss-after">${r.after > 0 ? `+${r.after}` : r.after}점</span>
@@ -1324,6 +1387,179 @@ export class McrTableViewController {
     }
   }
 
+  private renderSettingsBodyHtml(): string {
+    return `
+      ${renderAppearanceControlsHtml(this.appearancePrefs)}
+      <div class="tp-sec-title" style="margin-top:10px">타패 방식 · 조작</div>
+      <div class="mp-seg-group tp-pace-seg">
+        <button type="button" class="mp-seg-btn ${this.lobbyPrefs.oneClickDiscard ? 'is-active' : ''}" data-pop-discard-mode="one">원클릭 타패</button>
+        <button type="button" class="mp-seg-btn ${!this.lobbyPrefs.oneClickDiscard ? 'is-active' : ''}" data-pop-discard-mode="two">투클릭 · 투탭</button>
+      </div>
+      <div class="tp-opt-list" style="margin-top:6px">
+        <label class="mp-toggle"><input type="checkbox" id="pop-right-click" ${this.lobbyPrefs.rightClickPass ? 'checked' : ''} /><span>우클릭 쯔모기리 · 패스</span></label>
+        <label class="mp-toggle"><input type="checkbox" id="pop-double-tap" ${this.lobbyPrefs.doubleTapPass ? 'checked' : ''} /><span>빈 곳 더블탭 쯔모기리 · 패스</span></label>
+      </div>
+      <div class="tp-sec-title" style="margin-top:10px">AI 타패 속도</div>
+      <div class="mp-seg-group tp-pace-seg">
+        ${(
+          [
+            ['instant', '즉시'],
+            ['fast', '빠름'],
+            ['normal', '보통'],
+            ['slow', '느림'],
+            ['natural', '자연'],
+          ] as Array<[AiPaceMode, string]>
+        )
+          .map(
+            ([id, lbl]) =>
+              `<button type="button" class="mp-seg-btn ${this.lobbyPrefs.aiPace === id ? 'is-active' : ''}" data-pop-pace="${id}">${lbl}</button>`,
+          )
+          .join('')}
+      </div>
+      <div class="tp-sec-title" style="margin-top:10px">표시 옵션</div>
+      <div class="tp-opt-list">
+        <label class="mp-toggle"><input type="checkbox" id="pop-dealin" ${this.lobbyPrefs.showDealInBar ? 'checked' : ''} /><span>방총률 · 위험도</span></label>
+        <label class="mp-toggle"><input type="checkbox" id="pop-roadmap" ${this.lobbyPrefs.showYakuRoadmap ? 'checked' : ''} /><span>목표 역 로드맵</span></label>
+        <label class="mp-toggle"><input type="checkbox" id="pop-tsumogiri" ${this.lobbyPrefs.showTsumogiri ? 'checked' : ''} /><span>쯔모기리 음영</span></label>
+      </div>
+      <div class="tp-audio-wrap" style="margin-top:10px">
+        ${renderAudioMixerHtml('dock', this.audioMixerOpen)}
+      </div>
+    `;
+  }
+
+  /** paipu-review Style Right Side Panel: Live AI Candidates + Last-Turn Review + Integrated Settings */
+  private renderRightPanelHtml(snap: McrTableSnapshot): string {
+    if (this.lobbyPrefs.tableUiLayout !== 'sidebar') return '';
+    const aiMode = this.lobbyPrefs.aiCoachMode;
+    const isAiTab = this.rightPanelTab === 'ai';
+
+    const renderCandRow = (c: AiCandidateHint, idx: number, highlightKind?: 'best' | 'actual') => {
+      const pct = Math.round(c.prob * 100);
+      const metas: string[] = [];
+      if (c.ev !== undefined) metas.push(`EV ${c.ev >= 0 ? `+${c.ev.toFixed(1)}` : c.ev.toFixed(1)}`);
+      if (c.dealInProb !== undefined) metas.push(`방총 ${(c.dealInProb * 100).toFixed(1)}%`);
+      if (c.eightFanProb !== undefined) metas.push(`8점 ${Math.round(c.eightFanProb * 100)}%`);
+      return `
+        <div class="rp-cand-row ${idx === 0 ? 'is-top' : ''} ${highlightKind ? `is-${highlightKind}` : ''}">
+          <div class="rp-cand-tile">${renderActionTileChipHtml(c.action, c.label, 'sm')}</div>
+          <div class="rp-cand-info">
+            <div class="rp-cand-head">
+              <span class="rp-cand-lbl">${esc(c.label)}</span>
+              <b class="rp-cand-pct">${pct}%</b>
+            </div>
+            <div class="rp-cand-bar"><span style="width:${Math.max(3, Math.min(100, pct))}%"></span></div>
+            ${metas.length ? `<div class="rp-cand-meta">${metas.join(' · ')}</div>` : ''}
+          </div>
+        </div>
+      `;
+    };
+
+    let aiBodyHtml = '';
+    if (aiMode === 'off') {
+      aiBodyHtml = `<div class="rp-empty-card">실시간 AI 가이드가 꺼져 있어요.<br/>위에서 <b>버린 직후</b> 또는 <b>항상 보기</b>를 선택하면 AI 후보 수와 기대값을 확인할 수 있어요.</div>`;
+    } else if (aiMode === 'always') {
+      const ev = snap.coachEval;
+      const metricsHtml = ev
+        ? `<div class="rp-metrics-grid">
+            ${ev.valueEv !== undefined ? `<div class="rp-metric"><span>국면 EV</span><b>${ev.valueEv >= 0 ? `+${ev.valueEv.toFixed(1)}` : ev.valueEv.toFixed(1)}</b></div>` : ''}
+            ${ev.eightFanProb !== undefined ? `<div class="rp-metric"><span>8점 달성</span><b>${Math.round(ev.eightFanProb * 100)}%</b></div>` : ''}
+            ${ev.dealInProb !== undefined ? `<div class="rp-metric"><span>방총 위험</span><b>${(ev.dealInProb * 100).toFixed(1)}%</b></div>` : ''}
+          </div>`
+        : '';
+      const cands = snap.coachHints ?? [];
+      aiBodyHtml = `
+        ${metricsHtml}
+        <div class="rp-sec-title">AI 추천 선택지</div>
+        ${
+          cands.length > 0
+            ? `<div class="rp-cand-list">${cands.slice(0, 6).map((c, i) => renderCandRow(c, i)).join('')}</div>`
+            : `<div class="rp-empty-card">내 차례 또는 후로 국면에서 AI 후보 수가 실시간으로 표시돼요.</div>`
+        }
+      `;
+    } else {
+      // 'after' mode: show last turn's verdict + full ranked candidates!
+      const rev = this.lastAfterReview;
+      if (rev) {
+        const badgeTxt =
+          rev.verdict === 'match'
+            ? this.coachCombo >= 2
+              ? `AI 일치 ✓ · ${this.coachCombo}연속`
+              : 'AI 일치 ✓'
+            : rev.verdict === 'inacc'
+              ? '소실수'
+              : '악수!';
+        aiBodyHtml = `
+          <div class="rp-verdict-box is-${rev.verdict}">
+            <div class="rvb-top">
+              <span class="rvb-badge">${badgeTxt}</span>
+              ${rev.evDiff !== undefined && Math.abs(rev.evDiff) >= 0.3 ? `<span class="rvb-ev">EV ${rev.evDiff >= 0 ? `+${rev.evDiff.toFixed(1)}` : rev.evDiff.toFixed(1)}점</span>` : ''}
+            </div>
+            <div class="rvb-compare">
+              <span>내 선택 <b>${esc(rev.actualLabel)}</b> (${Math.round(rev.actualProb * 100)}%)</span>
+              ${rev.verdict !== 'match' ? `<span>AI 추천 <b>${esc(rev.bestLabel)}</b> (${Math.round(rev.bestProb * 100)}%)</span>` : ''}
+            </div>
+          </div>
+          <div class="rp-sec-title">직전 국면 AI 선택지</div>
+          <div class="rp-cand-list">
+            ${rev.candidates
+              .slice(0, 5)
+              .map((c, i) =>
+                renderCandRow(
+                  c,
+                  i,
+                  sameLegalAction(c.action, rev.actualAction)
+                    ? rev.verdict === 'match'
+                      ? 'best'
+                      : 'actual'
+                    : i === 0
+                      ? 'best'
+                      : undefined,
+                ),
+              )
+              .join('')}
+          </div>
+        `;
+      } else {
+        aiBodyHtml = `<div class="rp-empty-card"><b>버린 직후</b> 모드예요.<br/>패를 버리거나 후로 판단을 내리면 방금 수의 AI 선택지와 정답 비교가 여기에 표시돼요.</div>`;
+      }
+    }
+
+    return `
+      <aside class="mcr-right-panel" aria-label="AI 선택지 및 대국 설정">
+        <div class="rp-tabs">
+          <button type="button" class="rp-tab-btn ${isAiTab ? 'is-active' : ''}" data-rp-tab="ai">AI 선택지</button>
+          <button type="button" class="rp-tab-btn ${!isAiTab ? 'is-active' : ''}" data-rp-tab="settings">설정</button>
+        </div>
+        <div class="rp-scroll">
+          ${
+            isAiTab
+              ? `
+                <div class="rp-mode-bar">
+                  <button type="button" class="mp-seg-btn ${aiMode === 'off' ? 'is-active' : ''}" data-rp-aimode="off">OFF</button>
+                  <button type="button" class="mp-seg-btn ${aiMode === 'after' ? 'is-active' : ''}" data-rp-aimode="after">버린 직후</button>
+                  <button type="button" class="mp-seg-btn ${aiMode === 'always' ? 'is-active' : ''}" data-rp-aimode="always">항상 보기</button>
+                </div>
+                ${aiBodyHtml}
+                <div class="rp-quick-card">
+                  <div class="rp-sec-title">빠른 조작</div>
+                  <div class="mp-seg-group tp-pace-seg">
+                    <button type="button" class="mp-seg-btn ${this.lobbyPrefs.oneClickDiscard ? 'is-active' : ''}" data-pop-discard-mode="one">원클릭</button>
+                    <button type="button" class="mp-seg-btn ${!this.lobbyPrefs.oneClickDiscard ? 'is-active' : ''}" data-pop-discard-mode="two">투클릭·투탭</button>
+                  </div>
+                  <div class="tp-opt-list" style="margin-top:6px">
+                    <label class="mp-toggle"><input type="checkbox" id="pop-right-click" ${this.lobbyPrefs.rightClickPass ? 'checked' : ''} /><span>우클릭 쯔모기리 · 패스</span></label>
+                    <label class="mp-toggle"><input type="checkbox" id="pop-double-tap" ${this.lobbyPrefs.doubleTapPass ? 'checked' : ''} /><span>빈 곳 더블탭 쯔모기리 · 패스</span></label>
+                  </div>
+                </div>
+              `
+              : `<div class="rp-settings-wrap">${this.renderSettingsBodyHtml()}</div>`
+          }
+        </div>
+      </aside>
+    `;
+  }
+
   private render(): void {
     const snap = this.lastSnap;
     if (!snap) return;
@@ -1370,6 +1606,7 @@ export class McrTableViewController {
             const isThink = snap.aiThinkingSeat === abs;
             return `<div class="mcr-3d-plate ${cls} ${isTurn ? 'is-turn' : ''}">
               <span class="mcr-wind-chip">${WIND_CHARS[abs]}</span>
+              ${renderAiBadgeHtml(st.isHuman)}
               <span class="p-name">${esc(st.name)}</span>
               <span class="p-score ${st.score > 0 ? 'pos' : st.score < 0 ? 'neg' : ''}">${st.score > 0 ? `+${st.score}` : st.score}</span>
               ${renderFlowerBadgeHtml(st.flowers.length)}
@@ -1379,46 +1616,11 @@ export class McrTableViewController {
           .join('')
       : '';
 
-    const themePopoverHtml = this.showThemePopover
-      ? `<div class="mcr-theme-pop">
-          ${renderAppearanceControlsHtml(this.appearancePrefs)}
-          <div class="tp-sec-title" style="margin-top:10px">타패 방식 · 조작</div>
-          <div class="mp-seg-group tp-pace-seg">
-            <button type="button" class="mp-seg-btn ${this.lobbyPrefs.oneClickDiscard ? 'is-active' : ''}" data-pop-discard-mode="one">원클릭 타패</button>
-            <button type="button" class="mp-seg-btn ${!this.lobbyPrefs.oneClickDiscard ? 'is-active' : ''}" data-pop-discard-mode="two">투클릭 · 투탭</button>
-          </div>
-          <div class="tp-opt-list" style="margin-top:6px">
-            <label class="mp-toggle"><input type="checkbox" id="pop-right-click" ${this.lobbyPrefs.rightClickPass ? 'checked' : ''} /><span>우클릭 쯔모기리 · 패스</span></label>
-            <label class="mp-toggle"><input type="checkbox" id="pop-double-tap" ${this.lobbyPrefs.doubleTapPass ? 'checked' : ''} /><span>빈 곳 더블탭 쯔모기리 · 패스</span></label>
-          </div>
-          <div class="tp-sec-title" style="margin-top:10px">AI 타패 속도</div>
-          <div class="mp-seg-group tp-pace-seg">
-            ${(
-              [
-                ['instant', '즉시'],
-                ['fast', '빠름'],
-                ['normal', '보통'],
-                ['slow', '느림'],
-                ['natural', '자연'],
-              ] as Array<[AiPaceMode, string]>
-            )
-              .map(
-                ([id, lbl]) =>
-                  `<button type="button" class="mp-seg-btn ${this.lobbyPrefs.aiPace === id ? 'is-active' : ''}" data-pop-pace="${id}">${lbl}</button>`,
-              )
-              .join('')}
-          </div>
-          <div class="tp-sec-title" style="margin-top:10px">표시 옵션</div>
-          <div class="tp-opt-list">
-            <label class="mp-toggle"><input type="checkbox" id="pop-dealin" ${this.lobbyPrefs.showDealInBar ? 'checked' : ''} /><span>방총률 · 위험도</span></label>
-            <label class="mp-toggle"><input type="checkbox" id="pop-roadmap" ${this.lobbyPrefs.showYakuRoadmap ? 'checked' : ''} /><span>목표 역 로드맵</span></label>
-            <label class="mp-toggle"><input type="checkbox" id="pop-tsumogiri" ${this.lobbyPrefs.showTsumogiri ? 'checked' : ''} /><span>쯔모기리 음영</span></label>
-          </div>
-          <div class="tp-audio-wrap" style="margin-top:10px">
-            ${renderAudioMixerHtml('dock', this.audioMixerOpen)}
-          </div>
-        </div>`
-      : '';
+    const isSidebarUi = this.lobbyPrefs.tableUiLayout === 'sidebar';
+    const themePopoverHtml =
+      !isSidebarUi && this.showThemePopover
+        ? `<div class="mcr-theme-pop" id="mcr-theme-pop">${this.renderSettingsBodyHtml()}</div>`
+        : '';
 
     const handHtml = hand
       .map((t, idx) => {
@@ -1486,7 +1688,7 @@ export class McrTableViewController {
     const aiHudLabel = aiMode === 'always' ? 'AI 항상' : aiMode === 'after' ? 'AI 직후' : 'AI OFF';
 
     this.container.innerHTML = `
-      <div class="mcr-play-shell" ${stageLook.dataAttrs}>
+      <div class="mcr-play-shell ${isSidebarUi ? 'is-layout-sidebar' : 'is-layout-overlay'}" ${stageLook.dataAttrs}>
         <div class="mcr-hud-bar">
           <div class="hud-left-grp">
             <button class="mp-btn mp-btn-sm" id="tb-exit">← 로비</button>
@@ -1498,7 +1700,8 @@ export class McrTableViewController {
           </div>
           <div class="hud-right-grp">
             <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="tb-toggle-3d">${is3d ? '3D 탁자' : '2D 탁자'}</button>
-            <button class="mp-btn mp-btn-sm" id="tb-theme-btn">설정</button>
+            <button class="mp-btn mp-btn-sm ${isSidebarUi ? 'is-on' : ''}" id="tb-layout-btn" title="우측 AI·설정 패널 UI ↔ 전체 화면 UI 전환">${isSidebarUi ? '우측 패널' : '전체 화면'}</button>
+            <button class="mp-btn mp-btn-sm ${(!isSidebarUi && this.showThemePopover) || (isSidebarUi && this.rightPanelTab === 'settings') ? 'is-on' : ''}" id="tb-theme-btn">설정</button>
             <button class="mp-btn mp-btn-sm ${aiMode !== 'off' ? 'is-on' : ''}" id="tb-ai-mode" title="단축키 A">${aiHudLabel}</button>
             <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showDealInBar ? 'is-on' : ''}" id="tb-dealin">방총률</button>
             <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="tb-roadmap" title="목표 역 어시스트 ON/OFF">목표 역</button>
@@ -1509,51 +1712,57 @@ export class McrTableViewController {
           ${themePopoverHtml}
         </div>
 
-        <div class="mcr-stage pr-play-stage ${is3d ? 'is-3d is-tilt-3d' : 'is-2d'}" id="mcr-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
-          ${
-            is3d
-              ? `<div class="mcr-3d-mount" id="mcr-3d-mount"></div>${oppHudHtml}`
-              : renderMcrBoard2DHtml(snap, {
-                  showTsumogiri: this.lobbyPrefs.showTsumogiri,
-                  highlightTileId: this.lobbyPrefs.showTenpaiAssist ? this.hoveredTileId : null,
-                  outerStyleAttr: stageLook.outerStyleAttr,
-                })
-          }
+        <div class="mcr-play-body">
+          <div class="mcr-play-main">
+            <div class="mcr-stage pr-play-stage ${is3d ? 'is-3d is-tilt-3d' : 'is-2d'}" id="mcr-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
+              ${
+                is3d
+                  ? `<div class="mcr-3d-mount" id="mcr-3d-mount"></div>${oppHudHtml}`
+                  : renderMcrBoard2DHtml(snap, {
+                      showTsumogiri: this.lobbyPrefs.showTsumogiri,
+                      highlightTileId: this.lobbyPrefs.showTenpaiAssist ? this.hoveredTileId : null,
+                      outerStyleAttr: stageLook.outerStyleAttr,
+                    })
+              }
 
-          ${this.renderLeftAutoDockHtml()}
+              ${this.renderLeftAutoDockHtml()}
 
-          ${
-            hasWaitsDock
-              ? `<button type="button" class="mcr-wait-dock-btn ${this.waitPopPinned ? 'is-open' : ''}" id="mcr-wait-dock-btn" title="현재 텐파이 대기패 보기">
-                  <span class="wd-q">?</span><span>대기패 ${snap.currentTenpaiWaits.length}종</span>
-                </button>`
-              : ''
-          }
+              ${
+                hasWaitsDock
+                  ? `<button type="button" class="mcr-wait-dock-btn ${this.waitPopPinned ? 'is-open' : ''}" id="mcr-wait-dock-btn" title="현재 텐파이 대기패 보기">
+                      <span class="wd-q">?</span><span>대기패 ${snap.currentTenpaiWaits.length}종</span>
+                    </button>`
+                  : ''
+              }
 
-          ${this.renderTenpaiTooltipHtml(snap)}
-          ${this.renderActionDockHtml(snap)}
-          ${this.renderCoachBarHtml(snap)}
-          ${this.renderAfterDiscardPortalHtml()}
-        </div>
-
-        <div class="mcr-self-dock ${hasDealInRow ? 'has-dealin' : ''} ${aiMode === 'always' ? 'has-ai-bars' : ''}">
-          ${this.renderYakuRoadmapHtml(snap)}
-          <div class="self-hand-row">
-            ${
-              !is3d
-                ? `<div class="self-badge ${snap.currentSeat === snap.viewerSeat && snap.phase === 'turn' ? 'is-turn' : ''}">
-                    <span class="mcr-wind-chip">${WIND_CHARS[selfSeat.seat]}</span>
-                    <strong>${esc(selfSeat.name)}</strong>
-                    <span class="self-score ${selfSeat.score > 0 ? 'pos' : selfSeat.score < 0 ? 'neg' : ''}">${selfSeat.score > 0 ? `+${selfSeat.score}` : selfSeat.score}</span>
-                    ${renderFlowerBadgeHtml(selfSeat.flowers.length)}
-                  </div>`
-                : ''
-            }
-            <div class="self-hand-strip ${!this.lobbyPrefs.autoSort ? 'is-manual-sort' : ''}" id="self-hand-strip">
-              ${handHtml}
+              ${this.renderTenpaiTooltipHtml(snap)}
+              ${this.renderActionDockHtml(snap)}
+              ${this.renderCoachBarHtml(snap)}
+              ${this.renderAfterDiscardPortalHtml()}
             </div>
-            ${selfMeldsHtml ? `<div class="self-melds-strip">${selfMeldsHtml}</div>` : ''}
+
+            <div class="mcr-self-dock ${hasDealInRow ? 'has-dealin' : ''} ${aiMode === 'always' ? 'has-ai-bars' : ''}">
+              ${this.renderYakuRoadmapHtml(snap)}
+              <div class="self-hand-row">
+                ${
+                  !is3d
+                    ? `<div class="self-badge ${snap.currentSeat === snap.viewerSeat && snap.phase === 'turn' ? 'is-turn' : ''}">
+                        <span class="mcr-wind-chip">${WIND_CHARS[selfSeat.seat]}</span>
+                        <strong>${esc(selfSeat.name)}</strong>
+                        <span class="self-score ${selfSeat.score > 0 ? 'pos' : selfSeat.score < 0 ? 'neg' : ''}">${selfSeat.score > 0 ? `+${selfSeat.score}` : selfSeat.score}</span>
+                        ${renderFlowerBadgeHtml(selfSeat.flowers.length)}
+                      </div>`
+                    : ''
+                }
+                <div class="self-hand-strip ${!this.lobbyPrefs.autoSort ? 'is-manual-sort' : ''}" id="self-hand-strip">
+                  ${handHtml}
+                </div>
+                ${selfMeldsHtml ? `<div class="self-melds-strip">${selfMeldsHtml}</div>` : ''}
+              </div>
+            </div>
           </div>
+
+          ${this.renderRightPanelHtml(snap)}
         </div>
 
         ${this.renderSettlementModalHtml(snap)}
@@ -1621,6 +1830,20 @@ export class McrTableViewController {
       this.positionPortalToStage(this.afterPortalHost);
     }
 
+    // Anchor overlay settings popover directly underneath the `설정` button (`#tb-theme-btn`)!
+    if (!isSidebarUi && this.showThemePopover) {
+      const pop = this.container.querySelector<HTMLElement>('#mcr-theme-pop');
+      const btn = this.container.querySelector<HTMLElement>('#tb-theme-btn');
+      if (pop && btn) {
+        const br = btn.getBoundingClientRect();
+        const pw = Math.min(370, window.innerWidth - 24);
+        const left = Math.max(12, Math.min(window.innerWidth - pw - 12, br.left + br.width * 0.5 - pw * 0.5));
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.right = 'auto';
+        pop.style.top = `${Math.round(br.bottom + 6)}px`;
+      }
+    }
+
     this.bindEvents(snap, canDiscard);
   }
 
@@ -1652,10 +1875,7 @@ export class McrTableViewController {
     return readyIds.values().next().value ?? null;
   }
 
-  private cycleAiCoachMode(): void {
-    const order: LiveAiCoachMode[] = ['off', 'after', 'always'];
-    const curIdx = order.indexOf(this.lobbyPrefs.aiCoachMode);
-    const next = order[(curIdx + 1) % order.length];
+  private setAiCoachModeExplicit(next: LiveAiCoachMode): void {
     if (next === 'off') {
       this.lobbyPrefs.aiCoachMode = 'off';
       saveLobbyPrefs(this.lobbyPrefs);
@@ -1681,6 +1901,13 @@ export class McrTableViewController {
       this.session.setOptions({ coachModelId: readyCoachId });
       this.render();
     });
+  }
+
+  private cycleAiCoachMode(): void {
+    const order: LiveAiCoachMode[] = ['off', 'after', 'always'];
+    const curIdx = order.indexOf(this.lobbyPrefs.aiCoachMode);
+    const next = order[(curIdx + 1) % order.length];
+    this.setAiCoachModeExplicit(next);
   }
 
   private triggerQuickPassOrTsumogiri(snap: McrTableSnapshot): void {
@@ -1712,9 +1939,34 @@ export class McrTableViewController {
       this.render();
     });
 
-    this.container.querySelector('#tb-theme-btn')?.addEventListener('click', () => {
-      this.showThemePopover = !this.showThemePopover;
+    this.container.querySelector('#tb-layout-btn')?.addEventListener('click', () => {
+      this.lobbyPrefs.tableUiLayout = this.lobbyPrefs.tableUiLayout === 'sidebar' ? 'overlay' : 'sidebar';
+      this.lobbyPrefs.tableUiLayoutExplicit = true;
+      this.showThemePopover = false;
+      saveLobbyPrefs(this.lobbyPrefs);
       this.render();
+    });
+
+    this.container.querySelector('#tb-theme-btn')?.addEventListener('click', () => {
+      if (this.lobbyPrefs.tableUiLayout === 'sidebar') {
+        this.rightPanelTab = this.rightPanelTab === 'settings' ? 'ai' : 'settings';
+      } else {
+        this.showThemePopover = !this.showThemePopover;
+      }
+      this.render();
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-rp-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.rightPanelTab = btn.dataset.rpTab === 'settings' ? 'settings' : 'ai';
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-rp-aimode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.setAiCoachModeExplicit(btn.dataset.rpAimode as LiveAiCoachMode);
+      });
     });
 
     bindAppearanceControls(this.container, this.appearancePrefs, () => this.render());

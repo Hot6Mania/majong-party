@@ -324,10 +324,12 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
       const isTurn = snap.currentSeat === abs && snap.phase === 'turn';
       const windChar = WIND_CHARS[abs];
       const rolePrefix = isSelf ? '' : dir === 'top' ? '대면' : dir === 'left' ? '상가' : '하가';
+      const aiBadge = st.isHuman ? '' : `<span class="mcr-ai-badge" title="AI 플레이어">AI</span>`;
       return `
         <div class="pr-play-plate is-${dir}${isThinking ? ' is-thinking' : ''}${isTurn ? ' is-turn' : ''}">
           <span class="mcr-wind-chip">${windChar}</span>
           ${rolePrefix ? `<span class="pl-role">${rolePrefix}</span>` : ''}
+          ${aiBadge}
           <b class="${isSelf ? 'is-self-tag' : 'is-ai-tag'}">${esc(st.name)}${isThinking ? '…' : ''}</b>
           ${renderFlowerIconInline(st.flowers.length)}
         </div>
@@ -340,6 +342,23 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
 
   return `
     <div class="rv-board-outer" id="mcr-board-outer"${opts.outerStyleAttr || ''}>
+      <svg class="rv-mat-guides-svg" viewBox="0 0 700 610" preserveAspectRatio="none" aria-hidden="true">
+        <!-- Diagonal lines (대각선) -->
+        <line x1="0" y1="0" x2="700" y2="610" class="rv-mg-shadow" />
+        <line x1="700" y1="0" x2="0" y2="610" class="rv-mg-shadow" />
+        <line x1="0" y1="0" x2="700" y2="610" class="rv-mg-line" />
+        <line x1="700" y1="0" x2="0" y2="610" class="rv-mg-line" />
+        <!-- Horizontal & Vertical cross lines (가로선 · 세로선) -->
+        <line x1="0" y1="305" x2="700" y2="305" class="rv-mg-shadow" />
+        <line x1="350" y1="0" x2="350" y2="610" class="rv-mg-shadow" />
+        <line x1="0" y1="305" x2="700" y2="305" class="rv-mg-line" />
+        <line x1="350" y1="0" x2="350" y2="610" class="rv-mg-line" />
+        <!-- Outer & inner zone horizontal/vertical frame lines -->
+        <rect x="22" y="20" width="656" height="570" rx="10" class="rv-mg-shadow" fill="none" />
+        <rect x="22" y="20" width="656" height="570" rx="10" class="rv-mg-line" fill="none" />
+        <rect x="148" y="130" width="404" height="350" rx="8" class="rv-mg-shadow" fill="none" />
+        <rect x="148" y="130" width="404" height="350" rx="8" class="rv-mg-line is-soft" fill="none" />
+      </svg>
       <div class="rv-board" id="mcr-board-2d"${scaleAttr}>
         ${seatGroupsHtml}
         <div class="rv-center-box${opts.showScoreDiff ? ' is-diff-pinned' : ''}" id="mcr-center-box" title="호버: 내 점수와 차이 미리보기">

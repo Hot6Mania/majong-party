@@ -1097,17 +1097,17 @@ body.is-in-table {
 }
 
 .mcr-theme-pop {
-  position: absolute;
-  top: 44px;
+  position: fixed;
+  top: 46px;
   right: 14px;
-  z-index: 45;
+  z-index: 75;
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 12px 14px;
   box-shadow: var(--shadow);
   width: min(370px, calc(100vw - 24px));
-  max-height: calc(100vh - 80px);
+  max-height: calc(100dvh - 76px);
   overflow-y: auto;
 }
 
@@ -5326,5 +5326,507 @@ body.is-in-table {
     font-size: 11px;
     padding: 4px 8px;
     gap: 5px;
+  }
+}
+
+/* =====================================================================
+   2D Custom-Image & Felt Mat Crisp Guidelines (Diagonal, Horiz, Vert)
+   ===================================================================== */
+.rv-mat-guides-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.rv-mat-guides-svg .rv-mg-shadow {
+  stroke: rgba(6, 10, 18, 0.14);
+  stroke-width: 2.2;
+}
+
+.rv-mat-guides-svg .rv-mg-line {
+  stroke: rgba(92, 68, 38, 0.18);
+  stroke-width: 1.15;
+}
+
+.rv-mat-guides-svg .rv-mg-line.is-soft {
+  stroke-opacity: 0.72;
+}
+
+.pr-play-stage[data-mat-tone='dark'] .rv-mat-guides-svg .rv-mg-shadow,
+.pr-play-stage[data-mat-custom-img='1'] .rv-mat-guides-svg .rv-mg-shadow {
+  stroke: rgba(6, 10, 18, 0.34);
+  stroke-width: 2.5;
+}
+
+.pr-play-stage[data-mat-tone='dark'] .rv-mat-guides-svg .rv-mg-line {
+  stroke: rgba(255, 250, 236, 0.22);
+  stroke-width: 1.2;
+}
+
+.pr-play-stage[data-mat-custom-img='1'] .rv-mat-guides-svg .rv-mg-line {
+  stroke: rgba(255, 250, 236, 0.38);
+  stroke-width: 1.3;
+}
+
+/* =====================================================================
+   AI Player Identification Badge (Distinguish AI vs Human Seats)
+   ===================================================================== */
+.mcr-ai-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  line-height: 1.2;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.92), rgba(79, 70, 229, 0.88));
+  color: #ffffff;
+  border: 1px solid rgba(199, 210, 254, 0.55);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  flex-shrink: 0;
+}
+
+/* =====================================================================
+   paipu-review 2-Stage After-Discard Floating Tile Feedback Animation
+   (Rises 1 full tile height -> holds cleanly -> glides higher & fades)
+   ===================================================================== */
+@keyframes mcrAfterTileFloat {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0px) scale(0.92);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, -64px) scale(1.03);
+  }
+  24% {
+    opacity: 1;
+    transform: translate(-50%, -62px) scale(1);
+  }
+  74% {
+    opacity: 1;
+    transform: translate(-50%, -66px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -134px) scale(0.96);
+  }
+}
+
+.mcr-after-float-stage {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  z-index: 34;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  pointer-events: none;
+  animation: mcrAfterTileFloat 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mcr-after-float-stage.is-inacc,
+.mcr-after-float-stage.is-blunder {
+  animation-duration: 2.65s;
+}
+
+.maf-tile-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.maf-tile-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.82);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+}
+
+.maf-tile-unit.is-best .maf-tile-box {
+  border: 2px solid #34d399;
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.5), 0 10px 26px rgba(0, 0, 0, 0.55);
+}
+
+.maf-tile-unit.is-wrong .maf-tile-box {
+  border: 2px solid #f87171;
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.45), 0 10px 26px rgba(0, 0, 0, 0.55);
+  opacity: 0.92;
+}
+
+.mcr-after-float-stage.is-inacc .maf-tile-unit.is-wrong .maf-tile-box {
+  border-color: #facc15;
+  box-shadow: 0 0 16px rgba(245, 158, 11, 0.42), 0 10px 26px rgba(0, 0, 0, 0.55);
+}
+
+.maf-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.maf-tag.is-match   { background: #16a34a; }
+.maf-tag.is-inacc   { background: #ca8a04; }
+.maf-tag.is-blunder { background: #dc2626; }
+
+.maf-pct {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #a7f3d0;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+}
+
+.maf-arrow {
+  font-size: 22px;
+  font-weight: 900;
+  color: #fde68a;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+}
+
+.mcr-act-tile-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 58px;
+  padding: 4px 7px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #1e293b, #0f172a);
+  border: 1.5px solid rgba(148, 163, 184, 0.48);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.mcr-act-tile-chip.is-sm {
+  min-width: 30px;
+  min-height: 36px;
+  padding: 2px 5px;
+  font-size: 10.5px;
+}
+
+.mcr-act-tile-chip.is-act-chi { border-color: #34d399; color: #6ee7b7; }
+.mcr-act-tile-chip.is-act-pon { border-color: #60a5fa; color: #93c5fd; }
+.mcr-act-tile-chip.is-act-daiminkan,
+.mcr-act-tile-chip.is-act-shominkan,
+.mcr-act-tile-chip.is-act-ankan { border-color: #c084fc; color: #e9d5ff; }
+.mcr-act-tile-chip.is-act-hu { border-color: #fbbf24; color: #fef08a; }
+
+/* =====================================================================
+   paipu-review Split Play Layout (Left Tabletop + Right AI/Settings Panel)
+   ===================================================================== */
+.mcr-play-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+  width: 100%;
+}
+
+.mcr-play-main {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.mcr-right-panel {
+  width: 304px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-elev);
+  border-left: 1px solid var(--border);
+  overflow: hidden;
+  z-index: 29;
+}
+
+.rp-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  flex-shrink: 0;
+}
+
+.rp-tab-btn {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-sub);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.rp-tab-btn:hover {
+  color: var(--text);
+}
+
+.rp-tab-btn.is-active {
+  background: var(--bg-elev);
+  color: var(--text);
+  border-color: var(--border);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+
+.rp-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 11px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rp-mode-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+
+.rp-sec-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-sub);
+  letter-spacing: 0.02em;
+  margin-bottom: 4px;
+}
+
+.rp-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.rp-metric {
+  padding: 6px 7px;
+  border-radius: 9px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.rp-metric span {
+  font-size: 10px;
+  color: var(--text-sub);
+}
+
+.rp-metric b {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-verdict-box {
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1.5px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rp-verdict-box.is-match   { border-color: rgba(34, 197, 94, 0.55); background: rgba(22, 163, 74, 0.1); }
+.rp-verdict-box.is-inacc   { border-color: rgba(250, 204, 21, 0.58); background: rgba(234, 179, 8, 0.1); }
+.rp-verdict-box.is-blunder { border-color: rgba(248, 113, 113, 0.65); background: rgba(220, 38, 38, 0.12); }
+
+.rvb-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.rvb-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.rp-verdict-box.is-match .rvb-badge   { background: #16a34a; }
+.rp-verdict-box.is-inacc .rvb-badge   { background: #ca8a04; }
+.rp-verdict-box.is-blunder .rvb-badge { background: #dc2626; }
+
+.rvb-ev {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.rvb-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-sub);
+}
+
+.rvb-compare b {
+  color: var(--text);
+}
+
+.rp-cand-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rp-cand-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+
+.rp-cand-row.is-top,
+.rp-cand-row.is-best {
+  border-color: rgba(99, 102, 241, 0.58);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
+}
+
+.rp-cand-row.is-actual {
+  border-color: rgba(248, 113, 113, 0.58);
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.rp-cand-tile {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rp-cand-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rp-cand-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.rp-cand-lbl {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rp-cand-pct {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-strong);
+}
+
+.rp-cand-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.rp-cand-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), #34d399);
+}
+
+.rp-cand-meta {
+  font-size: 10.5px;
+  color: var(--text-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-empty-card {
+  padding: 12px 11px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px dashed var(--border-strong);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-sub);
+}
+
+.rp-quick-card {
+  margin-top: auto;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+
+.rp-settings-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Bulk Model Download Progress Bar in Models Vault */
+.mp-dl-all-bar {
+  margin: -6px 0 18px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--bg-elev);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+@media (max-width: 920px) {
+  .mcr-right-panel {
+    width: 248px;
+  }
+}
+
+@media (max-width: 680px) {
+  .mcr-play-shell.is-layout-sidebar .mcr-play-body {
+    flex-direction: column;
+  }
+  .mcr-play-shell.is-layout-sidebar .mcr-right-panel {
+    width: 100%;
+    max-height: 36dvh;
+    border-left: 0;
+    border-top: 1px solid var(--border);
   }
 }

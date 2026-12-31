@@ -780,6 +780,7 @@ export class PaipuViewerController {
             const st = snap.seats[abs];
             return `<div class="mcr-3d-plate ${cls}">
               <span class="mcr-wind-chip">${WIND_CHARS[abs]}</span>
+              ${st.isHuman ? '' : '<span class="mcr-ai-badge" title="AI 플레이어">AI</span>'}
               <span class="p-name">${esc(st.name)}</span>
               <span class="p-score ${st.score > 0 ? 'pos' : st.score < 0 ? 'neg' : ''}">${st.score > 0 ? `+${st.score}` : st.score}</span>
               ${st.flowers.length ? `<span class="mcr-fl-pill"><img class="mcr-flower-ico" src="${st.flowers.length >= 4 ? '/brand/flower-icon-red.png' : '/brand/flower-icon-gold.png'}" alt="화패" /><span>×${st.flowers.length}</span></span>` : ''}

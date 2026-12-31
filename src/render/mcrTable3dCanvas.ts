@@ -1924,28 +1924,80 @@ export class McrTable3DRenderer {
     ctx.fillStyle = imgVig;
     ctx.fillRect(0, 0, cssW, cssH);
 
-    // Subtle recessed mat play-zone inset border (authentic automatic table felt frame)
-    if (!customImgCv) {
-      const inEdge = 364;
-      const iTL = pt(-inEdge, -inEdge, 0);
-      const iTR = pt(inEdge, -inEdge, 0);
-      const iBR = pt(inEdge, inEdge, 0);
-      const iBL = pt(-inEdge, inEdge, 0);
-      drawRoundedQuadPath(ctx, iTL, iTR, iBR, iBL, 0.018);
-      ctx.strokeStyle = pal.isDarkMat ? 'rgba(255, 255, 255, 0.08)' : 'rgba(92, 68, 38, 0.13)';
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
+    // Authentic paipu-review Mahjong Table Felt Guidelines (visible cleanly on ALL mats including custom images!):
+    // Dual-stroke (subtle dark grounding shadow + crisp ivory/gold hairline) guarantees readability over any photo/art.
+    const drawGuideStroke = (drawPath: () => void, primaryAlpha: number, lw = 1.25) => {
+      if (customImgCv || pal.isDarkMat) {
+        ctx.strokeStyle = `rgba(6, 10, 18, ${(primaryAlpha * 0.65).toFixed(3)})`;
+        ctx.lineWidth = lw + 1.4;
+        ctx.beginPath();
+        drawPath();
+        ctx.stroke();
 
-      // Subtle diagonal felt crease lines (only on non-image mats)
-      ctx.strokeStyle = pal.diagLine;
-      ctx.lineWidth = 1.05;
-      ctx.beginPath();
+        ctx.strokeStyle = `rgba(255, 250, 236, ${primaryAlpha.toFixed(3)})`;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        drawPath();
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = `rgba(92, 68, 38, ${(primaryAlpha * 0.68).toFixed(3)})`;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        drawPath();
+        ctx.stroke();
+      }
+    };
+
+    const guideAlpha = customImgCv ? 0.34 : pal.isDarkMat ? 0.19 : 0.24;
+
+    // 1) Corner-to-corner diagonal felt lines (대각선)
+    drawGuideStroke(() => {
       ctx.moveTo(mTL.sx, mTL.sy);
       ctx.lineTo(mBR.sx, mBR.sy);
       ctx.moveTo(mTR.sx, mTR.sy);
       ctx.lineTo(mBL.sx, mBL.sy);
-      ctx.stroke();
-    }
+    }, guideAlpha, 1.3);
+
+    // 2) Horizontal & Vertical center cross-axis lines (가로선 · 세로선)
+    const hL = pt(-matEdge, 0, 0);
+    const hR = pt(matEdge, 0, 0);
+    const vT = pt(0, -matEdge, 0);
+    const vB = pt(0, matEdge, 0);
+    drawGuideStroke(() => {
+      ctx.moveTo(hL.sx, hL.sy);
+      ctx.lineTo(hR.sx, hR.sy);
+      ctx.moveTo(vT.sx, vT.sy);
+      ctx.lineTo(vB.sx, vB.sy);
+    }, guideAlpha * 0.85, 1.15);
+
+    // 3) Outer play-zone inset border rectangle (가로/세로 외곽선 ±356)
+    const inEdge = 356;
+    const iTL = pt(-inEdge, -inEdge, 0);
+    const iTR = pt(inEdge, -inEdge, 0);
+    const iBR = pt(inEdge, inEdge, 0);
+    const iBL = pt(-inEdge, inEdge, 0);
+    drawGuideStroke(() => {
+      ctx.moveTo(iTL.sx, iTL.sy);
+      ctx.lineTo(iTR.sx, iTR.sy);
+      ctx.lineTo(iBR.sx, iBR.sy);
+      ctx.lineTo(iBL.sx, iBL.sy);
+      ctx.closePath();
+    }, guideAlpha * 0.9, 1.2);
+
+    // 4) Inner river/hand zone guide lines (내곽 가로/세로선 ±226)
+    const midEdge = 226;
+    const midTL = pt(-midEdge, -midEdge, 0);
+    const midTR = pt(midEdge, -midEdge, 0);
+    const midBR = pt(midEdge, midEdge, 0);
+    const midBL = pt(-midEdge, midEdge, 0);
+    drawGuideStroke(() => {
+      ctx.moveTo(midTL.sx, midTL.sy);
+      ctx.lineTo(midTR.sx, midTR.sy);
+      ctx.lineTo(midBR.sx, midBR.sy);
+      ctx.lineTo(midBL.sx, midBL.sy);
+      ctx.closePath();
+    }, guideAlpha * 0.72, 1.05);
+
     ctx.restore();
 
     // Raised 3D Wooden Rail Bevel Frame (z=0 -> z=+16)

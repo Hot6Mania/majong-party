@@ -37,6 +37,7 @@ import { type ModelStatusInfo, inspectAllModelStatuses } from './modelsView.ts';
 const LOBBY_PREF_KEY = 'mahjong_party_lobby_prefs_v2';
 
 export type LiveAiCoachMode = 'off' | 'after' | 'always';
+export type TableUiLayoutMode = 'sidebar' | 'overlay';
 
 export interface LobbyMatchPrefs {
   matchLength: MatchLength;
@@ -58,6 +59,8 @@ export interface LobbyMatchPrefs {
   alwaysShowAi?: boolean;
   oneClickDiscard: boolean;
   oneClickDiscardExplicit?: boolean;
+  tableUiLayout: TableUiLayoutMode;
+  tableUiLayoutExplicit?: boolean;
   aiDelayMs: number;
   aiPace: AiPaceMode;
   coachModelId: string | null;
@@ -79,6 +82,11 @@ export function getDefaultOneClickDiscard(): boolean {
   return !isTouchPrimaryDevice();
 }
 
+export function getDefaultTableUiLayout(): TableUiLayoutMode {
+  if (typeof window === 'undefined') return 'sidebar';
+  return !isTouchPrimaryDevice() && window.innerWidth >= 1024 ? 'sidebar' : 'overlay';
+}
+
 const DEFAULT_LOBBY_PREFS: LobbyMatchPrefs = {
   matchLength: 'full', // 일장전(북4국까지) 기본값
   playerName: '나',
@@ -97,6 +105,7 @@ const DEFAULT_LOBBY_PREFS: LobbyMatchPrefs = {
   doubleTapPass: true,
   aiCoachMode: 'after', // 기본값: 버린 직후 AI 피드백!
   oneClickDiscard: true, // PC 기본 원클릭, 모바일은 loadLobbyPrefs에서 투탭 자동 적용
+  tableUiLayout: 'sidebar', // 데스크톱 기본 우측 패널(paipu-review 스타일), 모바일 전체 화면
   aiDelayMs: 420,
   aiPace: 'normal',
   coachModelId: 'mars-transformer-ppo', // EV·방총·8점·타점 멀티헤드 추천 기본 코치!
@@ -104,9 +113,10 @@ const DEFAULT_LOBBY_PREFS: LobbyMatchPrefs = {
 
 export function loadLobbyPrefs(): LobbyMatchPrefs {
   const defaultOneClick = getDefaultOneClickDiscard();
+  const defaultLayout = getDefaultTableUiLayout();
   try {
     const raw = localStorage.getItem(LOBBY_PREF_KEY);
-    if (!raw) return { ...DEFAULT_LOBBY_PREFS, oneClickDiscard: defaultOneClick };
+    if (!raw) return { ...DEFAULT_LOBBY_PREFS, oneClickDiscard: defaultOneClick, tableUiLayout: defaultLayout };
     const parsed = JSON.parse(raw) as Partial<LobbyMatchPrefs>;
     const aiCoachMode: LiveAiCoachMode =
       parsed.aiCoachMode === 'always' || parsed.aiCoachMode === 'after' || parsed.aiCoachMode === 'off'
@@ -136,6 +146,11 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
     const oneClickDiscard = parsed.oneClickDiscardExplicit
       ? Boolean(parsed.oneClickDiscard)
       : defaultOneClick;
+    const tableUiLayout: TableUiLayoutMode =
+      parsed.tableUiLayoutExplicit &&
+      (parsed.tableUiLayout === 'sidebar' || parsed.tableUiLayout === 'overlay')
+        ? parsed.tableUiLayout
+        : defaultLayout;
     return {
       ...DEFAULT_LOBBY_PREFS,
       ...parsed,
@@ -144,11 +159,12 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
       aiDelayMs: aiPaceToBaseDelayMs(aiPace),
       coachModelId,
       oneClickDiscard,
+      tableUiLayout,
       seatModels: parsed.seatModels ?? [...DEFAULT_LOBBY_PREFS.seatModels],
       seatVoices: parsed.seatVoices ?? [...DEFAULT_LOBBY_PREFS.seatVoices],
     };
   } catch {
-    return { ...DEFAULT_LOBBY_PREFS, oneClickDiscard: defaultOneClick };
+    return { ...DEFAULT_LOBBY_PREFS, oneClickDiscard: defaultOneClick, tableUiLayout: defaultLayout };
   }
 }
 
@@ -690,6 +706,13 @@ export async function renderLobbyView(
                   <button type="button" class="mp-seg-btn ${!prefs.oneClickDiscard ? 'is-active' : ''}" data-discard-mode="two">투클릭 · 투탭</button>
                 </div>
               </div>
+              <div class="mp-ai-mode-row" style="margin-top:8px">
+                <span class="mp-ai-mode-lbl"><b>인게임 UI 레이아웃</b></span>
+                <div class="mp-seg-group" id="opt-ui-layout-seg">
+                  <button type="button" class="mp-seg-btn ${prefs.tableUiLayout === 'sidebar' ? 'is-active' : ''}" data-ui-layout="sidebar" title="오른쪽 패널에 AI 선택지 · 설정을 깔끔하게 배치">우측 패널 (AI · 설정)</button>
+                  <button type="button" class="mp-seg-btn ${prefs.tableUiLayout === 'overlay' ? 'is-active' : ''}" data-ui-layout="overlay" title="탁자를 화면 전체로 넓게 보고 설정은 상단 팝오버로 열기">전체 화면</button>
+                </div>
+              </div>
               <div class="mp-toggle-grid">
                 <label class="mp-toggle">
                   <input type="checkbox" id="opt-auto-sort" ${prefs.autoSort ? 'checked' : ''} />
@@ -920,6 +943,14 @@ export async function renderLobbyView(
       btn.addEventListener('click', () => {
         prefs.oneClickDiscard = btn.dataset.discardMode === 'one';
         prefs.oneClickDiscardExplicit = true;
+        saveLobbyPrefs(prefs);
+        render();
+      });
+    });
+    container.querySelectorAll<HTMLButtonElement>('[data-ui-layout]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        prefs.tableUiLayout = btn.dataset.uiLayout === 'overlay' ? 'overlay' : 'sidebar';
+        prefs.tableUiLayoutExplicit = true;
         saveLobbyPrefs(prefs);
         render();
       });

@@ -117,6 +117,14 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
   const bridgeUrl = getBotzoneBridgeUrl();
 
   const marsPpoStatus = statuses.find((s) => s.entry.id === 'mars-transformer-ppo');
+  const missingDownloadable = statuses.filter(
+    (s) =>
+      !s.ready &&
+      s.entry.engine !== 'heuristic' &&
+      s.entry.engine !== 'botzone_bridge' &&
+      (s.entry.remoteUrls?.length ?? 0) > 0,
+  );
+  const missingDownloadBytes = missingDownloadable.reduce((sum, s) => sum + s.entry.sizeBytes, 0);
   const needsStarterDownload = readyNeuralCount === 0 || Boolean(marsPpoStatus && !marsPpoStatus.ready);
   let pendingUploadFile: File | null = null;
 
@@ -147,12 +155,21 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
         </div>
         <div class="gb-actions">
           ${
-            needsStarterDownload
-              ? `<button class="mp-btn mp-btn-primary" id="gb-quick-dl" data-id="mars-transformer-ppo">Mars-PPO 바로 받기 · 10.6 MB</button>`
+            missingDownloadable.length > 0
+              ? `<button class="mp-btn mp-btn-primary" id="gb-dl-all">⬇ 전체 딥러닝 AI 한꺼번에 받기 (${missingDownloadable.length}종 · ${fmtBytes(missingDownloadBytes)})</button>`
+              : ''
+          }
+          ${
+            needsStarterDownload && missingDownloadable.length !== 1
+              ? `<button class="mp-btn" id="gb-quick-dl" data-id="mars-transformer-ppo">Mars-PPO만 받기 · 10.6 MB</button>`
               : ''
           }
           <button class="mp-btn" id="gb-copy-cli">설치 명령어 복사</button>
         </div>
+      </div>
+      <div class="mp-dl-all-bar" id="gb-dl-all-bar" hidden>
+        <div class="mp-dl-progress-track"><div class="mp-dl-progress-fill" id="gb-dl-all-fill" style="width:2%"></div></div>
+        <div class="mp-dl-status" id="gb-dl-all-txt">준비 중...</div>
       </div>
 
       <div class="mp-card-grid">
@@ -288,6 +305,50 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
 
   container.querySelectorAll<HTMLButtonElement>('.mc-dl-btn').forEach((btn) => {
     btn.addEventListener('click', () => void triggerDownload(btn.dataset.id!, btn));
+  });
+  container.querySelector<HTMLButtonElement>('#gb-dl-all')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    const barWrap = container.querySelector<HTMLElement>('#gb-dl-all-bar');
+    const barFill = container.querySelector<HTMLElement>('#gb-dl-all-fill');
+    const barTxt = container.querySelector<HTMLElement>('#gb-dl-all-txt');
+    btn.disabled = true;
+    btn.textContent = '전체 모델 내려받는 중...';
+    if (barWrap) barWrap.hidden = false;
+
+    const totalAll = Math.max(1, missingDownloadBytes);
+    let doneBytes = 0;
+    try {
+      for (let i = 0; i < missingDownloadable.length; i++) {
+        const entry = missingDownloadable[i].entry;
+        const cardProg = container.querySelector<HTMLElement>(`[data-prog="${entry.id}"]`);
+        if (cardProg) {
+          cardProg.hidden = false;
+          cardProg.textContent = '대기 중...';
+        }
+        if (barTxt) {
+          barTxt.textContent = `[${i + 1}/${missingDownloadable.length}] ${entry.name} 연결 중...`;
+        }
+        await downloadRemoteModelToVault(entry, (loaded, total, fi, fc) => {
+          const modelTot = Math.max(1, total || entry.sizeBytes);
+          const frac = Math.min(1, loaded / modelTot);
+          const overallPct = Math.min(99, Math.round(((doneBytes + frac * Math.max(1, entry.sizeBytes)) / totalAll) * 100));
+          const fileTag = fc > 1 ? ` (파일 ${fi}/${fc})` : '';
+          const line = `[${i + 1}/${missingDownloadable.length}] ${entry.name}${fileTag} · ${fmtBytes(loaded)} / ${fmtBytes(modelTot)} (${Math.round(frac * 100)}%)`;
+          if (barFill) barFill.style.width = `${Math.max(2, overallPct)}%`;
+          if (barTxt) barTxt.textContent = `${line} · 전체 ${overallPct}%`;
+          if (cardProg) cardProg.textContent = `파일 ${fi}/${fc} · ${fmtBytes(loaded)} / ${fmtBytes(modelTot)} · ${Math.round(frac * 100)}%`;
+        });
+        doneBytes += Math.max(1, entry.sizeBytes);
+      }
+      if (barFill) barFill.style.width = '100%';
+      if (barTxt) barTxt.textContent = '모든 딥러닝 AI 모델 다운로드가 완료됐어요!';
+      onChanged?.();
+      await renderModelsView(container, onChanged);
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = '전체 다운로드 다시 시도';
+      if (barTxt) barTxt.textContent = `내려받지 못했어요: ${err instanceof Error ? err.message : String(err)}`;
+    }
   });
   container.querySelector<HTMLButtonElement>('#gb-quick-dl')?.addEventListener('click', (e) => {
     const btn = e.currentTarget as HTMLButtonElement;
