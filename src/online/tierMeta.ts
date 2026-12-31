@@ -49,6 +49,76 @@ export const INITIAL_RATING = 1500;
 export const INITIAL_TIER_CODE: TierCode = 'silver_2';
 export const AI_FILL_RATING_CAP = 2000; // Platinum III threshold: AI-filled matches cannot push rating above 2000R
 
+export interface CalibratedAiModelMeta {
+  modelId: string;
+  shortName: string;
+  roomLabel: string;
+  tierLabel: '최상급' | '고급' | '연습';
+  calibratedRating: number;
+  isNeural: boolean;
+}
+
+/**
+ * Calibrated online strength ratings anchored to the verified 9,240-round
+ * MCR AI Arena benchmark (`tools/ai-arena/results/20270101-040006_deep_1v3`).
+ * Shared identically by the authoritative server and frontend lobby UI.
+ */
+export const CALIBRATED_AI_MODELS: readonly CalibratedAiModelMeta[] = [
+  // Top-3 최상급 Neural AIs (16-rd avg 2.36~2.46 MP, +3.7~+4.8 pts/rd)
+  { modelId: 'kdens3-master', shortName: 'KDens3', roomLabel: '최상급 AI · KDens3', tierLabel: '최상급', calibratedRating: 1970, isNeural: true },
+  { modelId: 'aug-bc-s0', shortName: 'Aug-BC', roomLabel: '최상급 AI · Aug-BC', tierLabel: '최상급', calibratedRating: 1960, isNeural: true },
+  { modelId: 'kdens-s0', shortName: 'KDens-S0', roomLabel: '최상급 AI · KDens-S0', tierLabel: '최상급', calibratedRating: 1950, isNeural: true },
+  // Mid-tier 고급 Neural AIs (16-rd avg 1.60~1.70 MP, -0.8~0.0 pts/rd)
+  { modelId: 'arthals-resnet20', shortName: 'Arthals20', roomLabel: '고급 AI · Arthals20', tierLabel: '고급', calibratedRating: 1680, isNeural: true },
+  { modelId: 'mars-transformer-bc', shortName: 'Mars-BC', roomLabel: '고급 AI · Mars-BC', tierLabel: '고급', calibratedRating: 1650, isNeural: true },
+  // Entry 고급 Neural AIs (16-rd avg 0.78~0.90 MP, -6.3~-5.7 pts/rd)
+  { modelId: 'mars-transformer-ppo', shortName: 'Mars-PPO', roomLabel: '고급 AI · Mars-PPO', tierLabel: '고급', calibratedRating: 1450, isNeural: true },
+  { modelId: 'fieldclone-def', shortName: 'FieldClone', roomLabel: '고급 AI · FieldClone', tierLabel: '고급', calibratedRating: 1420, isNeural: true },
+  // Practice heuristic bots (Friend Room ONLY — strictly excluded from Ranked)
+  { modelId: 'builtin-aggressive', shortName: '고득점형', roomLabel: '연습 AI · 고득점형', tierLabel: '연습', calibratedRating: 1180, isNeural: false },
+  { modelId: 'builtin-tactical', shortName: '전술형', roomLabel: '연습 AI · 전술형', tierLabel: '연습', calibratedRating: 1150, isNeural: false },
+  { modelId: 'builtin-beginner', shortName: '초심자', roomLabel: '연습 AI · 초심자', tierLabel: '연습', calibratedRating: 1050, isNeural: false },
+] as const;
+
+export const CALIBRATED_AI_MAP = new Map<string, CalibratedAiModelMeta>(
+  CALIBRATED_AI_MODELS.map((m) => [m.modelId, m]),
+);
+
+export function getCalibratedAiMeta(modelId: string | undefined | null): CalibratedAiModelMeta | null {
+  if (!modelId) return null;
+  return CALIBRATED_AI_MAP.get(modelId) ?? null;
+}
+
+export function getCalibratedAiRating(modelId: string | undefined | null, fallback = INITIAL_RATING): number {
+  return getCalibratedAiMeta(modelId)?.calibratedRating ?? fallback;
+}
+
+/**
+ * Pick distinct tier-matched 고급/최상급 neural AI models for Ranked 2-minute consent AI-fill
+ * based on the table's average human rating. Never returns heuristic bots.
+ */
+export function pickRankedAiModelsForRating(avgHumanRating: number, count: number): CalibratedAiModelMeta[] {
+  let poolIds: string[];
+  if (avgHumanRating < 1550) {
+    // Bronze ~ lower Silver: approachable neural AIs (1420~1650 R)
+    poolIds = ['fieldclone-def', 'mars-transformer-ppo', 'mars-transformer-bc'];
+  } else if (avgHumanRating < 1800) {
+    // Upper Silver ~ mid Gold: balanced mid-to-high neural AIs (1650~1950 R)
+    poolIds = ['arthals-resnet20', 'mars-transformer-bc', 'kdens-s0'];
+  } else {
+    // High Gold ~ Platinum+: verified Top-3 최상급 neural AIs (1950~1970 R)
+    poolIds = ['aug-bc-s0', 'kdens-s0', 'kdens3-master'];
+  }
+  const pool = poolIds
+    .map((id) => CALIBRATED_AI_MAP.get(id))
+    .filter((m): m is CalibratedAiModelMeta => Boolean(m));
+  const out: CalibratedAiModelMeta[] = [];
+  for (let i = 0; i < Math.max(0, count); i++) {
+    out.push(pool[i % pool.length]);
+  }
+  return out;
+}
+
 export const TIER_LADDER: readonly TierDefinition[] = [
   { code: 'bronze_3', index: 0, group: 'bronze', labelKo: '브론즈 III', shortKo: '브론즈3', kanji: '銅', stars: 1, minRating: 0, demoteBelow: -9999, color: '#b45309', accentColor: '#f59e0b' },
   { code: 'bronze_2', index: 1, group: 'bronze', labelKo: '브론즈 II', shortKo: '브론즈2', kanji: '銅', stars: 2, minRating: 1200, demoteBelow: 1175, color: '#b45309', accentColor: '#f59e0b' },

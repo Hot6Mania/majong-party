@@ -13,10 +13,16 @@ import {
   computePlacements,
   computeRankedRatingChanges,
 } from '../server/src/rating/ratingEngine.ts';
+import { FriendRoomManager } from '../server/src/rooms/friendRoomManager.ts';
 import { McrGameEngine } from '../src/mcr/mcrGame.ts';
 import { TileId } from '../src/mcr/tiles.ts';
 import type { ServerWsMessage } from '../src/online/protocol.ts';
-import { AI_FILL_RATING_CAP, resolveNextTier } from '../src/online/tierMeta.ts';
+import {
+  AI_FILL_RATING_CAP,
+  getCalibratedAiRating,
+  pickRankedAiModelsForRating,
+  resolveNextTier,
+} from '../src/online/tierMeta.ts';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -101,6 +107,84 @@ describe('Phase 1: Rating & Tier Engine (일장전 원칙 · 길이별 차등 ·
     // 2050 player cannot gain positive rating from AI-filled match
     expect(res[1].delta).toBeLessThanOrEqual(0);
     expect(res[2].delta).toBe(0);
+  });
+
+  it('matches ranked AI-fill models by tier and reflects calibrated AI strength in rating deltas', () => {
+    const lowPool = pickRankedAiModelsForRating(1400, 3);
+    const midPool = pickRankedAiModelsForRating(1680, 3);
+    const highPool = pickRankedAiModelsForRating(1900, 3);
+
+    expect(lowPool.every((m) => m.isNeural)).toBe(true);
+    expect(midPool.every((m) => m.isNeural)).toBe(true);
+    expect(highPool.every((m) => m.isNeural)).toBe(true);
+    expect(highPool.map((m) => m.modelId)).toEqual(['aug-bc-s0', 'kdens-s0', 'kdens3-master']);
+    expect(getCalibratedAiRating('kdens3-master')).toBeGreaterThan(getCalibratedAiRating('arthals-resnet20'));
+    expect(getCalibratedAiRating('arthals-resnet20')).toBeGreaterThan(getCalibratedAiRating('fieldclone-def'));
+
+    // Same 1600R human finishing 1st against Top-3 최상급 AI vs entry FieldClone AI
+    const vsStrong = computeRankedRatingChanges({
+      matchLength: 'full',
+      participants: [
+        { playerIdx: 0, userId: 'u0', name: 'Human', isAi: false, rating: 1600, tierCode: 'silver_1', rankedGames: 20, finalScore: 90, abandoned: false },
+        { playerIdx: 1, name: 'AI1', isAi: true, aiModelId: 'kdens3-master', rating: 1970, tierCode: 'gold_1', rankedGames: 0, finalScore: 10, abandoned: false },
+        { playerIdx: 2, name: 'AI2', isAi: true, aiModelId: 'aug-bc-s0', rating: 1960, tierCode: 'gold_1', rankedGames: 0, finalScore: -40, abandoned: false },
+        { playerIdx: 3, name: 'AI3', isAi: true, aiModelId: 'kdens-s0', rating: 1950, tierCode: 'gold_1', rankedGames: 0, finalScore: -60, abandoned: false },
+      ],
+    });
+    const vsWeak = computeRankedRatingChanges({
+      matchLength: 'full',
+      participants: [
+        { playerIdx: 0, userId: 'u0', name: 'Human', isAi: false, rating: 1600, tierCode: 'silver_1', rankedGames: 20, finalScore: 90, abandoned: false },
+        { playerIdx: 1, name: 'AI1', isAi: true, aiModelId: 'fieldclone-def', rating: 1420, tierCode: 'silver_3', rankedGames: 0, finalScore: 10, abandoned: false },
+        { playerIdx: 2, name: 'AI2', isAi: true, aiModelId: 'mars-transformer-ppo', rating: 1450, tierCode: 'silver_3', rankedGames: 0, finalScore: -40, abandoned: false },
+        { playerIdx: 3, name: 'AI3', isAi: true, aiModelId: 'fieldclone-def', rating: 1420, tierCode: 'silver_3', rankedGames: 0, finalScore: -60, abandoned: false },
+      ],
+    });
+
+    expect(vsStrong[0].delta).toBeGreaterThan(vsWeak[0].delta);
+
+    // FriendRoomManager supports placing & swapping all 7 고급/최상급 neural models with calibrated ratings
+    const fr = new FriendRoomManager({
+      sendToUser: () => {},
+      onStartRoomMatch: () => 'F-TEST',
+    });
+    const host = {
+      id: 'host-1',
+      friendCode: 'JK-111111',
+      nickname: '방장',
+      nicknameTag: '0001',
+      displayName: '방장#0001',
+      avatarVoiceId: 'zundamon',
+      titleId: 'none',
+      isGuest: true,
+      linkedProviders: [],
+      rating: 1600,
+      peakRating: 1600,
+      tierCode: 'silver_1' as const,
+      rankedGames: 5,
+      fullGames: 5,
+      rankCounts: [2, 1, 1, 1] as [number, number, number, number],
+      abandonCount: 0,
+      matchBanUntil: 0,
+      nicknameNextChangeAt: 0,
+      activeMatchId: null,
+    };
+    const created = fr.createRoom(host, { title: 'AI선택 테스트' });
+    expect(created.ok).toBe(true);
+    const placed = fr.setSlotAi('host-1', 1, 'aug-bc-s0');
+    expect(placed.ok).toBe(true);
+    if (placed.ok) {
+      expect(placed.room.seats[1].aiModelId).toBe('aug-bc-s0');
+      expect(placed.room.seats[1].rating).toBe(1960);
+      expect(placed.room.seats[1].tierCode).toBe('gold_1');
+    }
+    const swapped = fr.setSlotAi('host-1', 1, 'fieldclone-def');
+    expect(swapped.ok).toBe(true);
+    if (swapped.ok) {
+      expect(swapped.room.seats[1].aiModelId).toBe('fieldclone-def');
+      expect(swapped.room.seats[1].rating).toBe(1420);
+      expect(swapped.room.seats[1].tierCode).toBe('silver_3');
+    }
   });
 
   it('applies abandonment penalty ONLY to offending seat and honors 25R demotion hysteresis', () => {

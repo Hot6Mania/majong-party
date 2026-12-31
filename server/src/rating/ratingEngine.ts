@@ -18,6 +18,7 @@ import {
   AI_FILL_RATING_CAP,
   INITIAL_RATING,
   type TierCode,
+  getCalibratedAiMeta,
   getTierByCode,
   resolveNextTier,
 } from '../../../src/online/tierMeta.ts';
@@ -28,6 +29,8 @@ export interface RatingParticipantInput {
   userId?: string;
   name: string;
   isAi: boolean;
+  /** Optional model ID for AI seats so Elo reflects calibrated benchmark strength */
+  aiModelId?: string;
   rating: number;
   tierCode: TierCode;
   rankedGames: number;
@@ -158,14 +161,23 @@ export function computeRankedRatingChanges(input: RatingComputationInput): Onlin
   const humanCount = ps.filter((p) => !p.isAi).length;
   const aiMult = AI_FILL_MULTIPLIER[humanCount] ?? 0;
 
-  // Effective rating used for AI seats = average rating of human seats in this match
+  // Effective rating used for AI seats:
+  //  - When `aiModelId` matches a calibrated AI model, use its 9,240-round benchmark rating
+  //    bounded within ±300R of `avgHumanRating` so beating 최상급 AI rewards more and losing to
+  //    lower-tier AI costs more without causing extreme outlier swings.
+  //  - Falls back to `avgHumanRating` when `aiModelId` is omitted/unknown.
   const humanRatings = ps.filter((p) => !p.isAi).map((p) => p.rating);
   const avgHumanRating =
     humanRatings.length > 0
       ? Math.round(humanRatings.reduce((a, b) => a + b, 0) / humanRatings.length)
       : INITIAL_RATING;
 
-  const effRatings = ps.map((p) => (p.isAi ? avgHumanRating : p.rating)) as [
+  const effRatings = ps.map((p) => {
+    if (!p.isAi) return p.rating;
+    const meta = getCalibratedAiMeta(p.aiModelId);
+    if (!meta) return avgHumanRating;
+    return Math.round(clamp(meta.calibratedRating, avgHumanRating - 300, avgHumanRating + 300));
+  }) as [
     number,
     number,
     number,

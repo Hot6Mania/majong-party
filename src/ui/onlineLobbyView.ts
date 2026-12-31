@@ -40,12 +40,15 @@ import type {
 import { renderRippleIcon } from '../online/rippleIcons.ts';
 import {
   AI_FILL_RATING_CAP,
+  CALIBRATED_AI_MODELS,
   CURRENT_SEASON,
   INITIAL_RATING,
   TIER_LADDER,
   computeTierProgress,
+  getCalibratedAiMeta,
   getTierByCode,
   renderTierEmblemSvg,
+  tierForRatingRaw,
 } from '../online/tierMeta.ts';
 import { CHARACTER_VOICES, playAudio } from '../render/playAudio.ts';
 import type { OnlineMatchMode } from '../session/types.ts';
@@ -132,6 +135,8 @@ export class OnlineLobbyController {
   private batchDownloading = false;
   private batchDownloadText = '';
   private scene: OnlineLobbyScene = 'home';
+  private lastRenderedScene: OnlineLobbyScene | null = null;
+  private navSeq = 0;
   private authError = '';
   private toastText = '';
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -200,8 +205,14 @@ export class OnlineLobbyController {
     this.outerContainer.innerHTML = '';
     const stageRoot = document.createElement('div');
     stageRoot.className = 'ol-persistent-root';
+    const waterBackdrop = document.createElement('div');
+    waterBackdrop.className = 'ol-water-backdrop';
+    waterBackdrop.setAttribute('aria-hidden', 'true');
+    waterBackdrop.innerHTML =
+      '<span class="ow-ring r1"></span><span class="ow-ring r2"></span><span class="ow-ring r3"></span>';
     const viewLayer = document.createElement('div');
     viewLayer.className = 'ol-view-layer';
+    stageRoot.appendChild(waterBackdrop);
     stageRoot.appendChild(viewLayer);
     this.outerContainer.appendChild(stageRoot);
     this.container = viewLayer;
@@ -284,30 +295,52 @@ export class OnlineLobbyController {
   }
 
   private async navigateScene(next: OnlineLobbyScene): Promise<void> {
+    const seq = ++this.navSeq;
+    const isStale = () => seq !== this.navSeq || this.scene !== next;
     this.scene = next;
     this.render();
     if (next === 'ranked' || next === 'friend_room') {
-      this.rankedReadiness = await inspectRankedNeuralReadiness().catch(() => this.rankedReadiness);
-      this.render();
+      const prevSig = `${this.rankedReadiness.allReady}:${this.rankedReadiness.readyIds.join(',')}:${this.rankedReadiness.totalMissingBytes}`;
+      const nextReadiness = await inspectRankedNeuralReadiness().catch(() => this.rankedReadiness);
+      if (isStale()) return;
+      const nextSig = `${nextReadiness.allReady}:${nextReadiness.readyIds.join(',')}:${nextReadiness.totalMissingBytes}`;
+      this.rankedReadiness = nextReadiness;
+      if (prevSig !== nextSig) this.render();
     } else if (next === 'tournament') {
-      this.tournaments = await onlineClient.listTournaments();
-      this.render();
+      const prevSig = JSON.stringify(this.tournaments);
+      const nextList = await onlineClient.listTournaments();
+      if (isStale()) return;
+      this.tournaments = nextList;
+      if (prevSig !== JSON.stringify(nextList)) this.render();
     } else if (next === 'friend_hub') {
-      this.publicFriendRooms = await onlineClient.listPublicFriendRooms();
-      this.render();
+      const prevSig = JSON.stringify(this.publicFriendRooms);
+      const nextList = await onlineClient.listPublicFriendRooms();
+      if (isStale()) return;
+      this.publicFriendRooms = nextList;
+      if (prevSig !== JSON.stringify(nextList)) this.render();
     } else if (next === 'friends') {
+      const prevSig = JSON.stringify(this.friendsList);
       await this.refreshFriendsData();
-      this.render();
+      if (isStale()) return;
+      if (prevSig !== JSON.stringify(this.friendsList)) this.render();
     } else if (next === 'spectate') {
-      this.spectateList = await onlineClient.listSpectateMatches();
-      this.render();
+      const prevSig = JSON.stringify(this.spectateList);
+      const nextList = await onlineClient.listSpectateMatches();
+      if (isStale()) return;
+      this.spectateList = nextList;
+      if (prevSig !== JSON.stringify(nextList)) this.render();
     } else if (next === 'paipu') {
-      this.paipuList = await onlineClient.listMyPaipu();
-      this.render();
+      const prevSig = JSON.stringify(this.paipuList);
+      const nextList = await onlineClient.listMyPaipu();
+      if (isStale()) return;
+      this.paipuList = nextList;
+      if (prevSig !== JSON.stringify(nextList)) this.render();
     } else if (next === 'rank') {
+      const prevSig = JSON.stringify(this.leaderboardEntries);
       const lb = await onlineClient.getLeaderboard(this.leaderboardMode);
+      if (isStale()) return;
       this.leaderboardEntries = lb.entries;
-      this.render();
+      if (prevSig !== JSON.stringify(lb.entries)) this.render();
     }
   }
 
@@ -431,9 +464,12 @@ export class OnlineLobbyController {
     }
 
     if (msg.type === 'friend_room_update') {
+      const sameSceneAndRoom =
+        this.scene === 'friend_room' &&
+        JSON.stringify(this.currentFriendRoom) === JSON.stringify(msg.room);
       this.currentFriendRoom = msg.room;
       this.scene = 'friend_room';
-      this.render();
+      if (!sameSceneAndRoom) this.render();
       return;
     }
 
@@ -874,7 +910,7 @@ export class OnlineLobbyController {
                   <tr><td>인간 1명 + 고급 AI 3</td><td><b>25%</b></td></tr>
                 </tbody>
               </table>
-              <p class="mp-sub" style="margin:8px 0 0">초급·중급·전술형 봇은 단위전에 절대 투입되지 않으며, AI 보충 대국에서는 ${AI_FILL_RATING_CAP} R(플래티넘 III)을 초과하는 레이팅 상승이 제한됩니다.</p>
+              <p class="mp-sub" style="margin:8px 0 0">초급·중급·전술형 봇은 단위전에 절대 투입되지 않으며, AI 보충 시 테이블 평균 레이팅에 맞춰 <b>9,240국 벤치마크 검증 딥러닝 AI(1420~1970 R)</b>가 자동 배정되고 각 AI의 강함이 레이팅 산정에 반영됩니다. 또한 AI 보충 대국에서는 ${AI_FILL_RATING_CAP} R(플래티넘 III)을 초과하는 레이팅 상승이 제한됩니다.</p>
             </section>
           </div>
 
@@ -1274,61 +1310,102 @@ export class OnlineLobbyController {
               </div>
 
               <div class="ofr-seat-stack">
-                ${rm.seats
-                  .map((s) => {
-                    const numBadge = `<div class="ofr-seat-num"><span>${s.slot + 1}</span><small>${seatLabels[s.slot]}</small></div>`;
-                    if (s.kind === 'empty') {
-                      return `<div class="ofr-seat-card is-empty">
+                ${(() => {
+                  const readySet = new Set(this.rankedReadiness.readyIds);
+                  const defaultAiId =
+                    CALIBRATED_AI_MODELS.find((m) => m.isNeural && readySet.has(m.modelId))?.modelId ??
+                    'builtin-tactical';
+                  const renderAiOptionsHtml = (selectedId: string): string => {
+                    const groups: Array<{ label: string; tier: '최상급' | '고급' | '연습' }> = [
+                      { label: '최상급 딥러닝 AI (1950~1970 R)', tier: '최상급' },
+                      { label: '고급 딥러닝 AI (1420~1680 R)', tier: '고급' },
+                      { label: '연습 봇 (1050~1180 R)', tier: '연습' },
+                    ];
+                    return groups
+                      .map((g) => {
+                        const opts = CALIBRATED_AI_MODELS.filter((m) => m.tierLabel === g.tier)
+                          .map((m) => {
+                            const installed = !m.isNeural || readySet.has(m.modelId);
+                            const sel = m.modelId === selectedId ? ' selected' : '';
+                            const dis = !installed ? ' disabled' : '';
+                            const suffix = installed ? '' : ' · 미설치';
+                            return `<option value="${esc(m.modelId)}"${sel}${dis}>${esc(m.shortName)} (${m.calibratedRating}R${suffix})</option>`;
+                          })
+                          .join('');
+                        return `<optgroup label="${esc(g.label)}">${opts}</optgroup>`;
+                      })
+                      .join('');
+                  };
+
+                  return rm.seats
+                    .map((s) => {
+                      const numBadge = `<div class="ofr-seat-num"><span>${s.slot + 1}</span><small>${seatLabels[s.slot]}</small></div>`;
+                      if (s.kind === 'empty') {
+                        return `<div class="ofr-seat-card is-empty">
+                          ${numBadge}
+                          <div class="ofr-seat-main">
+                            <strong class="ofr-empty-lbl">빈 자리</strong>
+                            <small class="mp-sub">친구 초대 코드로 입장하거나 원하는 AI 모델을 배치할 수 있어요</small>
+                          </div>
+                          ${
+                            isHost
+                              ? `<div class="ofr-seat-actions ofr-ai-picker-row">
+                                  <select class="mp-select ofr-ai-select" data-fr-ai-sel="${s.slot}" aria-label="${seatLabels[s.slot]} AI 모델 선택">
+                                    ${renderAiOptionsHtml(defaultAiId)}
+                                  </select>
+                                  <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-fr-add-ai="${s.slot}">+ 배치</button>
+                                </div>`
+                              : `<span class="mp-pill">대기 중</span>`
+                          }
+                        </div>`;
+                      }
+                      if (s.kind === 'ai') {
+                        const aiMeta = getCalibratedAiMeta(s.aiModelId);
+                        const aiRating = s.rating ?? aiMeta?.calibratedRating ?? INITIAL_RATING;
+                        const aiTierCode = s.tierCode ?? tierForRatingRaw(aiRating).code;
+                        const aiTier = getTierByCode(aiTierCode);
+                        return `<div class="ofr-seat-card is-ai">
+                          ${numBadge}
+                          <div class="ofr-seat-emblem">${renderTierEmblemSvg(aiTierCode, 44)}</div>
+                          <div class="ofr-seat-main">
+                            <div class="ofr-name-line">
+                              <strong>${esc(s.nickname)}</strong>
+                              <span class="mp-pill">${esc(aiMeta?.tierLabel ?? 'AI')} · AI</span>
+                            </div>
+                            <small class="mp-sub">${esc(aiTier.labelKo)} · ${aiRating} R · 자동 준비 완료</small>
+                          </div>
+                          <div class="ofr-seat-actions ofr-ai-picker-row">
+                            ${
+                              isHost
+                                ? `<select class="mp-select ofr-ai-select" data-fr-swap-ai="${s.slot}" aria-label="${seatLabels[s.slot]} AI 모델 변경">
+                                     ${renderAiOptionsHtml(s.aiModelId ?? defaultAiId)}
+                                   </select>
+                                   <button type="button" class="mp-btn mp-btn-sm" data-fr-rem-ai="${s.slot}">비우기</button>`
+                                : '<span class="mp-pill is-ok">준비 완료</span>'
+                            }
+                          </div>
+                        </div>`;
+                      }
+                      const tierInfo = s.tierCode ? getTierByCode(s.tierCode) : null;
+                      return `<div class="ofr-seat-card is-human ${s.userId === user.id ? 'is-self' : ''}">
                         ${numBadge}
-                        <div class="ofr-seat-main">
-                          <strong class="ofr-empty-lbl">빈 자리</strong>
-                          <small class="mp-sub">친구 초대 코드로 입장하거나 AI를 채울 수 있어요</small>
-                        </div>
-                        ${
-                          isHost
-                            ? `<div class="ofr-seat-actions">
-                                <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-fr-add-ai="${s.slot}" data-ai-mid="kdens-s0" ${this.rankedReadiness.readyIds.length === 0 ? 'disabled title="모델 보관함에 고급 이상 딥러닝 AI 설치 필요"' : 'title="로컬 공개키 암호화 분산 연산으로 고급 딥러닝 AI 투입"'}>+ 고급 AI</button>
-                                <button type="button" class="mp-btn mp-btn-sm" data-fr-add-ai="${s.slot}" data-ai-mid="builtin-tactical">+ 연습 봇</button>
-                              </div>`
-                            : `<span class="mp-pill">대기 중</span>`
-                        }
-                      </div>`;
-                    }
-                    if (s.kind === 'ai') {
-                      return `<div class="ofr-seat-card is-ai">
-                        ${numBadge}
-                        <div class="ofr-seat-emblem is-ai-mark">AI</div>
+                        <div class="ofr-seat-emblem">${renderTierEmblemSvg(s.tierCode, 44)}</div>
                         <div class="ofr-seat-main">
                           <div class="ofr-name-line">
                             <strong>${esc(s.nickname)}</strong>
-                            <span class="mp-pill">AI 대국자</span>
+                            ${s.userId === rm.hostUserId ? '<span class="mp-pill is-host">방장</span>' : ''}
+                            ${s.userId === user.id ? '<span class="mp-pill">나</span>' : ''}
                           </div>
-                          <small class="mp-sub">자동 준비 완료</small>
+                          <small class="mp-sub">${tierInfo ? `${esc(tierInfo.labelKo)} · ` : ''}${s.rating ?? 1500} R</small>
                         </div>
                         <div class="ofr-seat-actions">
-                          ${isHost ? `<button type="button" class="mp-btn mp-btn-sm" data-fr-rem-ai="${s.slot}">비우기</button>` : '<span class="mp-pill is-ok">준비 완료</span>'}
+                          <span class="ofr-ready-badge ${s.ready ? 'is-ok' : ''}">${s.ready ? '준비 완료' : '대기 중'}</span>
+                          ${isHost && s.userId !== user.id ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-kick="${s.slot}">내보내기</button>` : ''}
                         </div>
                       </div>`;
-                    }
-                    const tierInfo = s.tierCode ? getTierByCode(s.tierCode) : null;
-                    return `<div class="ofr-seat-card is-human ${s.userId === user.id ? 'is-self' : ''}">
-                      ${numBadge}
-                      <div class="ofr-seat-emblem">${renderTierEmblemSvg(s.tierCode, 44)}</div>
-                      <div class="ofr-seat-main">
-                        <div class="ofr-name-line">
-                          <strong>${esc(s.nickname)}</strong>
-                          ${s.userId === rm.hostUserId ? '<span class="mp-pill is-host">방장</span>' : ''}
-                          ${s.userId === user.id ? '<span class="mp-pill">나</span>' : ''}
-                        </div>
-                        <small class="mp-sub">${tierInfo ? `${esc(tierInfo.labelKo)} · ` : ''}${s.rating ?? 1500} R</small>
-                      </div>
-                      <div class="ofr-seat-actions">
-                        <span class="ofr-ready-badge ${s.ready ? 'is-ok' : ''}">${s.ready ? '준비 완료' : '대기 중'}</span>
-                        ${isHost && s.userId !== user.id ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-kick="${s.slot}">내보내기</button>` : ''}
-                      </div>
-                    </div>`;
-                  })
-                  .join('')}
+                    })
+                    .join('');
+                })()}
               </div>
             </section>
 
@@ -1709,10 +1786,17 @@ export class OnlineLobbyController {
   private render(): void {
     const user = this.clientState.user;
     if (!user) {
+      this.lastRenderedScene = null;
       this.container.innerHTML = this.renderAuthGateHtml();
       this.bindAuthEvents();
       return;
     }
+
+    const sceneChanged = this.lastRenderedScene !== this.scene;
+    const prevScrollTop = !sceneChanged
+      ? this.container.querySelector<HTMLElement>('.ol-scene-scroll')?.scrollTop ?? 0
+      : 0;
+    this.lastRenderedScene = this.scene;
 
     const prog = computeTierProgress(user.rating, user.tierCode);
     const isHome = this.scene === 'home';
@@ -1764,12 +1848,6 @@ export class OnlineLobbyController {
 
     this.container.innerHTML = `
       <div class="ol-shell is-scene-${this.scene}">
-        <div class="ol-water-backdrop" aria-hidden="true">
-          <span class="ow-ring r1"></span>
-          <span class="ow-ring r2"></span>
-          <span class="ow-ring r3"></span>
-        </div>
-
         <header class="ol-topbar">
           <div class="ol-top-left">
             ${
@@ -1822,7 +1900,11 @@ export class OnlineLobbyController {
         ${this.toastText ? `<div class="ol-toast" id="ol-toast-bar">${esc(this.toastText)}</div>` : ''}
 
         <main class="ol-scene-stage">
-          ${isHome ? this.renderHomeSceneHtml() : `<div class="ol-scene-scroll">${this.renderSubSceneHtml()}</div>`}
+          ${
+            isHome
+              ? this.renderHomeSceneHtml().replace('class="ol-home-stage"', `class="ol-home-stage${sceneChanged ? ' is-entering' : ''}"`)
+              : `<div class="ol-scene-scroll${sceneChanged ? ' is-entering' : ''}">${this.renderSubSceneHtml()}</div>`
+          }
         </main>
 
         <nav class="ol-bottom-dock" aria-label="온라인 로비 메뉴">
@@ -1847,6 +1929,11 @@ export class OnlineLobbyController {
         ${this.renderProposalOverlaysHtml()}
       </div>
     `;
+
+    if (!sceneChanged && prevScrollTop > 0) {
+      const scrollEl = this.container.querySelector<HTMLElement>('.ol-scene-scroll');
+      if (scrollEl) scrollEl.scrollTop = prevScrollTop;
+    }
 
     this.bindLobbyEvents();
     this.tickDynamicTimers();
@@ -2176,10 +2263,13 @@ export class OnlineLobbyController {
         shuffleSeats,
       });
       if (r.ok && r.room) {
+        const same =
+          this.scene === 'friend_room' &&
+          JSON.stringify(this.currentFriendRoom) === JSON.stringify(r.room);
         this.currentFriendRoom = r.room;
         this.scene = 'friend_room';
         onlineClient.sendWs({ type: 'friend_room_subscribe', roomCode: r.room.roomCode });
-        this.render();
+        if (!same) this.render();
       } else {
         this.showToast(r.error || '방 생성 실패');
       }
@@ -2188,10 +2278,13 @@ export class OnlineLobbyController {
       if (!code.trim()) return;
       const r = await onlineClient.joinFriendRoom(code);
       if (r.ok && r.room) {
+        const same =
+          this.scene === 'friend_room' &&
+          JSON.stringify(this.currentFriendRoom) === JSON.stringify(r.room);
         this.currentFriendRoom = r.room;
         this.scene = 'friend_room';
         onlineClient.sendWs({ type: 'friend_room_subscribe', roomCode: r.room.roomCode });
-        this.render();
+        if (!same) this.render();
       } else {
         this.showToast(r.error || '입장 실패');
       }
@@ -2232,12 +2325,16 @@ export class OnlineLobbyController {
       this.scene = 'home';
       this.render();
     });
+    const applyFriendRoomIfChanged = (room: FriendRoomView) => {
+      const same =
+        this.scene === 'friend_room' &&
+        JSON.stringify(this.currentFriendRoom) === JSON.stringify(room);
+      this.currentFriendRoom = room;
+      if (!same) this.render();
+    };
     this.container.querySelector('#ol-fr-ready')?.addEventListener('click', async () => {
       const r = await onlineClient.toggleFriendRoomReady();
-      if (r.ok && r.room) {
-        this.currentFriendRoom = r.room;
-        this.render();
-      }
+      if (r.ok && r.room) applyFriendRoomIfChanged(r.room);
     });
     this.container.querySelector('#ol-fr-start')?.addEventListener('click', async () => {
       const r = await onlineClient.startFriendRoom();
@@ -2245,30 +2342,32 @@ export class OnlineLobbyController {
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-fr-add-ai]').forEach((b) => {
       b.addEventListener('click', async () => {
-        const mid = b.dataset.aiMid || 'kdens-s0';
-        const r = await onlineClient.setFriendRoomAi(Number(b.dataset.frAddAi), mid);
-        if (r.ok && r.room) {
-          this.currentFriendRoom = r.room;
-          this.render();
-        }
+        const slot = Number(b.dataset.frAddAi);
+        const sel = this.container.querySelector<HTMLSelectElement>(`[data-fr-ai-sel="${slot}"]`);
+        const mid = sel?.value || b.dataset.aiMid || 'aug-bc-s0';
+        const r = await onlineClient.setFriendRoomAi(slot, mid);
+        if (r.ok && r.room) applyFriendRoomIfChanged(r.room);
+      });
+    });
+    this.container.querySelectorAll<HTMLSelectElement>('[data-fr-swap-ai]').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        const slot = Number(sel.dataset.frSwapAi);
+        const mid = sel.value;
+        if (!mid) return;
+        const r = await onlineClient.setFriendRoomAi(slot, mid);
+        if (r.ok && r.room) applyFriendRoomIfChanged(r.room);
       });
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-fr-rem-ai]').forEach((b) => {
       b.addEventListener('click', async () => {
         const r = await onlineClient.setFriendRoomAi(Number(b.dataset.frRemAi), null);
-        if (r.ok && r.room) {
-          this.currentFriendRoom = r.room;
-          this.render();
-        }
+        if (r.ok && r.room) applyFriendRoomIfChanged(r.room);
       });
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-fr-kick]').forEach((b) => {
       b.addEventListener('click', async () => {
         const r = await onlineClient.kickFriendRoomSlot(Number(b.dataset.frKick));
-        if (r.ok && r.room) {
-          this.currentFriendRoom = r.room;
-          this.render();
-        }
+        if (r.ok && r.room) applyFriendRoomIfChanged(r.room);
       });
     });
 

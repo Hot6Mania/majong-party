@@ -12,6 +12,7 @@ import type {
   OnlineUserProfile,
   ServerWsMessage,
 } from '../../../src/online/protocol.ts';
+import { getCalibratedAiMeta, tierForRatingRaw } from '../../../src/online/tierMeta.ts';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // excludes 0/O/1/I/L
 const AI_VOICES = ['zundamon', 'kasukabe_tsumugi', 'shikoku_metan', 'meimei_himari'];
@@ -264,20 +265,14 @@ export class FriendRoomManager {
     }
 
     if (aiModelId) {
-      const labels: Record<string, string> = {
-        'kdens-s0': '고급 AI · KDens',
-        'mars-transformer-ppo': '고급 AI · Mars',
-        'arthals-resnet20': '고급 AI · Arthals',
-        'builtin-aggressive': '연습 AI · 공격형',
-        'builtin-beginner': '연습 AI · 입문',
-        'builtin-tactical': '연습 AI · 전술형',
-      };
-      const label = labels[aiModelId] ?? '고급 AI · KDens';
+      const meta = getCalibratedAiMeta(aiModelId) ?? getCalibratedAiMeta('aug-bc-s0')!;
       internal.view.seats[slot] = {
         slot,
         kind: 'ai',
-        nickname: `${label} ${slot + 1}`,
-        aiModelId,
+        nickname: meta.roomLabel,
+        aiModelId: meta.modelId,
+        rating: meta.calibratedRating,
+        tierCode: tierForRatingRaw(meta.calibratedRating).code,
         voiceId: AI_VOICES[slot % 4],
         ready: true,
       };

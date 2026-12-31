@@ -20,7 +20,14 @@ import type {
   SealedCryptoEnvelope,
   ServerWsMessage,
 } from '../../src/online/protocol.ts';
-import { CURRENT_SEASON, INITIAL_RATING, INITIAL_TIER_CODE } from '../../src/online/tierMeta.ts';
+import {
+  CURRENT_SEASON,
+  INITIAL_RATING,
+  INITIAL_TIER_CODE,
+  getCalibratedAiRating,
+  pickRankedAiModelsForRating,
+  tierForRatingRaw,
+} from '../../src/online/tierMeta.ts';
 import type { AiDecisionContext, OnlineMatchMode } from '../../src/session/types.ts';
 import { AuthService } from './auth/authService.ts';
 import { ServerAiCryptoBox } from './crypto/aiEnvelope.ts';
@@ -242,14 +249,16 @@ export class OnlinePartyServer {
               rankedGames: u.rankedGames,
             };
           }
+          const aiModelId = s.aiModelId || 'builtin-tactical';
+          const aiRating = getCalibratedAiRating(aiModelId, INITIAL_RATING);
           return {
             playerIdx,
             name: s.nickname || `AI ${playerIdx + 1}`,
             voiceId: s.voiceId || AI_VOICES[playerIdx % 4],
             isHuman: false,
-            aiModelId: s.aiModelId || 'builtin-tactical',
-            rating: INITIAL_RATING,
-            tierCode: INITIAL_TIER_CODE,
+            aiModelId,
+            rating: aiRating,
+            tierCode: tierForRatingRaw(aiRating).code,
             rankedGames: 0,
           };
         });
@@ -389,6 +398,9 @@ export class OnlinePartyServer {
       [rawSlots[i], rawSlots[j]] = [rawSlots[j], rawSlots[i]];
     }
 
+    // Ranked AI fill STRICTLY uses tier-matched 고급/최상급 deep-learning neural models (NEVER heuristic bots!)
+    const chosenRankedAis = pickRankedAiModelsForRating(avgRating, params.aiCount);
+
     const players = rawSlots.map((slot, playerIdx): OnlineRoomPlayerMeta => {
       if (slot.isHuman && slot.user) {
         return {
@@ -404,21 +416,15 @@ export class OnlinePartyServer {
         };
       }
       const aiIdx = slot.aiIdx ?? 0;
-      // Ranked AI fill STRICTLY uses 고급/최상급 deep-learning neural models (NEVER heuristic bots!)
-      const rankedNeuralPool = [
-        { id: 'kdens-s0', label: '고급 AI · KDens' },
-        { id: 'mars-transformer-ppo', label: '고급 AI · Mars' },
-        { id: 'arthals-resnet20', label: '고급 AI · Arthals' },
-      ];
-      const chosenNeural = rankedNeuralPool[aiIdx % rankedNeuralPool.length];
+      const chosenNeural = chosenRankedAis[aiIdx % chosenRankedAis.length];
       return {
         playerIdx,
-        name: chosenNeural.label,
+        name: chosenNeural.roomLabel,
         voiceId: AI_VOICES[(playerIdx + 1) % 4],
         isHuman: false,
-        aiModelId: chosenNeural.id,
-        rating: avgRating,
-        tierCode: INITIAL_TIER_CODE,
+        aiModelId: chosenNeural.modelId,
+        rating: chosenNeural.calibratedRating,
+        tierCode: tierForRatingRaw(chosenNeural.calibratedRating).code,
         rankedGames: 0,
       };
     }) as [OnlineRoomPlayerMeta, OnlineRoomPlayerMeta, OnlineRoomPlayerMeta, OnlineRoomPlayerMeta];

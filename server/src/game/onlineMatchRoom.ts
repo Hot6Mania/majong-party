@@ -900,6 +900,7 @@ export class OnlineMatchRoom {
           userId: p.userId,
           name: p.name,
           isAi: !p.isHuman,
+          aiModelId: p.aiModelId,
           rating: p.rating,
           tierCode: p.tierCode,
           rankedGames: p.rankedGames,

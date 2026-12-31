@@ -521,7 +521,7 @@ export class PaipuViewerController {
           playAudio.playAnkanReveal();
         }, 420);
       }
-      this.triggerReplayShout(kind === 'tsumo' ? '쯔모' : '론', 'win', pos, kind);
+      this.triggerReplayShout('후', 'win', pos, kind);
     } else if (kind === 'draw') {
       playAudio.playRyukyokuWhoosh();
       if (snap.seats.some((st) => st.melds.some((m) => m.type === 'ankan'))) {

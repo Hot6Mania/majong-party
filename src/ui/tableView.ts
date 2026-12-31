@@ -143,9 +143,11 @@ export class McrTableViewController {
   private showStampDrawer = false;
   private activeStampOverlay: { seat: number; stampId: string } | null = null;
   private activeStampTimer: ReturnType<typeof setTimeout> | null = null;
-  private touchScrubIdx: number | null = null;
-  private touchScrubMoved = false;
-  private touchScrubStartX = 0;
+  private stampHudTopPct = 64;
+  private suppressStampClickUntil = 0;
+  private cleanupActiveStampDrag: (() => void) | null = null;
+  private cleanupActiveHandGesture: (() => void) | null = null;
+  private suppressHandClickUntil = 0;
 
   private unsub: (() => void) | null = null;
   private persistent3dCanvas: HTMLCanvasElement | null = null;
@@ -162,8 +164,6 @@ export class McrTableViewController {
   private dockExpanded = false;
   private waitPopPinned = false;
   private manualHand: number[] = [];
-  private dragSrcIdx: number | null = null;
-  private dragMoved = false;
 
   private afterFeedback: AfterDiscardFeedback | null = null;
   private lastAfterReview: AfterDiscardFeedback | null = null;
@@ -216,6 +216,14 @@ export class McrTableViewController {
     this.container = container;
     this.session = session;
     this.lobbyPrefs = { ...lobbyPrefs, noCallForHuman: false };
+    try {
+      const savedTop = Number(localStorage.getItem('mp_stamp_hud_top_pct'));
+      if (Number.isFinite(savedTop) && savedTop >= 16 && savedTop <= 84) {
+        this.stampHudTopPct = savedTop;
+      }
+    } catch {
+      // ignore
+    }
     // Online matches & spectate default to 3D tabletop unless user explicitly chose 2D in online mode.
     if (session.kind === 'remote_ws') {
       try {
@@ -421,7 +429,7 @@ export class McrTableViewController {
               playAudio.playDiscard();
             }, 610);
           }
-          this.triggerCallShout(kind === 'tsumo' ? '쯔모' : '론', 'win', pos, kind);
+          this.triggerCallShout('후', 'win', pos, kind);
 
           // MCR 3.6.8(2): reveal any concealed Ankan (암공) with crisp flip choreography on Hu
           const hasAnkan = snap.seats.some((st) => st.melds.some((m) => m.type === 'ankan'));
@@ -2145,11 +2153,11 @@ export class McrTableViewController {
       }
     }
 
-    // 4b. MCR-Masters-Unity Right-Edge Slide-Out Stamp HUD (symmetric to left 정·화·후·보 dock!)
+    // 4b. MCR-Masters-Unity Right-Edge Slide-Out Stamp HUD (vertically draggable & persisted!)
     if (!snap.isSpectator && snap.phase !== 'match_end') {
       parts.push(`
-        <div class="mcr-stamp-hud ${this.showStampDrawer ? 'is-open' : ''}" id="mcr-stamp-hud">
-          <button type="button" class="msh-open-tab" id="mcr-stamp-fab" title="캐릭터 스탬프 열기" aria-label="스탬프 열기" aria-expanded="${this.showStampDrawer ? 'true' : 'false'}">
+        <div class="mcr-stamp-hud ${this.showStampDrawer ? 'is-open' : ''}" id="mcr-stamp-hud" style="top:${this.stampHudTopPct.toFixed(1)}%">
+          <button type="button" class="msh-open-tab" id="mcr-stamp-fab" title="클릭: 스탬프 열기 · 위아래 드래그: 위치 이동" aria-label="스탬프 열기" aria-expanded="${this.showStampDrawer ? 'true' : 'false'}">
             <span class="msh-open-inner">
               <svg class="msh-smiley-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
                 <circle cx="24" cy="24" r="16.5" stroke="currentColor" stroke-width="3.2"/>
@@ -2160,8 +2168,8 @@ export class McrTableViewController {
             </span>
           </button>
           <div class="msh-panel-wrap" id="mcr-stamp-drawer" aria-hidden="${this.showStampDrawer ? 'false' : 'true'}">
-            <button type="button" class="msh-close-handle" id="mcr-stamp-close" title="스탬프 접기" aria-label="스탬프 접기">
-              <svg viewBox="0 0 16 24" width="13" height="20" fill="currentColor" aria-hidden="true">
+            <button type="button" class="msh-close-handle" id="mcr-stamp-close" title="클릭: 스탬프 접기 · 위아래 드래그: 위치 이동" aria-label="스탬프 접기">
+              <svg viewBox="0 0 16 24" width="14" height="22" fill="currentColor" aria-hidden="true">
                 <polygon points="3,3 14,12 3,21"/>
               </svg>
             </button>
@@ -2346,6 +2354,8 @@ export class McrTableViewController {
   }
 
   private render(): void {
+    this.cleanupActiveHandGesture?.();
+    this.cleanupActiveStampDrag?.();
     const snap = this.lastSnap;
     if (!snap) return;
 
@@ -2497,7 +2507,7 @@ export class McrTableViewController {
         const dot = isTenpaiDiscard
           ? `<span class="tp-dot ${has8Fan ? 'ok' : 'low'}" title="${has8Fan ? '최소 8점 충족 텐파이' : '8점 미만 텐파이'}"></span>`
           : '';
-        return `<button class="hand-tile-btn ${cls}" data-hidx="${idx}" data-tid="${t}" ${canReorder ? 'draggable="true"' : ''} type="button">
+        return `<button class="hand-tile-btn ${cls}" data-hidx="${idx}" data-tid="${t}" data-can-click="${canDiscard ? '1' : '0'}" data-can-reorder="${canReorder ? '1' : '0'}" type="button">
           ${probBarHtml}
           <span class="hand-tile-wrap">${dot}${renderTileSvg(t, 'hd', isWinEndTile ? 'is-win-tile' : '')}</span>
           ${dealInHtml}
@@ -2583,6 +2593,7 @@ export class McrTableViewController {
               }
 
               ${this.renderTenpaiTooltipHtml(snap)}
+              <div class="mcr-drag-hint" id="mcr-drag-hint" aria-hidden="true">놓으면 타패</div>
               ${this.renderActionDockHtml(snap)}
               ${this.renderMyHandTimerHtml(snap)}
               ${this.renderOnlinePingChipHtml(snap)}
@@ -3028,154 +3039,289 @@ export class McrTableViewController {
       this.render();
     });
 
-    // Hand tile interactions (hover same-tile highlight + mobile touch-scrub 드르르륵 wave + click/dblclick discard + smooth drag reorder)
+    // Unified 60fps Pointer Controller (ported from paipu-review):
+    //  - Hover / touch scrub ("드르르륵") highlights matching table tiles & tenpai waits even during opponents' turns
+    //  - Drag UPWARD onto table -> smooth drag-and-drop discard (PC mouse + mobile touch)
+    //  - Drag HORIZONTALLY when autoSort is OFF -> smooth 60fps live neighbor-sliding manual reorder
+    //  - Tap / Click / Double-tap discard cleanly coexists with zero ghost clicks
     const handStrip = this.container.querySelector<HTMLElement>('#self-hand-strip');
+    const handBtns = Array.from(this.container.querySelectorAll<HTMLButtonElement>('.hand-tile-btn'));
+    const dragHintEl = this.container.querySelector<HTMLElement>('#mcr-drag-hint');
+
+    const applyHoverTile = (tid: number | null) => {
+      if (this.hoveredTileId === tid) return;
+      this.hoveredTileId = tid;
+      if (this.lobbyPrefs.showTenpaiAssist) {
+        const eff = tid ?? (this.selectedTileIdx !== null ? Number(handBtns[this.selectedTileIdx]?.dataset.tid ?? NaN) : NaN);
+        const effTid = Number.isFinite(eff) ? eff : null;
+        this.renderer3d?.setVisualOptions({ highlightTileId: effTid });
+        this.update2DSameTileHighlight(effTid);
+        this.updateTenpaiBoxInPlace(snap);
+      }
+    };
+
+    const executeHandDiscard = (tid: number) => {
+      if (!canDiscard) return;
+      this.selectedTileIdx = null;
+      this.hoveredTileId = null;
+      void this.dispatchHumanAction({ type: 'discard', tile: tid });
+    };
+
     if (handStrip) {
-      const applyTouchScrubAtPoint = (clientX: number, clientY: number) => {
-        const el = document.elementFromPoint(clientX, clientY)?.closest<HTMLButtonElement>('.hand-tile-btn');
-        if (!el) return;
-        const hidx = Number(el.dataset.hidx);
-        const tid = Number(el.dataset.tid);
-        if (this.touchScrubIdx !== hidx) {
-          this.touchScrubIdx = hidx;
-          this.hoveredTileId = tid;
-          handStrip.querySelectorAll<HTMLElement>('.hand-tile-btn.is-touch-scrub').forEach((b) => {
-            b.classList.remove('is-touch-scrub');
-          });
-          el.classList.add('is-touch-scrub');
-          playAudio.playDraw();
-          if (this.lobbyPrefs.showTenpaiAssist) {
-            this.renderer3d?.setVisualOptions({ highlightTileId: tid });
-            this.update2DSameTileHighlight(tid);
-            this.updateTenpaiBoxInPlace(snap);
-          }
-        }
-      };
-
-      handStrip.addEventListener(
-        'touchstart',
-        (e) => {
-          if (e.touches.length !== 1) return;
-          const t = e.touches[0];
-          this.touchScrubStartX = t.clientX;
-          this.touchScrubMoved = false;
-          this.touchScrubIdx = null;
-          applyTouchScrubAtPoint(t.clientX, t.clientY);
-        },
-        { passive: true },
-      );
-
-      handStrip.addEventListener(
-        'touchmove',
-        (e) => {
-          if (e.touches.length !== 1) return;
-          const t = e.touches[0];
-          if (Math.abs(t.clientX - this.touchScrubStartX) > 10) {
-            this.touchScrubMoved = true;
-          }
-          if (this.touchScrubMoved) {
-            e.preventDefault();
-            applyTouchScrubAtPoint(t.clientX, t.clientY);
-          }
-        },
-        { passive: false },
-      );
-
-      const finishTouchScrub = () => {
-        handStrip.querySelectorAll<HTMLElement>('.hand-tile-btn.is-touch-scrub').forEach((b) => {
-          b.classList.remove('is-touch-scrub');
-        });
-        if (this.touchScrubMoved && this.touchScrubIdx !== null) {
-          const btn = handStrip.querySelector<HTMLButtonElement>(`.hand-tile-btn[data-hidx="${this.touchScrubIdx}"]`);
-          const tid = btn ? Number(btn.dataset.tid) : null;
-          this.selectedTileIdx = this.touchScrubIdx;
-          this.hoveredTileId = tid;
-          this.touchScrubIdx = null;
-          this.render();
-          // Keep flag briefly so trailing synthetic click doesn't accidentally discard after a swipe-inspect!
-          setTimeout(() => {
-            this.touchScrubMoved = false;
-          }, 180);
-        } else {
-          this.touchScrubIdx = null;
-        }
-      };
-      handStrip.addEventListener('touchend', finishTouchScrub, { passive: true });
-      handStrip.addEventListener('touchcancel', finishTouchScrub, { passive: true });
+      handStrip.addEventListener('mouseleave', () => {
+        applyHoverTile(null);
+      });
     }
 
-    this.container.querySelectorAll<HTMLButtonElement>('.hand-tile-btn').forEach((btn) => {
+    handBtns.forEach((btn) => {
       const hidx = Number(btn.dataset.hidx);
       const tid = Number(btn.dataset.tid);
+      const canClick = btn.dataset.canClick === '1';
+      const canReorder = btn.dataset.canReorder === '1';
 
-      btn.addEventListener('mouseenter', () => {
-        if (this.hoveredTileId !== tid) {
-          this.hoveredTileId = tid;
-          if (this.lobbyPrefs.showTenpaiAssist) {
-            this.renderer3d?.setVisualOptions({ highlightTileId: tid });
-            this.update2DSameTileHighlight(tid);
-            if (snap.discardTenpaiMap.has(tid)) this.updateTenpaiBoxInPlace(snap);
-          }
-        }
+      btn.addEventListener('pointerenter', (ev) => {
+        if (ev.pointerType === 'mouse') applyHoverTile(tid);
       });
 
-      btn.addEventListener('mouseleave', () => {
-        if (this.hoveredTileId === tid && this.selectedTileIdx === null) {
-          this.hoveredTileId = null;
-          this.renderer3d?.setVisualOptions({ highlightTileId: null });
-          this.update2DSameTileHighlight(null);
-          this.updateTenpaiBoxInPlace(snap);
-        }
-      });
+      btn.addEventListener('pointerdown', (downEv) => {
+        if (downEv.button !== 0 && downEv.pointerType === 'mouse') return;
+        this.cleanupActiveHandGesture?.();
+        applyHoverTile(tid);
+        const startX = downEv.clientX;
+        const startY = downEv.clientY;
+        const pointerId = downEv.pointerId;
+        const tapSlop = downEv.pointerType === 'mouse' ? 6 : 14;
 
-      // Smooth manual reorder via drag & drop when autoSort is OFF
-      if (!this.lobbyPrefs.autoSort) {
-        btn.addEventListener('dragstart', (e) => {
-          this.dragSrcIdx = hidx;
-          this.dragMoved = false;
-          btn.classList.add('is-dragging');
-          e.dataTransfer?.setData('text/plain', String(hidx));
-          if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-        });
-        btn.addEventListener('dragover', (e) => {
-          if (this.dragSrcIdx === null || this.dragSrcIdx === hidx) return;
-          e.preventDefault();
-          btn.classList.add('is-drop-target');
-        });
-        btn.addEventListener('dragleave', () => btn.classList.remove('is-drop-target'));
-        btn.addEventListener('drop', (e) => {
-          e.preventDefault();
-          btn.classList.remove('is-drop-target');
-          if (this.dragSrcIdx === null || this.dragSrcIdx === hidx) return;
-          const src = this.dragSrcIdx;
-          const selfHasDrawn = snap.seats[snap.viewerSeat].hasDrawn;
-          const maxReorderIdx = selfHasDrawn ? this.manualHand.length - 2 : this.manualHand.length - 1;
-          if (src <= maxReorderIdx && hidx <= maxReorderIdx) {
-            const [moved] = this.manualHand.splice(src, 1);
-            this.manualHand.splice(hidx, 0, moved);
-            this.dragMoved = true;
-            this.selectedTileIdx = null;
-            playAudio.playDraw();
-            this.render();
+        const concealedBtns = handBtns.filter((b) => b.dataset.canReorder === '1');
+        const reorderStartIdx = concealedBtns.indexOf(btn);
+        const rects = concealedBtns.map((b) => b.getBoundingClientRect());
+        const btnRect = btn.getBoundingClientRect();
+        const tileH = Math.max(44, btnRect.height);
+        const stepW =
+          rects.length >= 2
+            ? Math.max(18, rects[1].left - rects[0].left)
+            : Math.max(18, btnRect.width + 2);
+        const minReorderDx = reorderStartIdx >= 0 ? -(reorderStartIdx * stepW) - stepW * 0.25 : -400;
+        const maxReorderDx =
+          reorderStartIdx >= 0 ? (concealedBtns.length - 1 - reorderStartIdx) * stepW + stepW * 0.25 : 400;
+
+        let mode: 'idle' | 'scrub' | 'reorder' | 'discard' = 'idle';
+        let targetReorderIdx = reorderStartIdx;
+        let lastScrubIdx: number | null = null;
+        let lastDx = 0;
+        let lastDy = 0;
+        let prevDx = 0;
+        let rafId = 0;
+        const DISCARD_ENTER_Y = -Math.max(24, Math.round(tileH * 0.34));
+        const DISCARD_COMMIT_Y = -Math.max(50, Math.round(tileH * 0.68));
+
+        const clearSiblingShifts = () => {
+          for (const b of concealedBtns) {
+            if (b !== btn) {
+              b.style.transform = '';
+              b.classList.remove('is-reorder-shift');
+            }
           }
-        });
-        btn.addEventListener('dragend', () => {
-          this.dragSrcIdx = null;
-          btn.classList.remove('is-dragging');
-          this.container.querySelectorAll('.is-drop-target').forEach((el) => el.classList.remove('is-drop-target'));
-        });
-      }
+        };
+
+        const clearScrubHighlight = () => {
+          for (const b of handBtns) b.classList.remove('is-touch-scrub');
+        };
+
+        const applyFrame = () => {
+          rafId = 0;
+          const velTilt = Math.max(-4, Math.min(4, (lastDx - prevDx) * 0.22));
+          prevDx = lastDx;
+          if (mode === 'discard') {
+            btn.style.transform = `translate3d(${lastDx}px, ${lastDy}px, 0) scale(1.09) rotate(${(velTilt * 0.65).toFixed(2)}deg)`;
+            const ready = lastDy <= DISCARD_COMMIT_Y;
+            btn.classList.toggle('is-drag-discard-ready', ready);
+            stageEl?.classList.toggle('is-drag-drop-active', ready);
+            dragHintEl?.classList.toggle('is-visible', ready);
+          } else if (mode === 'reorder') {
+            const clampedDx = Math.max(minReorderDx, Math.min(maxReorderDx, lastDx));
+            btn.style.transform = `translate3d(${clampedDx}px, -10px, 0) scale(1.06) rotate(${velTilt.toFixed(2)}deg)`;
+            btn.classList.remove('is-drag-discard-ready');
+            stageEl?.classList.remove('is-drag-drop-active');
+            dragHintEl?.classList.remove('is-visible');
+            const dragCenterX = btnRect.left + btnRect.width * 0.5 + clampedDx;
+            let bestIdx = reorderStartIdx;
+            if (rects.length > 0) {
+              bestIdx = 0;
+              for (let i = 0; i < rects.length; i++) {
+                const midX = rects[i].left + rects[i].width * 0.5;
+                if (dragCenterX > midX) bestIdx = i;
+              }
+              if (dragCenterX < rects[0].left + rects[0].width * 0.5) bestIdx = 0;
+            }
+            const clamped = Math.max(0, Math.min(concealedBtns.length - 1, bestIdx));
+            targetReorderIdx = clamped;
+            for (let i = 0; i < concealedBtns.length; i++) {
+              const sib = concealedBtns[i];
+              if (sib === btn) continue;
+              sib.classList.add('is-reorder-shift');
+              if (clamped > reorderStartIdx && i > reorderStartIdx && i <= clamped) {
+                sib.style.transform = `translate3d(${-stepW}px, 0, 0)`;
+              } else if (clamped < reorderStartIdx && i >= clamped && i < reorderStartIdx) {
+                sib.style.transform = `translate3d(${stepW}px, 0, 0)`;
+              } else {
+                sib.style.transform = '';
+              }
+            }
+          }
+        };
+
+        const onMove = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
+          const dx = ev.clientX - startX;
+          const dy = ev.clientY - startY;
+          lastDx = dx;
+          lastDy = dy;
+
+          if (mode === 'idle') {
+            const dist = Math.hypot(dx, dy);
+            if (dist < tapSlop) return;
+            if (canClick && dy <= DISCARD_ENTER_Y && Math.abs(dy) >= Math.abs(dx) * 0.72) {
+              mode = 'discard';
+              btn.classList.add('is-dragging');
+            } else if (canReorder && reorderStartIdx >= 0 && Math.abs(dx) >= Math.abs(dy) * 0.55) {
+              mode = 'reorder';
+              btn.classList.add('is-dragging');
+            } else if (canClick && dy <= -Math.max(18, tapSlop + 4) && !canReorder) {
+              mode = 'discard';
+              btn.classList.add('is-dragging');
+            } else {
+              mode = 'scrub';
+            }
+          }
+
+          if (mode === 'scrub') {
+            const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLButtonElement>(
+              '.hand-tile-btn',
+            );
+            if (el) {
+              const sIdx = Number(el.dataset.hidx);
+              const sTid = Number(el.dataset.tid);
+              if (lastScrubIdx !== sIdx) {
+                lastScrubIdx = sIdx;
+                clearScrubHighlight();
+                if (ev.pointerType !== 'mouse') {
+                  el.classList.add('is-touch-scrub');
+                  playAudio.playDraw();
+                }
+                applyHoverTile(sTid);
+              }
+            } else {
+              clearScrubHighlight();
+              applyHoverTile(null);
+            }
+            return;
+          }
+
+          // Fluid mid-gesture switch between horizontal manual reorder and upward drag-discard
+          if (mode === 'reorder' && canClick && dy <= DISCARD_COMMIT_Y) {
+            mode = 'discard';
+            clearSiblingShifts();
+            targetReorderIdx = reorderStartIdx;
+          } else if (mode === 'discard' && canReorder && reorderStartIdx >= 0 && dy > DISCARD_ENTER_Y + 12) {
+            mode = 'reorder';
+            btn.classList.remove('is-drag-discard-ready');
+            stageEl?.classList.remove('is-drag-drop-active');
+            dragHintEl?.classList.remove('is-visible');
+          }
+
+          if (!rafId) rafId = window.requestAnimationFrame(applyFrame);
+        };
+
+        const detachGesture = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onCancel);
+          if (rafId) {
+            window.cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
+          if (this.cleanupActiveHandGesture === detachGesture) {
+            this.cleanupActiveHandGesture = null;
+          }
+        };
+
+        const finish = (ev: PointerEvent, cancelled: boolean) => {
+          if (ev.pointerId !== pointerId) return;
+          detachGesture();
+          stageEl?.classList.remove('is-drag-drop-active');
+          btn.classList.remove('is-drag-discard-ready');
+          dragHintEl?.classList.remove('is-visible');
+          clearScrubHighlight();
+
+          const endedOnSameBtn =
+            !cancelled &&
+            mode === 'scrub' &&
+            Math.hypot(ev.clientX - startX, ev.clientY - startY) < 28 &&
+            document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.hand-tile-btn') === btn;
+          if (mode !== 'idle' && !endedOnSameBtn) {
+            this.suppressHandClickUntil = performance.now() + 320;
+          }
+
+          if (mode === 'discard') {
+            if (!cancelled && canClick && lastDy <= DISCARD_COMMIT_Y) {
+              btn.classList.remove('is-dragging');
+              btn.style.transform = '';
+              executeHandDiscard(tid);
+            } else {
+              btn.classList.remove('is-dragging');
+              btn.classList.add('is-drag-snapback');
+              btn.style.transform = '';
+              setTimeout(() => btn.classList.remove('is-drag-snapback'), 200);
+            }
+          } else if (mode === 'reorder') {
+            const selfHasDrawn = snap.seats[snap.viewerSeat].hasDrawn;
+            const maxReorderIdx = selfHasDrawn ? this.manualHand.length - 2 : this.manualHand.length - 1;
+            const didMove =
+              !cancelled &&
+              reorderStartIdx >= 0 &&
+              targetReorderIdx >= 0 &&
+              targetReorderIdx !== reorderStartIdx &&
+              reorderStartIdx <= maxReorderIdx &&
+              targetReorderIdx <= maxReorderIdx;
+            btn.classList.remove('is-dragging');
+            clearSiblingShifts();
+            btn.style.transform = '';
+            if (didMove) {
+              const [moved] = this.manualHand.splice(reorderStartIdx, 1);
+              this.manualHand.splice(targetReorderIdx, 0, moved);
+              this.selectedTileIdx = null;
+              playAudio.playDraw();
+              this.render();
+            } else {
+              btn.classList.add('is-drag-snapback');
+              setTimeout(() => btn.classList.remove('is-drag-snapback'), 220);
+            }
+          } else if (mode === 'scrub') {
+            if (ev.pointerType !== 'mouse' && lastScrubIdx !== null && !cancelled) {
+              const scrubBtn = handBtns[lastScrubIdx];
+              const scrubTid = scrubBtn ? Number(scrubBtn.dataset.tid) : null;
+              this.selectedTileIdx = lastScrubIdx;
+              this.hoveredTileId = scrubTid;
+              this.render();
+            } else if (ev.pointerType !== 'mouse') {
+              applyHoverTile(null);
+            }
+          }
+        };
+
+        const onUp = (ev: PointerEvent) => finish(ev, false);
+        const onCancel = (ev: PointerEvent) => finish(ev, true);
+        this.cleanupActiveHandGesture = detachGesture;
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onCancel);
+      });
 
       btn.addEventListener('click', () => {
-        if (this.dragMoved || this.touchScrubMoved) {
-          this.dragMoved = false;
-          return;
-        }
-        if (!canDiscard) return;
+        if (performance.now() < this.suppressHandClickUntil || !canClick) return;
         if (this.lobbyPrefs.oneClickDiscard || this.selectedTileIdx === hidx) {
-          this.selectedTileIdx = null;
-          this.hoveredTileId = null;
-          void this.dispatchHumanAction({ type: 'discard', tile: tid });
+          executeHandDiscard(tid);
         } else {
           this.selectedTileIdx = hidx;
           this.hoveredTileId = tid;
@@ -3185,10 +3331,8 @@ export class McrTableViewController {
       });
 
       btn.addEventListener('dblclick', () => {
-        if (!canDiscard) return;
-        this.selectedTileIdx = null;
-        this.hoveredTileId = null;
-        void this.dispatchHumanAction({ type: 'discard', tile: tid });
+        if (performance.now() < this.suppressHandClickUntil || !canClick) return;
+        executeHandDiscard(tid);
       });
     });
 
@@ -3237,30 +3381,92 @@ export class McrTableViewController {
       this.onExitLobby();
     });
 
-    // Online-specific controls (AFK recovery, stamps, seat inspect, friend request, report, spectator bar)
+    // Online-specific controls (AFK recovery, stamps + vertical drag reposition, seat inspect, friend request, report, spectator bar)
     this.container.querySelector('#btn-cancel-afk')?.addEventListener('click', () => {
       void this.session.dispatch({ type: 'cancel_afk' });
     });
-    this.container.querySelector('#mcr-stamp-fab')?.addEventListener('click', (ev) => {
+    const stampHud = this.container.querySelector<HTMLElement>('#mcr-stamp-hud');
+    const stampFab = this.container.querySelector<HTMLElement>('#mcr-stamp-fab');
+    const stampClose = this.container.querySelector<HTMLElement>('#mcr-stamp-close');
+
+    const attachStampVerticalDrag = (handleEl: HTMLElement | null) => {
+      if (!handleEl || !stampHud || !stageEl) return;
+      handleEl.addEventListener('pointerdown', (downEv) => {
+        if (downEv.button !== 0 && downEv.pointerType === 'mouse') return;
+        this.cleanupActiveStampDrag?.();
+        const pointerId = downEv.pointerId;
+        const startY = downEv.clientY;
+        const startTopPct = this.stampHudTopPct;
+        const stageRect = stageEl.getBoundingClientRect();
+        const stageH = Math.max(180, stageRect.height);
+        const dragSlop = downEv.pointerType === 'mouse' ? 6 : 10;
+        let dragging = false;
+
+        const onMove = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
+          const dy = ev.clientY - startY;
+          if (!dragging) {
+            if (Math.abs(dy) < dragSlop) return;
+            dragging = true;
+            stampHud.classList.add('is-repositioning');
+          }
+          const nextPct = Math.max(16, Math.min(84, startTopPct + (dy / stageH) * 100));
+          this.stampHudTopPct = nextPct;
+          stampHud.style.top = `${nextPct.toFixed(1)}%`;
+        };
+
+        const detach = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onEnd);
+          window.removeEventListener('pointercancel', onEnd);
+          stampHud.classList.remove('is-repositioning');
+          if (this.cleanupActiveStampDrag === detach) {
+            this.cleanupActiveStampDrag = null;
+          }
+        };
+
+        const onEnd = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
+          detach();
+          if (dragging) {
+            this.suppressStampClickUntil = performance.now() + 280;
+            try {
+              localStorage.setItem('mp_stamp_hud_top_pct', this.stampHudTopPct.toFixed(1));
+            } catch {
+              // ignore
+            }
+          }
+        };
+
+        this.cleanupActiveStampDrag = detach;
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onEnd);
+        window.addEventListener('pointercancel', onEnd);
+      });
+    };
+    attachStampVerticalDrag(stampFab);
+    attachStampVerticalDrag(stampClose);
+
+    stampFab?.addEventListener('click', (ev) => {
       ev.stopPropagation();
+      if (performance.now() < this.suppressStampClickUntil) return;
       this.showStampDrawer = true;
-      const hud = this.container.querySelector<HTMLElement>('#mcr-stamp-hud');
-      if (hud) {
-        hud.classList.add('is-open');
-        hud.querySelector('#mcr-stamp-fab')?.setAttribute('aria-expanded', 'true');
-        hud.querySelector('#mcr-stamp-drawer')?.setAttribute('aria-hidden', 'false');
+      if (stampHud) {
+        stampHud.classList.add('is-open');
+        stampFab.setAttribute('aria-expanded', 'true');
+        stampHud.querySelector('#mcr-stamp-drawer')?.setAttribute('aria-hidden', 'false');
       } else {
         this.render();
       }
     });
-    this.container.querySelector('#mcr-stamp-close')?.addEventListener('click', (ev) => {
+    stampClose?.addEventListener('click', (ev) => {
       ev.stopPropagation();
+      if (performance.now() < this.suppressStampClickUntil) return;
       this.showStampDrawer = false;
-      const hud = this.container.querySelector<HTMLElement>('#mcr-stamp-hud');
-      if (hud) {
-        hud.classList.remove('is-open');
-        hud.querySelector('#mcr-stamp-fab')?.setAttribute('aria-expanded', 'false');
-        hud.querySelector('#mcr-stamp-drawer')?.setAttribute('aria-hidden', 'true');
+      if (stampHud) {
+        stampHud.classList.remove('is-open');
+        stampFab?.setAttribute('aria-expanded', 'false');
+        stampHud.querySelector('#mcr-stamp-drawer')?.setAttribute('aria-hidden', 'true');
       } else {
         this.render();
       }
@@ -3427,6 +3633,8 @@ export class McrTableViewController {
   }
 
   dispose(): void {
+    this.cleanupActiveHandGesture?.();
+    this.cleanupActiveStampDrag?.();
     window.removeEventListener('keydown', this.keyHandler);
     playAudio.stopYakuSequence();
     if (this.onlineTimerTick) clearInterval(this.onlineTimerTick);

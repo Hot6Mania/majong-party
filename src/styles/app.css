@@ -2818,7 +2818,7 @@ body.is-in-table.is-mobile-browser {
   background: rgba(15, 17, 22, 0.94);
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   max-width: 100%;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .self-top-strip {
@@ -2898,6 +2898,15 @@ body.is-in-table.is-mobile-browser {
   align-items: flex-end;
   justify-content: center;
   gap: 2px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.self-hand-strip img {
+  -webkit-user-drag: none;
+  user-drag: none;
+  pointer-events: none;
 }
 
 .hand-tile-btn.is-ai-rec .mj-tile {
@@ -4005,22 +4014,61 @@ body.is-in-table.is-mobile-browser {
 .mcr-di-under.is-warn .di-pct { color: #fde68a; }
 .mcr-di-under.is-danger .di-pct { color: #fca5a5; }
 
-/* Smooth Manual Hand Reorder (autoSort OFF) */
+/* Smooth 60fps Drag-to-Discard & Manual Hand Reorder (ported from paipu-review) */
 .self-hand-strip.is-manual-sort .hand-tile-btn.is-draggable {
   cursor: grab;
 }
 
 .hand-tile-btn.is-dragging {
-  opacity: 0.45;
-  transform: scale(0.95);
+  z-index: 60 !important;
+  cursor: grabbing !important;
+  transition: none !important;
+  pointer-events: none;
+  filter: drop-shadow(0 12px 20px rgba(0, 0, 0, 0.48));
 }
 
-.hand-tile-btn.is-drop-target {
-  transform: translateY(-10px);
+.hand-tile-btn.is-drag-discard-ready .mj-tile {
+  outline: 2.5px solid #34d399;
+  border-radius: 5px;
+  box-shadow: 0 0 16px rgba(52, 211, 153, 0.58);
 }
 
-.hand-tile-btn.is-drop-target .mj-tile {
-  box-shadow: -3px 0 0 0 #38bdf8, 0 0 10px rgba(56, 189, 248, 0.55);
+.hand-tile-btn.is-reorder-shift {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.hand-tile-btn.is-drag-snapback {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.mcr-stage.is-drag-drop-active .rv-board-outer,
+.mcr-stage.is-drag-drop-active .mcr-3d-canvas {
+  box-shadow: inset 0 0 0 2px rgba(52, 211, 153, 0.55), 0 0 24px rgba(16, 185, 129, 0.24);
+}
+
+.mcr-drag-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 84px;
+  transform: translate(-50%, 8px) scale(0.94);
+  z-index: 65;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.92);
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: 0 8px 22px rgba(16, 185, 129, 0.45);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mcr-drag-hint.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
 }
 
 /* Action Button AI% & Furo 8-Fan Safety Badges */
@@ -11673,11 +11721,11 @@ html[data-theme='light'] .mdm-caveat strong {
   gap: 6px;
 }
 
-/* Editorial 5+20 / 0+60 Turn Timer Typography (sits cleanly inside #mcr-stage above right end of own hand!) */
+/* Editorial 5+20 / 0+60 Turn Timer Typography (positioned cleanly left of right edge, above own hand!) */
 .mcr-hand-timer-typo {
   position: absolute;
-  right: max(18px, 6%);
-  bottom: 12px;
+  right: clamp(160px, 24%, 340px);
+  bottom: 14px;
   z-index: 32;
   display: inline-flex;
   align-items: baseline;
@@ -11687,6 +11735,12 @@ html[data-theme='light'] .mdm-caveat strong {
   line-height: 0.9;
   font-family: 'Gowun Batang', 'Noto Serif KR', 'Georgia', serif;
   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.72));
+}
+@media (max-width: 760px) {
+  .mcr-hand-timer-typo {
+    right: clamp(60px, 18%, 116px);
+    bottom: 12px;
+  }
 }
 /* Compact Bottom-Right Live Ping Indicator (Online Tabletop) */
 .mcr-online-ping-chip {
@@ -11930,24 +11984,29 @@ html[data-theme='light'] .mdm-caveat strong {
 }
 .mcr-stamp-bubble.is-img .sb-img {
   display: block;
-  width: clamp(92px, 12vw, 124px);
-  height: clamp(92px, 12vw, 124px);
+  width: clamp(128px, 16vw, 176px);
+  height: clamp(128px, 16vw, 176px);
   object-fit: contain;
-  border-radius: 15px;
+  border-radius: 18px;
 }
-.mcr-stamp-bubble.pos-self { bottom: 26px; left: 17%; }
-.mcr-stamp-bubble.pos-top { top: 48px; left: 50%; margin-left: -62px; }
-.mcr-stamp-bubble.pos-left { top: 42%; left: 48px; }
-.mcr-stamp-bubble.pos-right { top: 42%; right: 48px; }
+.mcr-stamp-bubble.pos-self { bottom: 24px; left: 16%; }
+.mcr-stamp-bubble.pos-top { top: 44px; left: calc(50% - clamp(64px, 8vw, 88px)); }
+.mcr-stamp-bubble.pos-left { top: 40%; left: 44px; }
+.mcr-stamp-bubble.pos-right { top: 40%; right: 44px; }
 
-/* Right-Edge Slide-Out Stamp HUD (strict MCR-Masters emoji-button + emoji-pannel geometry) */
+/* Right-Edge Slide-Out Stamp HUD (lower default, larger 3x3 body, vertically draggable!) */
 .mcr-stamp-hud {
   position: absolute;
   right: 0;
-  top: 50%;
+  top: 64%;
   transform: translateY(-50%);
   z-index: 33;
   pointer-events: none;
+}
+.mcr-stamp-hud.is-repositioning .msh-open-tab,
+.mcr-stamp-hud.is-repositioning .msh-close-handle {
+  cursor: ns-resize;
+  box-shadow: -4px 6px 26px rgba(0, 0, 0, 0.6), 0 0 22px rgba(60, 226, 247, 0.65);
 }
 /* Closed state button (`emoji-button.png` — flush right edge double-rimmed cyan smiley tab) */
 .msh-open-tab {
@@ -11955,15 +12014,16 @@ html[data-theme='light'] .mdm-caveat strong {
   right: 0;
   top: 50%;
   transform: translateY(-50%) translateX(0);
-  width: 44px;
-  height: 64px;
+  width: 48px;
+  height: 72px;
   padding: 3px 0 3px 3px;
-  border-radius: 14px 0 0 14px;
+  border-radius: 15px 0 0 15px;
   border: 2px solid #3ce2f7;
   border-right: 0;
   background: rgba(11, 22, 34, 0.9);
   box-shadow: -4px 6px 20px rgba(0, 0, 0, 0.45), 0 0 12px rgba(60, 226, 247, 0.24);
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
   pointer-events: auto;
   display: flex;
   align-items: stretch;
@@ -11984,8 +12044,8 @@ html[data-theme='light'] .mdm-caveat strong {
   color: #42e8fc;
 }
 .msh-smiley-svg {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   filter: drop-shadow(0 0 5px rgba(66, 232, 252, 0.55));
 }
 .mcr-stamp-hud.is-open .msh-open-tab {
@@ -12010,11 +12070,11 @@ html[data-theme='light'] .mdm-caveat strong {
   pointer-events: auto;
 }
 .msh-close-handle {
-  width: 34px;
-  height: 82px;
+  width: 36px;
+  height: 92px;
   margin-right: -2px;
   z-index: 2;
-  border-radius: 14px 0 0 14px;
+  border-radius: 15px 0 0 15px;
   border: 2px solid #4cc4eb;
   border-right: 0;
   background: rgba(11, 22, 34, 0.94);
@@ -12022,7 +12082,8 @@ html[data-theme='light'] .mdm-caveat strong {
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
   box-shadow: -6px 6px 18px rgba(0, 0, 0, 0.42);
   transition: background 0.14s ease, color 0.14s ease;
 }
@@ -12031,8 +12092,8 @@ html[data-theme='light'] .mdm-caveat strong {
   color: #7ee8ff;
 }
 .msh-panel-body {
-  width: 244px;
-  height: 244px;
+  width: min(288px, 76vw);
+  height: min(288px, 56dvh);
   padding: 4px 0 4px 4px;
   border-radius: 18px 0 0 18px;
   border: 2px solid #4cc4eb;
@@ -12745,10 +12806,12 @@ html[data-theme='light'] .mdm-caveat strong {
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  animation: olSceneIn 200ms cubic-bezier(0.16, 0.84, 0.32, 1);
+}
+.ol-scene-scroll.is-entering {
+  animation: olSceneIn 150ms cubic-bezier(0.16, 0.84, 0.32, 1);
 }
 @keyframes olSceneIn {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0.92; transform: translateY(4px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 
@@ -12764,7 +12827,9 @@ html[data-theme='light'] .mdm-caveat strong {
   max-width: 1180px;
   width: 100%;
   margin: 0 auto;
-  animation: olSceneIn 220ms cubic-bezier(0.16, 0.84, 0.32, 1);
+}
+.ol-home-stage.is-entering {
+  animation: olSceneIn 200ms cubic-bezier(0.16, 0.84, 0.32, 1);
 }
 
 .ol-medallion-col {
@@ -15433,6 +15498,18 @@ html[data-theme='light'] .dr-clk-num {
   gap: 8px;
   flex-shrink: 0;
   flex-wrap: wrap;
+}
+.ofr-ai-picker-row {
+  justify-content: flex-end;
+}
+.ofr-ai-select {
+  min-width: 170px;
+  max-width: 225px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  border-radius: 9px;
 }
 .ofr-ready-badge {
   padding: 5px 12px;
