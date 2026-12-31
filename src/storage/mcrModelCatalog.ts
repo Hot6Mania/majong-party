@@ -405,6 +405,66 @@ export function isCoachAndReviewAllowedModelId(modelId: string | null | undefine
 
 export const DEFAULT_COACH_MODEL_ID = 'mars-transformer-ppo';
 
+const MODEL_ABBR_MAP: Readonly<Record<string, string>> = {
+  'kdens3-master': 'KD3',
+  'kdens-s0': 'KS0',
+  'aug-bc-s0': 'Aug',
+  'fieldclone-def': 'FC',
+  'arthals-resnet20': 'Ar2',
+  'mars-transformer-bc': 'MBC',
+  'mars-transformer-ppo': 'MPO',
+  'builtin-beginner': '초급',
+  'builtin-tactical': '전술',
+  'builtin-aggressive': '고점',
+  'local-botzone-bridge': 'Py',
+};
+
+/** Compact 2~3-char abbreviation for dense multi-engine comparison tables (hover reveals full name). */
+export function getModelAbbr(modelId: string, fallbackName?: string): string {
+  const mapped = MODEL_ABBR_MAP[modelId];
+  if (mapped) return mapped;
+  const raw = (fallbackName || modelId).replace(/^\[[^\]]+\]\s*/, '').trim();
+  const alnum = raw.replace(/[^A-Za-z0-9가-힣]/g, '');
+  return (alnum.slice(0, 3) || 'AI').toUpperCase();
+}
+
+const SELECTED_REVIEW_MODELS_KEY = 'mahjong_party_review_selected_models_v1';
+
+/**
+ * Loads the user's preferred subset of installed deep-learning models for AI review & comparison.
+ * Defaults to a fast, focused pair (`Mars-PPO` + `KDens-S0`, or top 2 installed) instead of all 7!
+ */
+export function loadSelectedReviewModelIds(installedNeuralIds: readonly string[]): string[] {
+  const avail = new Set(installedNeuralIds);
+  if (avail.size === 0) return [];
+  try {
+    const raw = localStorage.getItem(SELECTED_REVIEW_MODELS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const valid = parsed.filter((id): id is string => typeof id === 'string' && avail.has(id));
+        if (valid.length > 0) return valid;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  const defaults: string[] = [];
+  for (const pref of ['mars-transformer-ppo', 'kdens-s0']) {
+    if (avail.has(pref)) defaults.push(pref);
+  }
+  if (defaults.length > 0) return defaults;
+  return installedNeuralIds.slice(0, Math.min(2, installedNeuralIds.length));
+}
+
+export function saveSelectedReviewModelIds(ids: readonly string[]): void {
+  try {
+    localStorage.setItem(SELECTED_REVIEW_MODELS_KEY, JSON.stringify(Array.from(new Set(ids))));
+  } catch {
+    // ignore
+  }
+}
+
 export interface TablePreset {
   id: string;
   name: string;

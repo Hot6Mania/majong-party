@@ -7462,7 +7462,48 @@ body.is-in-table.is-mobile-browser {
 }
 
 .rv-viewer-body.has-side {
-  grid-template-columns: minmax(0, 1fr) clamp(355px, 31vw, 445px);
+  grid-template-columns: minmax(0, 1fr) 7px var(--rv-side-w, clamp(355px, 31vw, 445px));
+}
+
+.rv-room-splitter {
+  position: relative;
+  width: 7px;
+  cursor: col-resize;
+  background: color-mix(in srgb, var(--border) 60%, transparent);
+  transition: background 0.14s ease;
+  user-select: none;
+  touch-action: none;
+  z-index: 10;
+}
+
+.rv-room-splitter::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 3px;
+  height: 36px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-sub) 45%, transparent);
+  transition: background 0.14s ease, height 0.14s ease;
+}
+
+.rv-room-splitter:hover,
+.rv-room-splitter.is-dragging {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.rv-room-splitter:hover::after,
+.rv-room-splitter.is-dragging::after {
+  height: 56px;
+  background: var(--accent);
+}
+
+@media (max-width: 960px) {
+  .rv-room-splitter {
+    display: none;
+  }
 }
 
 .rv-viewer-body.is-ui-minimal {
@@ -9035,14 +9076,14 @@ html[data-theme='light'] .rv-other-switch-btn.is-accent {
 .rv-matrix-hdr,
 .rv-matrix-row {
   display: grid;
-  grid-template-columns: minmax(74px, auto) minmax(94px, 1fr) repeat(var(--rv-alt-cols, 1), minmax(46px, 58px));
+  grid-template-columns: minmax(70px, auto) minmax(88px, 1fr) repeat(var(--rv-alt-cols, 1), minmax(38px, 46px));
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .rv-matrix-tbl.has-di-col .rv-matrix-hdr,
 .rv-matrix-tbl.has-di-col .rv-matrix-row {
-  grid-template-columns: minmax(72px, auto) 38px minmax(84px, 1fr) repeat(var(--rv-alt-cols, 1), minmax(44px, 54px));
+  grid-template-columns: minmax(68px, auto) 36px minmax(80px, 1fr) repeat(var(--rv-alt-cols, 1), minmax(36px, 44px));
 }
 
 .rv-matrix-hdr {
@@ -9050,6 +9091,7 @@ html[data-theme='light'] .rv-other-switch-btn.is-accent {
   font-size: 10px;
   font-weight: 800;
   color: var(--text-sub);
+  overflow: visible;
 }
 
 .rv-mh-di {
@@ -9057,16 +9099,321 @@ html[data-theme='light'] .rv-other-switch-btn.is-accent {
 }
 
 .rv-mh-engine {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   gap: 3px;
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 10.5px;
+  font-weight: 900;
   color: var(--text);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
+}
+
+.rv-mh-engine[data-tip]::after,
+.rv-ef-chip[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 5px);
+  transform: translateX(-50%) translateY(2px);
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.95);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 60;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.rv-mh-engine[data-tip]:hover::after,
+.rv-ef-chip[data-tip]:hover::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Compact Per-Panel Engine Selection Filter Bar (`.rv-eng-filter-bar`) */
+.rv-eng-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  overflow: visible;
+}
+
+.rv-ef-lbl {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--text-sub);
+  flex-shrink: 0;
+}
+
+.rv-ef-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3.5px;
+  min-width: 0;
+}
+
+.rv-ef-chip {
+  position: relative;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-sub);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  opacity: 0.52;
+  transition: opacity 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.rv-ef-chip:hover {
+  opacity: 0.92;
+  border-color: var(--eng-c, var(--accent));
+}
+
+.rv-ef-chip.is-on {
+  opacity: 1;
+  color: var(--text);
+  border-color: var(--eng-c, var(--accent));
+  background: color-mix(in srgb, var(--eng-c, var(--accent)) 16%, var(--bg-elev));
+}
+
+.rv-ef-ok {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 900;
+  color: #34d399;
+}
+
+html[data-theme='light'] .rv-ef-ok {
+  color: #059669;
+}
+
+/* External Batch AI Review Engine Bar & Reviewed Chips in Match History (`대국 기록`) */
+.mp-btn-xs {
+  padding: 3px 8px;
+  font-size: 11px;
+  border-radius: 7px;
+}
+
+.mp-rv-engine-bar {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.mp-rv-engine-bar.is-empty {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.reb-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reb-copy span {
+  font-size: 12px;
+  color: var(--text-sub);
+}
+
+.reb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reb-title-grp {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reb-title-grp strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.reb-sub {
+  font-size: 11.5px;
+  color: var(--text-sub);
+}
+
+.reb-presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.reb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reb-chip-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.reb-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-sub);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.reb-chip:hover:not(:disabled) {
+  opacity: 0.92;
+  border-color: var(--eng-c, var(--accent));
+}
+
+.reb-chip.is-active {
+  opacity: 1;
+  color: var(--text);
+  border-color: var(--eng-c, var(--accent));
+  background: color-mix(in srgb, var(--eng-c, var(--accent)) 18%, var(--bg-card));
+}
+
+.reb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--eng-c, var(--accent));
+}
+
+.reb-abbr {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--eng-c, var(--accent));
+}
+
+.reb-info-btn {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-sub);
+  font-size: 10.5px;
+  font-weight: 900;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.reb-info-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.hc-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hc-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hc-reviewed-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.hc-reviewed-strip.is-none span {
+  font-size: 11px;
+  color: var(--text-sub);
+}
+
+.hc-rev-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--eng-c, var(--accent)) 45%, var(--border));
+  background: color-mix(in srgb, var(--eng-c, var(--accent)) 12%, var(--bg-card));
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.hc-rev-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--eng-c, var(--accent));
+}
+
+.hc-pov-sel {
+  font-size: 11.5px;
+  padding: 4px 7px;
+  max-width: 120px;
+}
+
+.hc-batch-prog {
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--bg-elev);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+}
+
+.mp-hist-card.is-analyzing {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
 }
 
 .rv-mh-engine.is-clickable {

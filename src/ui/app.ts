@@ -689,7 +689,7 @@ export class MahjongPartyApp {
     }
 
     if (this.activeTab === 'history') {
-      await renderHistoryView(main, (rec) => this.openPaipuViewer(rec, 'history'));
+      await renderHistoryView(main, this.aiPool, (rec) => this.openPaipuViewer(rec, 'history'));
     }
   }
 }

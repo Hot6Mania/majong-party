@@ -41,12 +41,21 @@ import {
 } from '../replay/mcrReplay.ts';
 import type { AiDecisionContext, AiDecisionOutput, McrAiDecisionProvider } from '../session/types.ts';
 import { loadPaipuCursor, savePaipuCursor } from '../storage/activeMatchCheckpoint.ts';
-import { type SavedMatchRecord, saveMatchRecord } from '../storage/matchHistory.ts';
+import {
+  type SavedMatchRecord,
+  getSavedMatchReview,
+  getSavedMatchReviews,
+  saveMatchRecord,
+  upsertSavedMatchReview,
+} from '../storage/matchHistory.ts';
 import {
   DEFAULT_COACH_MODEL_ID,
   MCR_MODEL_MAP,
+  getModelAbbr,
   isCoachAndReviewAllowedModelId,
   isNeuralCatalogEntry,
+  loadSelectedReviewModelIds,
+  saveSelectedReviewModelIds,
 } from '../storage/mcrModelCatalog.ts';
 import { downloadRemoteModelToVault, listVaultModels } from '../storage/mcrModelVault.ts';
 import {
@@ -137,8 +146,17 @@ export class PaipuViewerController {
   private lastRenderedSnap: ReturnType<typeof replayFrameToTableSnapshot> | null = null;
 
   private reviewModelId = DEFAULT_COACH_MODEL_ID;
-  private availableModels: Array<{ id: string; name: string; shortName: string; color: string; ready: boolean }> = [];
-  private reviewResult: MatchAiReviewResult | null = null;
+  private availableModels: Array<{
+    id: string;
+    name: string;
+    shortName: string;
+    abbr: string;
+    styleTag: string;
+    color: string;
+    ready: boolean;
+  }> = [];
+  private selectedModelIds: string[] = [];
+  private sidePanelWidthPx: number | null = null;
   private reviewing = false;
   private downloadingReviewModel = false;
   private reviewProgressText = '';
@@ -166,8 +184,18 @@ export class PaipuViewerController {
     this.match = match;
     this.aiProvider = aiProvider;
     this.onBack = onBack;
-    this.reviewResult = initialReview ?? match.aiReview ?? null;
+    if (initialReview) {
+      upsertSavedMatchReview(this.match, initialReview);
+    }
     this.backLabel = options?.backLabel ?? '← 돌아가기';
+    try {
+      const savedSideW = Number(localStorage.getItem('mahjong_party_paipu_side_w_v1'));
+      if (Number.isFinite(savedSideW) && savedSideW >= 320 && savedSideW <= 680) {
+        this.sidePanelWidthPx = Math.round(savedSideW);
+      }
+    } catch {
+      // ignore
+    }
     try {
       this.fxEnabled = localStorage.getItem('mahjong_party_paipu_fx_v2') === '1';
       this.showAllHands = localStorage.getItem('mahjong_party_paipu_hands_v1') === '1';
@@ -276,26 +304,33 @@ export class PaipuViewerController {
         id: s.entry.id,
         name: s.entry.name,
         shortName: s.entry.shortName || s.entry.name,
+        abbr: getModelAbbr(s.entry.id, s.entry.shortName || s.entry.name),
+        styleTag: s.entry.styleTag,
         color: s.entry.accentColor || '#60a5fa',
         ready: s.ready,
       }));
     for (const cm of vaultFiles) {
       if (cm.customModelId) {
+        const nm = cm.customName || cm.fileName;
         neuralModels.push({
           id: cm.customModelId,
-          name: `[커스텀] ${cm.customName || cm.fileName}`,
-          shortName: cm.customName || cm.fileName,
+          name: `[커스텀] ${nm}`,
+          shortName: nm,
+          abbr: getModelAbbr(cm.customModelId, nm),
+          styleTag: '직접 등록한 신경망',
           color: '#a78bfa',
           ready: true,
         });
       }
     }
     this.availableModels = neuralModels;
+    this.selectedModelIds = loadSelectedReviewModelIds(neuralModels.map((m) => m.id));
+    const savedForPov = this.getSavedReviewsForPov();
     const preferred =
+      (savedForPov[0] && this.availableModels.find((m) => m.id === savedForPov[0].modelId)) ??
+      this.availableModels.find((m) => this.selectedModelIds.includes(m.id)) ??
       this.availableModels.find((m) => m.id === DEFAULT_COACH_MODEL_ID) ??
       this.availableModels.find((m) => m.id === 'kdens-s0') ??
-      this.availableModels.find((m) => m.id === 'kdens3-master') ??
-      this.availableModels.find((m) => m.id === 'arthals-resnet20') ??
       this.availableModels[0];
     this.reviewModelId = preferred ? preferred.id : '';
     this.render();
@@ -537,9 +572,144 @@ export class PaipuViewerController {
     }
   }
 
+  /** Returns all saved full-match reviews strictly matching the currently viewed player POV. */
+  private getSavedReviewsForPov(): MatchAiReviewResult[] {
+    return getSavedMatchReviews(this.match, this.focusPlayerIdx);
+  }
+
+  /**
+   * Returns the active full-match review strictly for `this.focusPlayerIdx`.
+   * NEVER leaks another player's review data (e.g., human's EV/blunders) when switching POV!
+   */
+  private getActiveReviewForPov(): MatchAiReviewResult | null {
+    const povReviews = this.getSavedReviewsForPov();
+    if (povReviews.length === 0) return null;
+    if (this.activeCompareModelId) {
+      const hit = povReviews.find((r) => r.modelId === this.activeCompareModelId);
+      if (hit) return hit;
+    }
+    if (this.reviewModelId) {
+      const hit = povReviews.find((r) => r.modelId === this.reviewModelId);
+      if (hit) return hit;
+    }
+    const selHit = povReviews.find((r) => this.selectedModelIds.includes(r.modelId));
+    return selHit ?? povReviews[0] ?? null;
+  }
+
+  private getSelectedModels() {
+    const selSet = new Set(this.selectedModelIds);
+    const chosen = this.availableModels.filter((m) => selSet.has(m.id));
+    return chosen.length > 0 ? chosen : this.availableModels.slice(0, 1);
+  }
+
+  private toggleSelectedModel(modelId: string): void {
+    if (!this.availableModels.some((m) => m.id === modelId)) return;
+    if (this.selectedModelIds.includes(modelId)) {
+      if (this.selectedModelIds.length <= 1) return; // keep at least 1 engine selected
+      this.selectedModelIds = this.selectedModelIds.filter((id) => id !== modelId);
+    } else {
+      this.selectedModelIds = [...this.selectedModelIds, modelId];
+    }
+    saveSelectedReviewModelIds(this.selectedModelIds);
+    if (!this.selectedModelIds.includes(this.reviewModelId)) {
+      this.reviewModelId = this.selectedModelIds[0] ?? this.reviewModelId;
+    }
+    if (this.activeCompareModelId && !this.selectedModelIds.includes(this.activeCompareModelId)) {
+      this.activeCompareModelId = this.selectedModelIds[0] ?? null;
+    }
+    this.render();
+  }
+
+  /**
+   * Unified per-step comparison entries for the user's selected engines:
+   *  1) Instantly reads matching step decisions from pre-computed full-match reviews (`aiReviewsByKey`)
+   *  2) Merges with any on-demand single-step `compareCache` outputs
+   *  3) Strictly scoped to `this.focusPlayerIdx` and `this.selectedModelIds`!
+   */
+  private getEffectiveCompareEntries(viewerSeat: number): Array<{
+    id: string;
+    name: string;
+    shortName: string;
+    abbr: string;
+    styleTag: string;
+    color: string;
+    output: AiDecisionOutput;
+  }> {
+    const selected = this.getSelectedModels();
+    const selIds = new Set(selected.map((m) => m.id));
+    const byId = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        shortName: string;
+        abbr: string;
+        styleTag: string;
+        color: string;
+        output: AiDecisionOutput;
+      }
+    >();
+
+    // 1) Pre-analyzed full-match reviews for this exact player POV
+    for (const rv of this.getSavedReviewsForPov()) {
+      if (!selIds.has(rv.modelId)) continue;
+      const d = rv.decisions.find(
+        (x) => x.roundIndex === this.roundIdx && x.stepIdx === this.stepIdx,
+      );
+      if (!d || d.candidates.length === 0) continue;
+      const m = this.availableModels.find((x) => x.id === rv.modelId);
+      const cat = MCR_MODEL_MAP.get(rv.modelId);
+      byId.set(rv.modelId, {
+        id: rv.modelId,
+        name: m?.name ?? cat?.name ?? rv.modelName,
+        shortName: m?.shortName ?? cat?.shortName ?? rv.modelName,
+        abbr: m?.abbr ?? getModelAbbr(rv.modelId, cat?.shortName ?? rv.modelName),
+        styleTag: m?.styleTag ?? cat?.styleTag ?? '',
+        color: m?.color ?? getModelAccentColor(rv.modelId),
+        output: {
+          chosen: d.aiTopAction,
+          candidates: d.candidates,
+          engineLabel: rv.modelName,
+          latencyMs: 0,
+          stateEval: d.stateEval,
+        },
+      });
+    }
+
+    // 2) On-demand single-step cache for this viewerSeat
+    const cached = this.compareCache.get(this.getCompareCacheKey(viewerSeat)) ?? [];
+    for (const item of cached) {
+      if (!selIds.has(item.id) || byId.has(item.id)) continue;
+      const m = this.availableModels.find((x) => x.id === item.id);
+      const cat = MCR_MODEL_MAP.get(item.id);
+      byId.set(item.id, {
+        ...item,
+        abbr: m?.abbr ?? getModelAbbr(item.id, item.shortName),
+        styleTag: m?.styleTag ?? cat?.styleTag ?? '',
+      });
+    }
+
+    // Preserve catalog / user selection order
+    const ordered: Array<{
+      id: string;
+      name: string;
+      shortName: string;
+      abbr: string;
+      styleTag: string;
+      color: string;
+      output: AiDecisionOutput;
+    }> = [];
+    for (const m of selected) {
+      const hit = byId.get(m.id);
+      if (hit) ordered.push(hit);
+    }
+    return ordered;
+  }
+
   private getFilteredBlunders(): ReviewedDecision[] {
-    if (!this.reviewResult) return [];
-    const decs = this.reviewResult.decisions;
+    const rev = this.getActiveReviewForPov();
+    if (!rev) return [];
+    const decs = rev.decisions;
     if (this.blunderFilter === 'critical') {
       return decs.filter((d) => d.severity === 'critical');
     }
@@ -571,7 +741,8 @@ export class PaipuViewerController {
   }
 
   private jumpBlunder(dir: 1 | -1): void {
-    if (!this.reviewResult) return;
+    const revObj = this.getActiveReviewForPov();
+    if (!revObj) return;
     const blunders = this.getFilteredBlunders();
     if (blunders.length === 0) return;
 
@@ -591,27 +762,32 @@ export class PaipuViewerController {
   }
 
   private async cycleActiveModel(targetModelId?: string): Promise<void> {
-    if (this.availableModels.length < 2 || this.comparingModels) return;
+    const pool = this.getSelectedModels().length >= 2 ? this.getSelectedModels() : this.availableModels;
+    if (pool.length < 2 || this.comparingModels) return;
     const round = this.match.rounds[this.roundIdx];
     const frame = this.curFrame;
     if (!round || !frame) return;
     const viewerSeat = Math.max(0, round.seatToPlayer.indexOf(this.focusPlayerIdx));
     const cmpKey = this.getCompareCacheKey(viewerSeat);
     const cmpList = this.compareCache.get(cmpKey) ?? [];
+    const activeRev = this.getActiveReviewForPov();
 
     const curId =
-      this.activeCompareModelId ?? this.reviewResult?.modelId ?? this.reviewModelId ?? this.availableModels[0]?.id;
-    const curIdx = Math.max(0, this.availableModels.findIndex((m) => m.id === curId));
+      this.activeCompareModelId ?? activeRev?.modelId ?? this.reviewModelId ?? pool[0]?.id;
+    const curIdx = Math.max(0, pool.findIndex((m) => m.id === curId));
     const nextModel =
       (targetModelId ? this.availableModels.find((m) => m.id === targetModelId) : null) ??
-      this.availableModels[(curIdx + 1) % this.availableModels.length];
+      pool[(curIdx + 1) % pool.length];
     if (!nextModel) return;
 
     this.reviewModelId = nextModel.id;
     this.activeCompareModelId = nextModel.id;
 
-    // If this model is already cached for the current step, switch instantaneously!
-    if (cmpList.some((x) => x.id === nextModel.id)) {
+    // Instant switch if full-match review OR single-step cache already exists for this model!
+    if (
+      getSavedMatchReview(this.match, this.focusPlayerIdx, nextModel.id) ||
+      cmpList.some((x) => x.id === nextModel.id)
+    ) {
       this.render();
       return;
     }
@@ -648,40 +824,53 @@ export class PaipuViewerController {
     }
   }
 
-  private async startAiReview(): Promise<void> {
+  /**
+   * Runs full-match AI review for ONLY the user's selected deep-learning engine(s)
+   * on the currently viewed player (`this.focusPlayerIdx`).
+   */
+  private async startAiReview(forceAllSelected = false): Promise<void> {
     if (this.reviewing) return;
-    if (
-      this.availableModels.length === 0 ||
-      !this.reviewModelId ||
-      !isCoachAndReviewAllowedModelId(this.reviewModelId)
-    ) {
+    const targets = this.getSelectedModels().filter((m) => isCoachAndReviewAllowedModelId(m.id));
+    if (targets.length === 0) {
       this.reviewProgressText =
         '초급·중급 기초 봇으로는 복기할 수 없어요. 먼저 딥러닝 AI 모델을 다운로드해 주세요.';
       this.render();
       return;
     }
+    const pending = forceAllSelected
+      ? targets
+      : targets.filter((m) => !getSavedMatchReview(this.match, this.focusPlayerIdx, m.id));
+    const queue = pending.length > 0 ? pending : targets;
+
     this.reviewing = true;
-    this.reviewProgressText = '모델 준비 중...';
+    this.reviewProgressText = `${queue.length}개 선택 엔진 전체 복기 준비 중…`;
     this.render();
 
-    const modelName =
-      this.availableModels.find((m) => m.id === this.reviewModelId)?.name ?? this.reviewModelId;
     try {
-      const result = await runMatchAiReview(
-        this.match,
-        this.aiProvider,
-        this.reviewModelId,
-        modelName,
-        this.focusPlayerIdx,
-        (done, total) => {
-          this.reviewProgressText = `${done} / ${total}수 분석 중`;
-          const prog = this.container.querySelector<HTMLElement>('#rv-progress-txt');
-          if (prog) prog.textContent = this.reviewProgressText;
-        },
-      );
-      this.reviewResult = result;
-      this.match.aiReview = result;
-      await saveMatchRecord(this.match);
+      for (let i = 0; i < queue.length; i++) {
+        const m = queue[i];
+        this.reviewProgressText = `[${i + 1}/${queue.length}] ${m.shortName} 로딩 중…`;
+        const pEl = this.container.querySelector<HTMLElement>('#rv-progress-txt');
+        if (pEl) pEl.textContent = this.reviewProgressText;
+
+        const result = await runMatchAiReview(
+          this.match,
+          this.aiProvider,
+          m.id,
+          m.name,
+          this.focusPlayerIdx,
+          (done, total) => {
+            this.reviewProgressText = `[${i + 1}/${queue.length}] ${m.shortName} · ${done}/${total}수 분석 중`;
+            const prog = this.container.querySelector<HTMLElement>('#rv-progress-txt');
+            if (prog) prog.textContent = this.reviewProgressText;
+          },
+        );
+        upsertSavedMatchReview(this.match, result);
+        await saveMatchRecord(this.match);
+        this.reviewModelId = m.id;
+        this.activeCompareModelId = m.id;
+      }
+      this.reviewProgressText = `✓ ${queue.length}개 엔진 전체 복기 완료`;
     } catch (err) {
       this.reviewProgressText = `오류: ${err instanceof Error ? err.message : String(err)}`;
     } finally {
@@ -691,9 +880,10 @@ export class PaipuViewerController {
   }
 
   private getCurrentReviewedDecision(): ReviewedDecision | null {
-    if (!this.reviewResult) return null;
+    const rev = this.getActiveReviewForPov();
+    if (!rev) return null;
     return (
-      this.reviewResult.decisions.find(
+      rev.decisions.find(
         (d) => d.roundIndex === this.roundIdx && d.stepIdx === this.stepIdx,
       ) ?? null
     );
@@ -901,34 +1091,47 @@ export class PaipuViewerController {
       this.render();
       return;
     }
-    if (this.availableModels.length === 0) {
+    const targets = this.getSelectedModels();
+    if (targets.length === 0) {
       this.compareStatusText = '설치된 딥러닝 AI 모델이 없어요. 먼저 모델을 다운로드해 주세요.';
       this.render();
       return;
     }
 
+    const cmpKey = this.getCompareCacheKey(viewerSeat);
+    const existing = this.compareCache.get(cmpKey) ?? [];
+    const byId = new Map(existing.map((e) => [e.id, e]));
+
+    // Only run ONNX inference for selected engines not already covered by full-match reviews!
+    const needRun = targets.filter((m) => {
+      const saved = getSavedMatchReview(this.match, this.focusPlayerIdx, m.id);
+      const hasSavedStep = saved?.decisions.some(
+        (d) => d.roundIndex === this.roundIdx && d.stepIdx === this.stepIdx,
+      );
+      return !hasSavedStep;
+    });
+
+    if (needRun.length === 0) {
+      this.compareStatusText = `✓ 선택된 ${targets.length}종 복기 데이터로 즉시 비교 중`;
+      this.render();
+      return;
+    }
+
     this.comparingModels = true;
-    this.compareStatusText = `${this.availableModels.length}개 AI 모델 비교 준비 중…`;
+    this.compareStatusText = `선택한 ${needRun.length}개 AI 모델 비교 준비 중…`;
     this.render();
 
-    const results: Array<{
-      id: string;
-      name: string;
-      shortName: string;
-      color: string;
-      output: AiDecisionOutput;
-    }> = [];
     try {
-      for (let i = 0; i < this.availableModels.length; i++) {
-        const m = this.availableModels[i];
-        this.compareStatusText = `${m.shortName} 추론 중 (${i + 1}/${this.availableModels.length})…`;
+      for (let i = 0; i < needRun.length; i++) {
+        const m = needRun[i];
+        this.compareStatusText = `${m.shortName} 추론 중 (${i + 1}/${needRun.length})…`;
         const stEl = this.container.querySelector<HTMLElement>('#rv-cmp-status');
         if (stEl) stEl.textContent = this.compareStatusText;
         const out = this.aiProvider.evaluateForAssist
           ? (await this.aiProvider.evaluateForAssist(m.id, ctx, true)) ??
             (await this.aiProvider.chooseAction(m.id, ctx))
           : await this.aiProvider.chooseAction(m.id, ctx);
-        results.push({
+        byId.set(m.id, {
           id: m.id,
           name: m.name,
           shortName: m.shortName,
@@ -936,11 +1139,11 @@ export class PaipuViewerController {
           output: out,
         });
       }
-      this.compareCache.set(this.getCompareCacheKey(viewerSeat), results);
-      if (!this.activeCompareModelId || !results.some((r) => r.id === this.activeCompareModelId)) {
-        this.activeCompareModelId = results[0]?.id ?? null;
+      this.compareCache.set(cmpKey, Array.from(byId.values()));
+      if (!this.activeCompareModelId || !targets.some((t) => t.id === this.activeCompareModelId)) {
+        this.activeCompareModelId = targets[0]?.id ?? null;
       }
-      this.compareStatusText = `✓ ${results.length}개 모델 비교 완료`;
+      this.compareStatusText = `✓ 선택한 ${targets.length}개 모델 비교 완료`;
     } catch (err) {
       this.compareStatusText = `비교 실패: ${err instanceof Error ? err.message : String(err)}`;
     } finally {
@@ -981,7 +1184,8 @@ export class PaipuViewerController {
     if (!frame || !round || !snap) return;
     const viewerSeat = Math.max(0, round.seatToPlayer.indexOf(this.focusPlayerIdx));
     const curDec = this.getCurrentReviewedDecision();
-    const cmpList = this.compareCache.get(this.getCompareCacheKey(viewerSeat)) ?? [];
+    const activeRev = this.getActiveReviewForPov();
+    const cmpList = this.getEffectiveCompareEntries(viewerSeat);
 
     const models: McrNanikiruModelRec[] = [];
     if (cmpList.length > 0) {
@@ -1006,14 +1210,14 @@ export class PaipuViewerController {
           })),
         });
       }
-    } else if (curDec && this.reviewResult) {
-      const mInfo = MCR_MODEL_MAP.get(this.reviewResult.modelId);
+    } else if (curDec && activeRev) {
+      const mInfo = MCR_MODEL_MAP.get(activeRev.modelId);
       const top = curDec.candidates[0];
       models.push({
-        id: this.reviewResult.modelId,
-        name: this.reviewResult.modelName,
-        shortName: mInfo?.shortName ?? this.reviewResult.modelName,
-        color: getModelAccentColor(this.reviewResult.modelId),
+        id: activeRev.modelId,
+        name: activeRev.modelName,
+        shortName: mInfo?.shortName ?? activeRev.modelName,
+        color: getModelAccentColor(activeRev.modelId),
         bestLabel: curDec.aiTopLabel,
         bestTile: top?.action.type === 'discard' ? top.action.tile : undefined,
         bestProb: curDec.aiTopProb,
@@ -1244,7 +1448,7 @@ export class PaipuViewerController {
    * Builds paipu-review style interactive severity timeline bars for the current round.
    */
   private renderTimelineHtml(): string {
-    const rev = this.reviewResult;
+    const rev = this.getActiveReviewForPov();
     if (!rev) return '';
     const roundDecs = rev.decisions.filter((d) => d.roundIndex === this.roundIdx);
     if (roundDecs.length === 0) return '';
@@ -1313,16 +1517,18 @@ export class PaipuViewerController {
     roundLabelKo: string,
   ): string {
     const dec = this.getCurrentReviewedDecision();
-    const rev = this.reviewResult;
-    const cmpList = this.compareCache.get(this.getCompareCacheKey(viewerSeat)) ?? [];
+    const rev = this.getActiveReviewForPov();
+    const cmpList = this.getEffectiveCompareEntries(viewerSeat);
     const activeCmp =
       cmpList.length > 0
         ? (cmpList.find((x) => x.id === this.activeCompareModelId) ?? cmpList[0])
         : null;
 
+    const cyclePool =
+      this.getSelectedModels().length >= 2 ? this.getSelectedModels() : this.availableModels;
     const curModelId =
-      activeCmp?.id ?? rev?.modelId ?? this.reviewModelId ?? this.availableModels[0]?.id ?? '';
-    const curIdx = this.availableModels.findIndex((m) => m.id === curModelId);
+      activeCmp?.id ?? rev?.modelId ?? this.reviewModelId ?? cyclePool[0]?.id ?? '';
+    const curIdx = cyclePool.findIndex((m) => m.id === curModelId);
     const curModelInfo = activeCmp
       ? { id: activeCmp.id, name: activeCmp.shortName, color: activeCmp.color }
       : rev && (!this.activeCompareModelId || this.activeCompareModelId === rev.modelId)
@@ -1331,21 +1537,21 @@ export class PaipuViewerController {
             name: MCR_MODEL_MAP.get(rev.modelId)?.shortName ?? rev.modelName,
             color: getModelAccentColor(rev.modelId),
           }
-        : this.availableModels[curIdx >= 0 ? curIdx : 0]
+        : cyclePool[curIdx >= 0 ? curIdx : 0]
           ? {
-              id: this.availableModels[curIdx >= 0 ? curIdx : 0].id,
-              name: this.availableModels[curIdx >= 0 ? curIdx : 0].shortName,
-              color: this.availableModels[curIdx >= 0 ? curIdx : 0].color,
+              id: cyclePool[curIdx >= 0 ? curIdx : 0].id,
+              name: cyclePool[curIdx >= 0 ? curIdx : 0].shortName,
+              color: cyclePool[curIdx >= 0 ? curIdx : 0].color,
             }
           : null;
 
-    const hasMultiModels = this.availableModels.length >= 2;
+    const hasMultiModels = cyclePool.length >= 2;
     const safeIdx = curIdx >= 0 ? curIdx : 0;
     const nextModel = hasMultiModels
-      ? this.availableModels[(safeIdx + 1) % this.availableModels.length]
+      ? cyclePool[(safeIdx + 1) % cyclePool.length]
       : null;
     const prevModel = hasMultiModels
-      ? this.availableModels[(safeIdx - 1 + this.availableModels.length) % this.availableModels.length]
+      ? cyclePool[(safeIdx - 1 + cyclePool.length) % cyclePool.length]
       : null;
 
     const filterMeta = this.getBlunderFilterMeta();
@@ -1467,11 +1673,36 @@ export class PaipuViewerController {
   ): string {
     if (this.uiMode === 'minimal') return '';
     const dec = this.getCurrentReviewedDecision();
-    const rev = this.reviewResult;
-    const cmpKey = this.getCompareCacheKey(viewerSeat);
-    const cmpList = this.compareCache.get(cmpKey) ?? [];
+    const rev = this.getActiveReviewForPov();
+    const cmpList = this.getEffectiveCompareEntries(viewerSeat);
+    const selectedModels = this.getSelectedModels();
     const hasNeuralModel = this.availableModels.length > 0;
     const canCompareNow = this.buildDecisionCtxForCurrentView(frame, viewerSeat) !== null;
+    const povPlayerName =
+      this.match.players.find((p) => p.playerIdx === this.focusPlayerIdx)?.name ?? '선택 플레이어';
+    const povReviewedIds = new Set(this.getSavedReviewsForPov().map((r) => r.modelId));
+    const pendingReviewCount = selectedModels.filter((m) => !povReviewedIds.has(m.id)).length;
+
+    // Compact engine filter bar (toggle which engines to analyze/compare; hover shows full name!)
+    const engineFilterBarHtml =
+      this.availableModels.length >= 2
+        ? `<div class="rv-eng-filter-bar" aria-label="분석·비교할 AI 엔진 선택">
+            <span class="rv-ef-lbl">엔진</span>
+            <div class="rv-ef-chips">
+              ${this.availableModels
+                .map((m) => {
+                  const isOn = this.selectedModelIds.includes(m.id);
+                  const isDone = povReviewedIds.has(m.id);
+                  return `<button type="button" class="rv-ef-chip ${isOn ? 'is-on' : ''} ${isDone ? 'is-done' : ''}" data-rv-eng-toggle="${esc(m.id)}" style="--eng-c:${esc(m.color)}" data-tip="${esc(m.name)}" title="${esc(m.name)} · ${esc(m.styleTag)}${isDone ? ' · 전체 복기 완료' : ''}">
+                    <i class="rv-leg-swatch" style="background:${esc(m.color)}"></i>
+                    <span>${esc(m.abbr)}</span>
+                    ${isDone ? '<em class="rv-ef-ok" aria-label="복기 완료">✓</em>' : ''}
+                  </button>`;
+                })
+                .join('')}
+            </div>
+          </div>`
+        : '';
 
     // 1. Top Analysis Card (`.rv-dcard`): VS Box + paipu-review Matrix Engine Compare + MCR Assist
     const activeCmp =
@@ -1482,12 +1713,12 @@ export class PaipuViewerController {
       ? activeCmp.shortName
       : rev
         ? MCR_MODEL_MAP.get(rev.modelId)?.shortName ?? rev.modelName
-        : this.availableModels.find((m) => m.id === this.reviewModelId)?.shortName ?? 'AI';
+        : selectedModels[0]?.shortName ?? 'AI';
     const primaryModelColor = activeCmp
       ? activeCmp.color
       : rev
         ? getModelAccentColor(rev.modelId)
-        : this.availableModels.find((m) => m.id === this.reviewModelId)?.color ?? '#3b82f6';
+        : selectedModels[0]?.color ?? '#3b82f6';
 
     let dcardBodyHtml = '';
     if (!hasNeuralModel) {
@@ -1502,17 +1733,18 @@ export class PaipuViewerController {
       `;
     } else if (!dec && cmpList.length === 0) {
       dcardBodyHtml = `
+        ${engineFilterBarHtml}
         <div class="rv-dcard-empty">
-          <div class="rv-dcard-empty-title">${rev ? '현재 스텝은 분석 대상 타패·후로 국면이 아니에요.' : '온디바이스 딥러닝 AI 복기를 시작해 보세요.'}</div>
-          <p class="mp-sub" style="margin:0">${rev ? '우하단 ◀ 이전 / 다음 ▶ 또는 ← 악수 / 악수 → 버튼으로 이동할 수 있어요.' : '국면별 일치율, 악수 탐지, 다중 딥러닝 모델 비교를 한 화면에서 볼 수 있어요.'}</p>
+          <div class="rv-dcard-empty-title">${rev ? '현재 스텝은 분석 대상 타패·후로 국면이 아니에요.' : `${esc(povPlayerName)} 시점 AI 복기가 아직 없어요.`}</div>
+          <p class="mp-sub" style="margin:0">${rev ? '우하단 ◀ 이전 / 다음 ▶ 또는 ← 악수 / 악수 → 버튼으로 이동할 수 있어요.' : `위에서 원하는 AI 엔진을 고른 뒤 전체 복기를 실행하거나, 대국 기록에서 미리 일괄 복기해 둘 수 있어요.`}</p>
           ${
-            !rev
-              ? `<button class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai-hero" ${this.reviewing ? 'disabled' : ''}>${this.reviewing ? '복기 분석 중…' : `${esc(primaryModelName)}(으)로 전체 대국 AI 복기`}</button>`
+            !rev || pendingReviewCount > 0
+              ? `<button class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai-hero" ${this.reviewing ? 'disabled' : ''}>${this.reviewing ? '복기 분석 중…' : `선택 엔진(${selectedModels.length}종)으로 ${esc(povPlayerName)} 전체 복기`}</button>`
               : ''
           }
           ${
             canCompareNow
-              ? `<button class="mp-btn mp-btn-sm" id="rv-run-compare-hero" ${this.comparingModels ? 'disabled' : ''}>${this.comparingModels ? '모델 비교 추론 중…' : `현재 국면 모든 AI 비교 (${this.availableModels.length}종)`}</button>`
+              ? `<button class="mp-btn mp-btn-sm" id="rv-run-compare-hero" ${this.comparingModels ? 'disabled' : ''}>${this.comparingModels ? '모델 비교 추론 중…' : `현재 국면만 선택 엔진 비교 (${selectedModels.length}종)`}</button>`
               : ''
           }
           <div id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText || this.compareStatusText)}</div>
@@ -1633,11 +1865,11 @@ export class PaipuViewerController {
                 <div class="rv-matrix-hdr">
                   <span>액션</span>
                   ${showDiCol ? `<span class="rv-mh-di">방총</span>` : ''}
-                  <span class="rv-mh-engine is-primary" title="${esc(primaryEntry.name)} (현재 손패 막대 기준)"><i class="rv-leg-swatch" style="background:${esc(primaryEntry.color)}"></i><span>${esc(primaryEntry.shortName)}</span></span>
+                  <span class="rv-mh-engine is-primary" data-tip="${esc(primaryEntry.name)}" title="${esc(primaryEntry.name)} · ${esc(primaryEntry.styleTag)} (현재 기준)"><i class="rv-leg-swatch" style="background:${esc(primaryEntry.color)}"></i><span>${esc(primaryEntry.abbr)}</span></span>
                   ${companions
                     .map(
                       (comp) =>
-                        `<button type="button" class="rv-mh-engine is-clickable" data-rv-cmp-pick="${esc(comp.id)}" title="클릭하면 손패 확률 막대를 ${esc(comp.name)} 기준으로 전환해요"><i class="rv-leg-swatch" style="background:${esc(comp.color)}"></i><span>${esc(comp.shortName)}</span></button>`,
+                        `<button type="button" class="rv-mh-engine is-clickable" data-rv-cmp-pick="${esc(comp.id)}" data-tip="${esc(comp.name)}" title="${esc(comp.name)} · ${esc(comp.styleTag)} (클릭: 손패 막대 기준 전환)"><i class="rv-leg-swatch" style="background:${esc(comp.color)}"></i><span>${esc(comp.abbr)}</span></button>`,
                     )
                     .join('')}
                 </div>
@@ -1715,8 +1947,8 @@ export class PaipuViewerController {
               </div>
               <div class="rv-other-head-r">
                 ${
-                  this.availableModels.length >= 2 && canCompareNow
-                    ? `<button type="button" class="rv-other-switch-btn is-accent" id="rv-run-compare-btn" ${this.comparingModels ? 'disabled' : ''}>${this.comparingModels ? '비교 중…' : `엔진 비교 (${this.availableModels.length}종)`}</button>`
+                  selectedModels.length >= 2 && canCompareNow
+                    ? `<button type="button" class="rv-other-switch-btn is-accent" id="rv-run-compare-btn" ${this.comparingModels ? 'disabled' : ''}>${this.comparingModels ? '비교 중…' : `선택 엔진 비교 (${selectedModels.length}종)`}</button>`
                     : ''
                 }
               </div>
@@ -1817,6 +2049,7 @@ export class PaipuViewerController {
       }
 
       dcardBodyHtml = `
+        ${engineFilterBarHtml}
         ${vsHtml}
         ${matrixOrCandsHtml}
         <div id="rv-cmp-status" class="rv-prog-txt">${esc(this.compareStatusText)}</div>
@@ -1876,11 +2109,11 @@ export class PaipuViewerController {
           ${
             hasNeuralModel
               ? `<div class="rv-dock-model-row">
-                  <select id="rv-model-sel" class="mp-select rv-sel">${modelOpts}</select>
-                  <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing ? 'disabled' : ''}>${this.reviewing ? '복기 중…' : rev ? '다시 복기' : 'AI 복기'}</button>
+                  <select id="rv-model-sel" class="mp-select rv-sel" title="현재 기준 AI 모델">${modelOpts}</select>
+                  <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing ? 'disabled' : ''} title="선택된 ${selectedModels.length}종 엔진으로 ${esc(povPlayerName)} 시점 전체 복기 실행">${this.reviewing ? '복기 중…' : pendingReviewCount > 0 ? `선택 복기 (${pendingReviewCount}종)` : `재복기 (${selectedModels.length}종)`}</button>
                   ${
-                    this.availableModels.length >= 2
-                      ? `<button type="button" class="mp-btn mp-btn-sm" id="rv-dock-compare-btn" ${this.comparingModels || !canCompareNow ? 'disabled' : ''} title="설치된 모든 딥러닝 AI로 현재 수 동시 비교">${this.comparingModels ? '비교…' : `비교 (${this.availableModels.length})`}</button>`
+                    selectedModels.length >= 2
+                      ? `<button type="button" class="mp-btn mp-btn-sm" id="rv-dock-compare-btn" ${this.comparingModels || !canCompareNow ? 'disabled' : ''} title="선택한 ${selectedModels.length}종 AI로 현재 수 즉시 비교">${this.comparingModels ? '비교…' : `비교 (${selectedModels.length})`}</button>`
                       : ''
                   }
                 </div>`
@@ -2083,7 +2316,7 @@ export class PaipuViewerController {
           </div>
         </div>
 
-        <div class="rv-viewer-body ${this.uiMode === 'detail' ? 'has-side' : 'is-ui-minimal'}">
+        <div class="rv-viewer-body ${this.uiMode === 'detail' ? 'has-side' : 'is-ui-minimal'}" id="rv-viewer-body"${this.uiMode === 'detail' && this.sidePanelWidthPx ? ` style="--rv-side-w:${this.sidePanelWidthPx}px"` : ''}>
           <div class="rv-viewer-main">
             <div class="mcr-stage pr-play-stage ${is3d ? 'is-3d is-tilt-3d' : 'is-2d'}" id="rv-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
               ${
@@ -2135,7 +2368,7 @@ export class PaipuViewerController {
                       ].join('');
                     }
                     // Build MAKA / paipu-review style per-tile AI probability map above hand tiles
-                    const cmpListForBars = this.compareCache.get(this.getCompareCacheKey(viewerSeat)) ?? [];
+                    const cmpListForBars = this.getEffectiveCompareEntries(viewerSeat);
                     const activeCmpForBars =
                       cmpListForBars.length > 0
                         ? (cmpListForBars.find((x) => x.id === this.activeCompareModelId) ?? cmpListForBars[0])
@@ -2239,6 +2472,7 @@ export class PaipuViewerController {
             })()}
           </div>
 
+          ${this.uiMode === 'detail' ? `<div class="rv-room-splitter" id="rv-room-splitter" role="separator" aria-orientation="vertical" title="드래그해 좌우 폭 조절 · 더블클릭으로 기본 크기 복원"></div>` : ''}
           ${this.renderSidePanelHtml(frame, viewerSeat, roundLabelKo)}
         </div>
       </div>
@@ -2513,6 +2747,51 @@ export class PaipuViewerController {
       });
     });
 
+    // Engine selection toggle chips (synced across Paipu Viewer & Match History!)
+    this.container.querySelectorAll<HTMLButtonElement>('[data-rv-eng-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mid = btn.dataset.rvEngToggle;
+        if (mid) this.toggleSelectedModel(mid);
+      });
+    });
+
+    // Desktop draggable divider bar between left tabletop and right analysis panel
+    const splitter = this.container.querySelector<HTMLElement>('#rv-room-splitter');
+    const viewerBody = this.container.querySelector<HTMLElement>('#rv-viewer-body');
+    if (splitter && viewerBody) {
+      splitter.addEventListener('dblclick', () => {
+        this.sidePanelWidthPx = null;
+        viewerBody.style.removeProperty('--rv-side-w');
+        try { localStorage.removeItem('mahjong_party_paipu_side_w_v1'); } catch { /* ignore */ }
+      });
+      splitter.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        splitter.classList.add('is-dragging');
+        document.body.style.cursor = 'col-resize';
+        const bodyRect = viewerBody.getBoundingClientRect();
+        const maxSide = Math.min(680, Math.max(360, Math.floor(bodyRect.width * 0.56)));
+        const onMove = (ev: PointerEvent) => {
+          const nextW = Math.round(Math.max(310, Math.min(maxSide, bodyRect.right - ev.clientX)));
+          this.sidePanelWidthPx = nextW;
+          viewerBody.style.setProperty('--rv-side-w', `${nextW}px`);
+        };
+        const onUp = () => {
+          splitter.classList.remove('is-dragging');
+          document.body.style.cursor = '';
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          if (this.sidePanelWidthPx !== null) {
+            try {
+              localStorage.setItem('mahjong_party_paipu_side_w_v1', String(this.sidePanelWidthPx));
+            } catch { /* ignore */ }
+          }
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+    }
+
     // Model detail info modal button (`ⓘ`)
     this.container.querySelectorAll<HTMLButtonElement>('[data-open-model-detail]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2557,6 +2836,12 @@ export class PaipuViewerController {
       const next = (e.target as HTMLSelectElement).value;
       if (isCoachAndReviewAllowedModelId(next)) {
         this.reviewModelId = next;
+        this.activeCompareModelId = next;
+        if (!this.selectedModelIds.includes(next)) {
+          this.selectedModelIds = [next, ...this.selectedModelIds];
+          saveSelectedReviewModelIds(this.selectedModelIds);
+        }
+        this.render();
       }
     });
     this.container.querySelector('#rv-run-ai')?.addEventListener('click', () => {

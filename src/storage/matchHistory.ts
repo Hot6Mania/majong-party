@@ -17,7 +17,62 @@ export interface SavedMatchRecord {
   finalScores: [number, number, number, number];
   rounds: McrRoundHistoryRecord[];
   botzoneJsonl: string;
+  /** Legacy primary review (kept in sync with human player's most recent review) */
   aiReview?: MatchAiReviewResult;
+  /** Per-player & per-model full-match AI reviews, keyed by `${playerIdx}::${modelId}` */
+  aiReviewsByKey?: Record<string, MatchAiReviewResult>;
+}
+
+export function makeReviewCacheKey(playerIdx: number, modelId: string): string {
+  return `${playerIdx}::${modelId}`;
+}
+
+export function getSavedMatchReviews(
+  rec: SavedMatchRecord,
+  playerIdx?: number,
+): MatchAiReviewResult[] {
+  const byKey = new Map<string, MatchAiReviewResult>();
+  if (rec.aiReview) {
+    byKey.set(makeReviewCacheKey(rec.aiReview.focusPlayerIdx, rec.aiReview.modelId), rec.aiReview);
+  }
+  if (rec.aiReviewsByKey) {
+    for (const [k, v] of Object.entries(rec.aiReviewsByKey)) {
+      if (v) byKey.set(k, v);
+    }
+  }
+  const all = Array.from(byKey.values());
+  if (playerIdx === undefined) return all;
+  return all.filter((r) => r.focusPlayerIdx === playerIdx);
+}
+
+export function getSavedMatchReview(
+  rec: SavedMatchRecord,
+  playerIdx: number,
+  modelId: string,
+): MatchAiReviewResult | null {
+  const key = makeReviewCacheKey(playerIdx, modelId);
+  if (rec.aiReviewsByKey?.[key]) return rec.aiReviewsByKey[key];
+  if (
+    rec.aiReview &&
+    rec.aiReview.focusPlayerIdx === playerIdx &&
+    rec.aiReview.modelId === modelId
+  ) {
+    return rec.aiReview;
+  }
+  return null;
+}
+
+export function upsertSavedMatchReview(
+  rec: SavedMatchRecord,
+  result: MatchAiReviewResult,
+): void {
+  if (!rec.aiReviewsByKey) rec.aiReviewsByKey = {};
+  const key = makeReviewCacheKey(result.focusPlayerIdx, result.modelId);
+  rec.aiReviewsByKey[key] = result;
+  const humanIdx = rec.players.find((p) => p.isHuman)?.playerIdx ?? 0;
+  if (result.focusPlayerIdx === humanIdx || !rec.aiReview) {
+    rec.aiReview = result;
+  }
 }
 
 function openDb(): Promise<IDBDatabase> {
