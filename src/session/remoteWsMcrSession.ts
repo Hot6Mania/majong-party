@@ -115,6 +115,8 @@ export class RemoteWsMcrSession implements McrGameSession {
   private snapshot: McrTableSnapshot;
   private unsubMsg: (() => void) | null = null;
   private unsubState: (() => void) | null = null;
+  private hasRealSnapshot = false;
+  private resumeRetryTimer: ReturnType<typeof setInterval> | null = null;
   private disposed = false;
 
   constructor(
@@ -128,22 +130,27 @@ export class RemoteWsMcrSession implements McrGameSession {
   ) {
     this.client = client;
     this.matchId = params.matchId;
+    const initialWsState = client.getState().wsState;
+    this.hasRealSnapshot = Boolean(params.initialSnapshot);
     this.snapshot = params.initialSnapshot
-      ? wireToTableSnapshot(params.initialSnapshot, client.getState().wsState)
-      : makePlaceholderSnapshot(params.matchId, params.mode, params.matchLength, false);
+      ? wireToTableSnapshot(params.initialSnapshot, initialWsState)
+      : {
+          ...makePlaceholderSnapshot(params.matchId, params.mode, params.matchLength, false),
+          wsConnectionState: initialWsState,
+        };
 
     this.unsubMsg = this.client.subscribeMessages((msg) => this.handleServerMessage(msg));
     this.unsubState = this.client.subscribeState((st) => {
       if (this.disposed) return;
       const prev = this.snapshot.wsConnectionState;
       this.snapshot = { ...this.snapshot, wsConnectionState: st.wsState };
-      if (st.wsState === 'connected' && prev !== 'connected') {
+      if (st.wsState === 'connected' && (prev !== 'connected' || !this.hasRealSnapshot)) {
         this.client.sendWs({ type: 'match_resume', matchId: this.matchId });
       }
       this.emit();
     });
 
-    // Request fresh masked state immediately on attach
+    // Request fresh masked state immediately on attach and retry until first real snapshot arrives
     diagLog.setSession({
       sessionId: `online_${this.matchId}`,
       kind: 'online',
@@ -154,13 +161,56 @@ export class RemoteWsMcrSession implements McrGameSession {
       this.client.connect();
     }
     this.client.sendWs({ type: 'match_resume', matchId: this.matchId });
+
+    if (!this.hasRealSnapshot) {
+      this.resumeRetryTimer = setInterval(() => {
+        if (this.disposed || this.hasRealSnapshot) {
+          if (this.resumeRetryTimer) {
+            clearInterval(this.resumeRetryTimer);
+            this.resumeRetryTimer = null;
+          }
+          return;
+        }
+        if (this.client.getState().wsState === 'disconnected') {
+          this.client.connect();
+        } else if (this.client.getState().wsState === 'connected') {
+          this.client.sendWs({ type: 'match_resume', matchId: this.matchId });
+        }
+      }, 1500);
+    }
   }
 
   private handleServerMessage(msg: ServerWsMessage): void {
     if (this.disposed) return;
+
+    if (msg.type === 'auth_ok' && !this.hasRealSnapshot) {
+      this.client.sendWs({ type: 'match_resume', matchId: this.matchId });
+      return;
+    }
+
+    if (msg.type === 'error' && msg.code === 'MATCH_NOT_FOUND') {
+      this.hasRealSnapshot = true;
+      if (this.resumeRetryTimer) {
+        clearInterval(this.resumeRetryTimer);
+        this.resumeRetryTimer = null;
+      }
+      this.snapshot = {
+        ...this.snapshot,
+        abortedReason: msg.message || '해당 대국이 이미 종료되었어요.',
+        version: this.snapshot.version + 1,
+      };
+      this.emit();
+      return;
+    }
+
     if ('matchId' in msg && msg.matchId !== this.matchId) return;
 
     if (msg.type === 'match_snapshot') {
+      this.hasRealSnapshot = true;
+      if (this.resumeRetryTimer) {
+        clearInterval(this.resumeRetryTimer);
+        this.resumeRetryTimer = null;
+      }
       this.snapshot = wireToTableSnapshot(msg.snapshot, this.client.getState().wsState);
       if (msg.isReload || this.snapshot.version <= 2) {
         const seatsLine = this.snapshot.seats
@@ -373,6 +423,10 @@ export class RemoteWsMcrSession implements McrGameSession {
 
   dispose(): void {
     this.disposed = true;
+    if (this.resumeRetryTimer) {
+      clearInterval(this.resumeRetryTimer);
+      this.resumeRetryTimer = null;
+    }
     this.unsubMsg?.();
     this.unsubState?.();
     this.listeners.clear();
