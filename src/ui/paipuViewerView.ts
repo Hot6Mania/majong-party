@@ -15,7 +15,9 @@ import { YAKU_INFO_MAP } from '../mcr/yakuCatalog.ts';
 import {
   attachBoard2DScaler,
   computeStageAppearanceStyling,
+  orderWinningHandForDisplay,
   renderMcrBoard2DHtml,
+  renderMeldBlockHtml,
   renderTileSvg,
 } from '../render/mcrTable2d.ts';
 import { McrTable3DRenderer } from '../render/mcrTable3dCanvas.ts';
@@ -360,10 +362,32 @@ export class PaipuViewerController {
       playAudio.playActionVoice(actSeat.voiceId, 'hu');
       const totalPts = snap.settlement?.totalPointsWithFlowers ?? 8;
       playAudio.playHoraImpact(kind, totalPts >= 16);
-      this.renderer3d?.triggerHoraFx(kind, rel);
+      const settle = snap.settlement;
+      const loserSeatAbs = settle?.loserSeat;
+      const loserRel =
+        loserSeatAbs !== undefined ? ((loserSeatAbs - snap.viewerSeat) % 4 + 4) % 4 : undefined;
+      const loserRiverIdx =
+        loserSeatAbs !== undefined ? Math.max(0, snap.seats[loserSeatAbs].river.length - 1) : undefined;
+      const winnerHandLen = settle?.revealedHands?.[act.seat]?.length ?? actSeat.concealedCount;
+      this.renderer3d?.triggerHoraFx(kind, rel, {
+        loserSeatRel: loserRel,
+        loserRiverIdx,
+        isRobbingKong: Boolean(settle?.isRobbingKong),
+        winnerHandLen,
+      });
+      if (snap.seats.some((st) => st.melds.some((m) => m.type === 'ankan'))) {
+        setTimeout(() => {
+          this.renderer3d?.triggerAnkanRevealFx();
+          playAudio.playAnkanReveal();
+        }, 420);
+      }
       this.triggerReplayShout(kind === 'tsumo' ? '쯔모' : '론', 'win', pos, kind);
     } else if (kind === 'draw') {
       playAudio.playRyukyokuWhoosh();
+      if (snap.seats.some((st) => st.melds.some((m) => m.type === 'ankan'))) {
+        this.renderer3d?.triggerAnkanRevealFx();
+        setTimeout(() => playAudio.playAnkanReveal(), 200);
+      }
     }
   }
 
@@ -906,21 +930,47 @@ export class PaipuViewerController {
           </div>
           <div class="self-hand-row">
             <div class="self-hand-strip">
-              ${(selfSeat.hand ?? [])
-                .map((t, i, arr) =>
-                  renderTileSvg(
-                    t,
-                    'hd',
-                    i === arr.length - 1 && selfSeat.hasDrawn ? 'is-drawn-gap' : '',
-                    `title="${esc(tileNameKo(t))}"`,
-                  ),
-                )
-                .join('')}
+              ${(() => {
+                const rawHand = selfSeat.hand ?? [];
+                const isSelfWin =
+                  frame.state.isEnd &&
+                  snap.settlement?.kind === 'hu' &&
+                  snap.settlement.winnerSeat === selfSeat.seat &&
+                  snap.settlement.winningTile !== undefined;
+                if (isSelfWin) {
+                  const ord = orderWinningHandForDisplay(
+                    snap.settlement!.revealedHands[selfSeat.seat] ?? rawHand,
+                    snap.settlement!.winningTile,
+                  );
+                  return [
+                    ...ord.base.map((t) => renderTileSvg(t, 'hd', '', `title="${esc(tileNameKo(t))}"`)),
+                    ...(ord.winTile !== null
+                      ? [renderTileSvg(ord.winTile, 'hd', 'is-drawn-gap is-win-tile', `title="${esc(tileNameKo(ord.winTile))} (화료패)"`)]
+                      : []),
+                  ].join('');
+                }
+                return rawHand
+                  .map((t, i, arr) =>
+                    renderTileSvg(
+                      t,
+                      'hd',
+                      i === arr.length - 1 && selfSeat.hasDrawn ? 'is-drawn-gap' : '',
+                      `title="${esc(tileNameKo(t))}"`,
+                    ),
+                  )
+                  .join('');
+              })()}
             </div>
             ${
               !is3d && selfSeat.melds.length > 0
                 ? `<div class="self-melds-strip">${selfSeat.melds
-                    .map((m) => `<span class="mcr-meld-group">${m.tiles.map((t) => renderTileSvg(t, 'ml')).join('')}</span>`)
+                    .map((m) =>
+                      renderMeldBlockHtml(m, selfSeat.seat, 'ml', {
+                        revealed: frame.state.isEnd || this.showWallOpen,
+                        animateAnkanReveal: frame.state.isEnd,
+                        isOwner: true,
+                      }),
+                    )
                     .join('')}</div>`
                 : ''
             }

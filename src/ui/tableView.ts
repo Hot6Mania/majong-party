@@ -18,7 +18,9 @@ import { analyzeHandYakuPotential, evaluateFuroSafety } from '../mcr/yakuPotenti
 import {
   attachBoard2DScaler,
   computeStageAppearanceStyling,
+  orderWinningHandForDisplay,
   renderMcrBoard2DHtml,
+  renderMeldBlockHtml,
   renderTileSvg,
 } from '../render/mcrTable2d.ts';
 import { McrTable3DRenderer } from '../render/mcrTable3dCanvas.ts';
@@ -159,10 +161,12 @@ export class McrTableViewController {
   private settlementDelayTimer: ReturnType<typeof setTimeout> | null = null;
   private settlementDelayActive = false;
   private settleRevealedCount = 0;
+  private settleScoreTickedCount = 0;
   private settleSpeakingIdx = -1;
   private settleRevealDone = true;
   private settleRevealRoundKey = '';
   private settleItemScores: number[] = [];
+  private settleRowDurations = new Map<number, number>();
   private keyHandler: (e: KeyboardEvent) => void;
 
   constructor(
@@ -325,23 +329,51 @@ export class McrTableViewController {
           // Pre-arm sequential reveal state BEFORE modal opens so zero 1-frame flash of yakus / 8-17 / ranks!
           this.settleRevealDone = false;
           this.settleRevealedCount = 0;
+          this.settleScoreTickedCount = 0;
           this.settleSpeakingIdx = -1;
+          this.settleRowDurations.clear();
           playAudio.playActionVoice(actSeat.voiceId, 'hu');
           const totalPts = snap.settlement?.totalPointsWithFlowers ?? 8;
           playAudio.playHoraImpact(kind, totalPts >= 16);
-          this.renderer3d?.triggerHoraFx(kind, rel);
+
+          const settle = snap.settlement;
+          const loserSeatAbs = settle?.loserSeat;
+          const loserRel =
+            loserSeatAbs !== undefined ? ((loserSeatAbs - snap.viewerSeat) % 4 + 4) % 4 : undefined;
+          const loserRiverIdx =
+            loserSeatAbs !== undefined ? Math.max(0, snap.seats[loserSeatAbs].river.length - 1) : undefined;
+          const winnerHandLen = settle?.revealedHands?.[actSeatIdx]?.length ?? actSeat.concealedCount;
+
+          this.renderer3d?.triggerHoraFx(kind, rel, {
+            loserSeatRel: loserRel,
+            loserRiverIdx,
+            isRobbingKong: Boolean(settle?.isRobbingKong),
+            winnerHandLen,
+          });
           this.triggerCallShout(kind === 'tsumo' ? '쯔모' : '론', 'win', pos, kind);
-          // Let the dramatic Hora wall-bounce pond-ripple & call shout bloom cleanly before opening settlement modal!
+
+          // MCR 3.6.8(2): reveal any concealed Ankan (암공) with crisp flip choreography on Hu
+          const hasAnkan = snap.seats.some((st) => st.melds.some((m) => m.type === 'ankan'));
+          if (hasAnkan) {
+            setTimeout(() => {
+              if (!this.lastSnap || this.lastSnap.roundIndex !== snap.roundIndex) return;
+              this.renderer3d?.triggerAnkanRevealFx();
+              playAudio.playAnkanReveal();
+            }, 460);
+          }
+
+          // Give the player a comfortable beat to perceive the winning tile, Z-axis blast, & revealed hands before modal!
           this.settlementDelayActive = true;
           if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
           const settleRoundIdx = snap.roundIndex;
+          const delayMs = hasAnkan ? 2200 : 1950;
           this.settlementDelayTimer = setTimeout(() => {
             this.settlementDelayTimer = null;
             if (!this.lastSnap || this.lastSnap.roundIndex !== settleRoundIdx) return;
             this.settlementDelayActive = false;
             this.render();
             this.startSettlementYakuReveal(this.lastSnap);
-          }, 960);
+          }, delayMs);
         } else if (kind === 'draw') {
           playAudio.playActionVoice(actSeat.voiceId, 'draw');
         }
@@ -358,6 +390,7 @@ export class McrTableViewController {
         (snap.settlement.scoreResult?.yakus.length ?? 0) + ((snap.settlement.flowerCount ?? 0) > 0 ? 1 : 0);
       this.settleRevealRoundKey = `${snap.roundIndex}:${snap.version}`;
       this.settleRevealedCount = totalItems;
+      this.settleScoreTickedCount = totalItems;
       this.settleSpeakingIdx = -1;
       this.settleRevealDone = true;
     }
@@ -369,6 +402,20 @@ export class McrTableViewController {
       this.lastDrawWhooshRound = snap.roundIndex;
       if (prevSnap !== null) {
         playAudio.playRyukyokuWhoosh();
+        const hasAnkan = snap.seats.some((st) => st.melds.some((m) => m.type === 'ankan'));
+        if (hasAnkan) {
+          this.renderer3d?.triggerAnkanRevealFx();
+          setTimeout(() => playAudio.playAnkanReveal(), 220);
+          this.settlementDelayActive = true;
+          if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
+          const settleRoundIdx = snap.roundIndex;
+          this.settlementDelayTimer = setTimeout(() => {
+            this.settlementDelayTimer = null;
+            if (!this.lastSnap || this.lastSnap.roundIndex !== settleRoundIdx) return;
+            this.settlementDelayActive = false;
+            this.render();
+          }, 1150);
+        }
       }
     }
     if (prevSnap === null && snap.phase === 'match_end') {
@@ -763,7 +810,12 @@ export class McrTableViewController {
     `;
     if (isWin && this.appearancePrefs.mode !== '3d') {
       const cv = slot.querySelector<HTMLCanvasElement>('#mcr-2d-hora-canvas');
-      if (cv) this.animate2dWallBounceHora(cv, pos, winKind ?? 'tsumo');
+      if (cv) {
+        // Wait 1 frame so the freshly rendered winning tile DOM element is measurable!
+        requestAnimationFrame(() => {
+          if (cv.isConnected) this.animate2dWallBounceHora(cv, pos, winKind ?? 'tsumo');
+        });
+      }
     }
     if (this.callShoutTimer) clearTimeout(this.callShoutTimer);
     this.callShoutTimer = setTimeout(() => {
@@ -771,10 +823,10 @@ export class McrTableViewController {
         const cur = this.fxPortalHost?.querySelector<HTMLElement>('#mcr-fx-shout-slot');
         if (cur) cur.innerHTML = '';
       }
-    }, isWin ? 1550 : 940);
+    }, isWin ? 1850 : 940);
   }
 
-  /** 2D Mode Wall-Bouncing Pond-Ripple Hora FX (reflected arcs off all 4 stage walls!) */
+  /** 2D Mode Winning-Tile-Originated Wall-Bouncing Pond-Ripple + Crisp Vertical Z-Axis Pillar Hora FX */
   private animate2dWallBounceHora(
     canvas: HTMLCanvasElement,
     pos: 'bottom' | 'right' | 'top' | 'left',
@@ -789,27 +841,43 @@ export class McrTableViewController {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const ox = pos === 'left' ? w * 0.26 : pos === 'right' ? w * 0.74 : w * 0.5;
-    const oy = pos === 'top' ? h * 0.22 : pos === 'bottom' ? h * 0.64 : h * 0.45;
+    let ox = pos === 'left' ? w * 0.26 : pos === 'right' ? w * 0.74 : w * 0.5;
+    let oy = pos === 'top' ? h * 0.22 : pos === 'bottom' ? h * 0.78 : h * 0.45;
+
+    // Anchor directly to the exact winning tile DOM rect when present!
+    const tileEl =
+      kind === 'ron'
+        ? this.container.querySelector<HTMLElement>('[data-ron-win-tile="1"], .rv-river-row .mj-tile.rv.is-last-discard')
+        : pos === 'bottom'
+          ? this.container.querySelector<HTMLElement>('.self-hand-strip .hand-tile-btn:last-child')
+          : this.container.querySelector<HTMLElement>('[data-tsumo-win-tile="1"]');
+    if (tileEl) {
+      const tr = tileEl.getBoundingClientRect();
+      if (tr.width > 0 && tr.height > 0) {
+        ox = Math.max(18, Math.min(w - 18, tr.left + tr.width * 0.5 - rect.left));
+        oy = Math.max(18, Math.min(h - 16, tr.top + tr.height * 0.5 - rect.top));
+      }
+    }
+
     const startedAt = performance.now();
     const isRon = kind === 'ron';
-    const maxR = Math.hypot(w, h) * 0.92;
+    const maxR = Math.hypot(w, h) * 0.94;
     const ringDefs = isRon
       ? [
-          { del: 0, dur: 1200, col: '239, 68, 68', bounce: '251, 146, 60', lw: 3.4 },
-          { del: 95, dur: 1140, col: '251, 146, 60', bounce: '253, 224, 71', lw: 2.6 },
-          { del: 190, dur: 1080, col: '253, 224, 71', bounce: '254, 215, 170', lw: 2.0 },
+          { del: 0, dur: 1320, col: '239, 68, 68', bounce: '251, 146, 60', lw: 3.4 },
+          { del: 95, dur: 1240, col: '251, 146, 60', bounce: '253, 224, 71', lw: 2.6 },
+          { del: 190, dur: 1160, col: '253, 224, 71', bounce: '254, 215, 170', lw: 2.0 },
         ]
       : [
-          { del: 0, dur: 1240, col: '56, 189, 248', bounce: '186, 230, 253', lw: 3.4 },
-          { del: 85, dur: 1180, col: '251, 191, 36', bounce: '254, 240, 138', lw: 2.6 },
-          { del: 175, dur: 1120, col: '125, 211, 252', bounce: '224, 242, 254', lw: 2.0 },
+          { del: 0, dur: 1360, col: '56, 189, 248', bounce: '186, 230, 253', lw: 3.4 },
+          { del: 85, dur: 1280, col: '251, 191, 36', bounce: '254, 240, 138', lw: 2.6 },
+          { del: 175, dur: 1200, col: '125, 211, 252', bounce: '224, 242, 254', lw: 2.0 },
         ];
 
     const step = () => {
       if (!canvas.isConnected) return;
       const elapsed = performance.now() - startedAt;
-      if (elapsed >= 1480) {
+      if (elapsed >= 1650) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         return;
       }
@@ -830,15 +898,55 @@ export class McrTableViewController {
         const rp = (elapsed - rd.del) / rd.dur;
         if (rp <= 0 || rp >= 1) continue;
         const ease = 1 - Math.pow(1 - rp, 1.85);
-        const rad = 16 + ease * maxR;
+        const rad = 14 + ease * maxR;
         const baseA = Math.pow(1 - rp, 1.25);
-        strokeCircle(ox, oy, rad, rd.col, baseA * 0.88, rd.lw);
-        // Mirror reflections off all 4 walls (x=0, x=w, y=0, y=h)
+        strokeCircle(ox, oy, rad, rd.col, baseA * 0.9, rd.lw);
+        // Mirror reflections off all 4 stage walls
         if (rad > ox) strokeCircle(-ox, oy, rad, rd.bounce, baseA * 0.62, rd.lw * 0.85);
         if (rad > w - ox) strokeCircle(2 * w - ox, oy, rad, rd.bounce, baseA * 0.62, rd.lw * 0.85);
         if (rad > oy) strokeCircle(ox, -oy, rad, rd.bounce, baseA * 0.62, rd.lw * 0.85);
         if (rad > h - oy) strokeCircle(ox, 2 * h - oy, rad, rd.bounce, baseA * 0.62, rd.lw * 0.85);
       }
+
+      // Crisp upward Z-axis vertical aura pillar + rising streaks anchored directly on the winning tile
+      const bp = elapsed / 1020;
+      if (bp > 0 && bp < 1) {
+        const bAlpha = bp < 0.14 ? bp / 0.14 : Math.pow(1 - (bp - 0.14) / 0.86, 1.45);
+        const beamH = Math.min(h * 0.62, 180 + bp * 95);
+        const hw = 18 + bp * 10;
+        const grad = ctx.createLinearGradient(ox, oy, ox, oy - beamH);
+        grad.addColorStop(0, isRon ? `rgba(239, 68, 68, ${(bAlpha * 0.72).toFixed(3)})` : `rgba(56, 189, 248, ${(bAlpha * 0.7).toFixed(3)})`);
+        grad.addColorStop(0.45, `rgba(253, 224, 71, ${(bAlpha * 0.42).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(ox - hw, oy - beamH, hw * 2, beamH);
+
+        const coreGrad = ctx.createLinearGradient(ox, oy, ox, oy - beamH * 0.85);
+        coreGrad.addColorStop(0, `rgba(255, 255, 255, ${(bAlpha * 0.92).toFixed(3)})`);
+        coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = coreGrad;
+        ctx.fillRect(ox - 4, oy - beamH * 0.85, 8, beamH * 0.85);
+      }
+
+      const streakCol = isRon ? '254, 215, 170' : '186, 230, 253';
+      for (let i = 0; i < 6; i++) {
+        const sp = (elapsed - i * 55) / 820;
+        if (sp <= 0 || sp >= 1) continue;
+        const sx = ox + (i - 2.5) * 14;
+        const headY = oy - (1 - Math.pow(1 - sp, 2.0)) * (135 + (i % 2) * 45);
+        const tailY = Math.min(oy, headY + 38);
+        const sa = (sp < 0.16 ? sp / 0.16 : Math.pow(1 - (sp - 0.16) / 0.84, 1.4)) * 0.82;
+        const sg = ctx.createLinearGradient(sx, tailY, sx, headY);
+        sg.addColorStop(0, `rgba(${streakCol}, 0)`);
+        sg.addColorStop(1, `rgba(255, 255, 255, ${sa.toFixed(3)})`);
+        ctx.strokeStyle = sg;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(sx, tailY);
+        ctx.lineTo(sx, headY);
+        ctx.stroke();
+      }
+
       ctx.restore();
       requestAnimationFrame(step);
     };
@@ -864,20 +972,29 @@ export class McrTableViewController {
     this.settleRevealRoundKey = roundKey;
     this.settleItemScores = itemScores;
     this.settleRevealedCount = 0;
+    this.settleScoreTickedCount = 0;
     this.settleSpeakingIdx = -1;
     this.settleRevealDone = false;
+    this.settleRowDurations.clear();
     this.applySettlementRevealDom();
 
     void playAudio.playYakuRevealSequence(winnerSeat.voiceId, revealYakuIds, {
-      onItemStart: (idx) => {
+      onItemStart: (idx, _yaku, speakMs) => {
         if (this.settleRevealRoundKey !== roundKey || this.settleRevealDone) return;
+        this.settleRowDurations.set(idx, speakMs);
         this.settleRevealedCount = Math.max(this.settleRevealedCount, idx + 1);
         this.settleSpeakingIdx = idx;
+        this.applySettlementRevealDom();
+      },
+      onItemFinish: (idx) => {
+        if (this.settleRevealRoundKey !== roundKey || this.settleRevealDone) return;
+        this.settleScoreTickedCount = Math.max(this.settleScoreTickedCount, idx + 1);
         this.applySettlementRevealDom();
       },
       onComplete: () => {
         if (this.settleRevealRoundKey !== roundKey) return;
         this.settleRevealedCount = revealYakuIds.length;
+        this.settleScoreTickedCount = revealYakuIds.length;
         this.settleSpeakingIdx = -1;
         this.settleRevealDone = true;
         this.applySettlementRevealDom(true);
@@ -889,8 +1006,11 @@ export class McrTableViewController {
     if (this.settleRevealDone) return;
     playAudio.stopYakuSequence();
     this.settleRevealedCount = this.settleItemScores.length;
+    this.settleScoreTickedCount = this.settleItemScores.length;
     this.settleSpeakingIdx = -1;
     this.settleRevealDone = true;
+    const grid = this.container.querySelector<HTMLElement>('#settle-yaku-grid');
+    if (grid) grid.classList.add('is-instant');
     this.applySettlementRevealDom(true);
   }
 
@@ -902,10 +1022,16 @@ export class McrTableViewController {
     rows.forEach((row, idx) => {
       const revealed = this.settleRevealDone || idx < this.settleRevealedCount;
       const speaking = !this.settleRevealDone && idx === this.settleSpeakingIdx;
+      const scored = this.settleRevealDone || idx < this.settleScoreTickedCount;
+      const durMs = this.settleRowDurations.get(idx);
+      if (durMs !== undefined) {
+        row.style.setProperty('--sy-dur', `${durMs}ms`);
+      }
       row.classList.toggle('is-hidden', !revealed);
       row.classList.toggle('is-revealed', revealed);
       row.classList.toggle('is-speaking', speaking);
-      if (revealed) running += this.settleItemScores[idx] ?? Number(row.dataset.pts ?? 0);
+      row.classList.toggle('is-scored', scored);
+      if (scored) running += this.settleItemScores[idx] ?? Number(row.dataset.pts ?? 0);
     });
     const totalEl = this.container.querySelector<HTMLElement>('#settle-running-pts');
     if (totalEl) {
@@ -1210,11 +1336,21 @@ export class McrTableViewController {
     const isHu = s.kind === 'hu' && winnerSeat && s.scoreResult;
     const huTone = isHu ? (s.isTsumo ? 'is-tsumo' : 'is-ron') : '';
     if (isHu && winnerSeat && s.scoreResult) {
-      const winTiles = s.revealedHands[s.winnerSeat!]
-        .map((t) => renderTileSvg(t, 'ml', t === s.winningTile ? 'is-win-tile' : ''))
-        .join('');
+      // Place the single winning tile cleanly at the VERY END of the entire hand (after concealed tiles & melds)!
+      const orderedWin = orderWinningHandForDisplay(s.revealedHands[s.winnerSeat!], s.winningTile);
+      const baseWinTiles = orderedWin.base.map((t) => renderTileSvg(t, 'ml')).join('');
+      const winTileEndHtml =
+        orderedWin.winTile !== null
+          ? `<div class="settle-win-slot" title="${s.isTsumo ? '쯔모 화료패' : '론 화료패'}">${renderTileSvg(orderedWin.winTile, 'ml', 'is-win-tile is-win-gap')}</div>`
+          : '';
+      // Authentic paipu-review meld blocks (sideways called tile, stacked shominkan, revealed ankan!)
       const winMelds = s.revealedMelds[s.winnerSeat!]
-        .map((m) => `<span class="mcr-meld-group">${m.tiles.map((t) => renderTileSvg(t, 'ml')).join('')}</span>`)
+        .map((m) =>
+          renderMeldBlockHtml(m, s.winnerSeat!, 'ml', {
+            revealed: true,
+            animateAnkanReveal: true,
+          }),
+        )
         .join('');
       const winFlowers = s.revealedFlowers[s.winnerSeat!]
         .map((f) => renderTileSvg(f, 'fl', 'is-flower'))
@@ -1225,15 +1361,25 @@ export class McrTableViewController {
           const info = YAKU_INFO_MAP.get(y.yaku);
           const revealed = this.settleRevealDone || idx < this.settleRevealedCount;
           const speaking = !this.settleRevealDone && idx === this.settleSpeakingIdx;
-          const cls = [revealed ? 'is-revealed' : 'is-hidden', speaking ? 'is-speaking' : '']
+          const scored = this.settleRevealDone || idx < this.settleScoreTickedCount;
+          const durMs = this.settleRowDurations.get(idx);
+          const cls = [
+            revealed ? 'is-revealed' : 'is-hidden',
+            speaking ? 'is-speaking' : '',
+            scored ? 'is-scored' : '',
+          ]
             .filter(Boolean)
             .join(' ');
           return `
-            <div class="settle-yaku-row ${cls}" data-yidx="${idx}" data-pts="${y.score}">
+            <div class="settle-yaku-row ${cls}" data-yidx="${idx}" data-pts="${y.score}"${durMs !== undefined ? ` style="--sy-dur:${durMs}ms"` : ''}>
               <span class="sy-name">
                 <span class="sy-ripple-node" aria-hidden="true"><span class="sy-ring"></span><span class="sy-dot"></span></span>
                 <strong>${esc(info?.nameKo ?? String(y.yaku))}</strong>
                 <small>${esc(info?.nameZh ?? '')}</small>${y.count > 1 ? ` <em class="sy-mult">×${y.count}</em>` : ''}
+              </span>
+              <span class="sy-leader" aria-hidden="true">
+                <span class="sy-leader-track"></span>
+                <span class="sy-leader-fill"></span>
               </span>
               <span class="sy-pts">${y.score}점</span>
             </div>`;
@@ -1243,19 +1389,26 @@ export class McrTableViewController {
       const flowerIdx = s.scoreResult.yakus.length;
       const flowerRevealed = this.settleRevealDone || flowerIdx < this.settleRevealedCount;
       const flowerSpeaking = !this.settleRevealDone && flowerIdx === this.settleSpeakingIdx;
+      const flowerScored = this.settleRevealDone || flowerIdx < this.settleScoreTickedCount;
+      const flowerDurMs = this.settleRowDurations.get(flowerIdx);
       const flowerCls = [
         'is-flower',
         flowerRevealed ? 'is-revealed' : 'is-hidden',
         flowerSpeaking ? 'is-speaking' : '',
+        flowerScored ? 'is-scored' : '',
       ]
         .filter(Boolean)
         .join(' ');
       const flowerRow =
         (s.flowerCount ?? 0) > 0
-          ? `<div class="settle-yaku-row ${flowerCls}" data-yidx="${flowerIdx}" data-pts="${s.flowerCount}">
+          ? `<div class="settle-yaku-row ${flowerCls}" data-yidx="${flowerIdx}" data-pts="${s.flowerCount}"${flowerDurMs !== undefined ? ` style="--sy-dur:${flowerDurMs}ms"` : ''}>
               <span class="sy-name">
                 <span class="sy-ripple-node" aria-hidden="true"><span class="sy-ring"></span><span class="sy-dot"></span></span>
                 <strong>화패</strong> <small>花牌</small> <img class="mcr-flower-ico" src="/brand/flower-icon-red.png" alt="화패" /> ×${s.flowerCount}
+              </span>
+              <span class="sy-leader" aria-hidden="true">
+                <span class="sy-leader-track"></span>
+                <span class="sy-leader-fill"></span>
               </span>
               <span class="sy-pts">+${s.flowerCount}점</span>
             </div>`
@@ -1269,7 +1422,7 @@ export class McrTableViewController {
 
       const initPts = this.settleRevealDone
         ? (s.totalPointsWithFlowers ?? 0)
-        : this.settleItemScores.slice(0, this.settleRevealedCount).reduce((a, b) => a + b, 0);
+        : this.settleItemScores.slice(0, this.settleScoreTickedCount).reduce((a, b) => a + b, 0);
       const totalPtsAll = s.totalPointsWithFlowers ?? 0;
       const payUnit = totalPtsAll + 8;
       const payLabel = s.isTsumo ? `${payUnit} ALL` : `8 - ${payUnit}`;
@@ -1300,15 +1453,16 @@ export class McrTableViewController {
           </div>
         </div>
         <div class="settle-hand-row">
-          <div class="settle-tiles">${winTiles}</div>
+          <div class="settle-tiles">${baseWinTiles}</div>
           ${winMelds ? `<div class="settle-melds">${winMelds}</div>` : ''}
+          ${winTileEndHtml}
           ${winFlowers ? `<div class="settle-flowers">${winFlowers}</div>` : ''}
         </div>
         <div class="settle-yaku-head">
           <span class="sy-caption">성립 역</span>
           <button type="button" class="mp-link-btn sy-skip-btn" id="settle-skip-reveal" ${this.settleRevealDone ? 'hidden' : ''}>모두 바로 보기</button>
         </div>
-        <div class="settle-yaku-grid" id="settle-yaku-grid" title="클릭하면 모든 역을 바로 표시해요">
+        <div class="settle-yaku-grid ${this.settleRevealDone ? 'is-instant' : ''}" id="settle-yaku-grid" title="클릭하면 모든 역을 바로 표시해요">
           ${yakusHtml}
           ${flowerRow}
         </div>
@@ -1631,13 +1785,27 @@ export class McrTableViewController {
         ? `<div class="mcr-theme-pop" id="mcr-theme-pop">${this.renderSettingsBodyHtml()}</div>`
         : '';
 
-    const handHtml = hand
+    const isRoundOver = snap.phase === 'round_end' || snap.phase === 'match_end';
+    const isSelfWinner = isRoundOver && snap.settlement?.kind === 'hu' && snap.settlement.winnerSeat === snap.viewerSeat;
+    let displayHand = hand;
+    let winHandIdx = -1;
+    if (isSelfWinner && snap.settlement?.winningTile !== undefined) {
+      const ord = orderWinningHandForDisplay(
+        snap.settlement.revealedHands[snap.viewerSeat] ?? hand,
+        snap.settlement.winningTile,
+      );
+      displayHand = ord.winTile !== null ? [...ord.base, ord.winTile] : ord.base;
+      winHandIdx = ord.winTile !== null ? displayHand.length - 1 : -1;
+    }
+
+    const handHtml = displayHand
       .map((t, idx) => {
-        const isLastDrawn = idx === hand.length - 1 && selfSeat.hasDrawn;
+        const isWinEndTile = idx === winHandIdx;
+        const isLastDrawn = isWinEndTile || (idx === displayHand.length - 1 && selfSeat.hasDrawn);
         const isSelected = this.selectedTileIdx === idx;
         const isTenpaiDiscard = this.lobbyPrefs.showTenpaiAssist && snap.discardTenpaiMap.has(t);
         const has8Fan = isTenpaiDiscard && snap.discardTenpaiMap.get(t)!.hasEligible8FanWait;
-        const canReorder = !this.lobbyPrefs.autoSort && !isLastDrawn;
+        const canReorder = !this.lobbyPrefs.autoSort && !isLastDrawn && !isRoundOver;
 
         // paipu-review hand-top vertical AI probability bar
         const prob = probByTile.get(t) ?? 0;
@@ -1670,6 +1838,7 @@ export class McrTableViewController {
           canDiscard ? 'is-clickable' : '',
           canReorder ? 'is-draggable' : '',
           isLastDrawn ? 'is-drawn-gap' : '',
+          isWinEndTile ? 'is-win-end-btn' : '',
           isSelected ? 'is-selected' : '',
           isTenpaiDiscard ? (has8Fan ? 'is-tp-8' : 'is-tp-low') : '',
           isBest ? 'is-ai-rec' : '',
@@ -1681,7 +1850,7 @@ export class McrTableViewController {
           : '';
         return `<button class="hand-tile-btn ${cls}" data-hidx="${idx}" data-tid="${t}" ${canReorder ? 'draggable="true"' : ''} type="button">
           ${probBarHtml}
-          <span class="hand-tile-wrap">${dot}${renderTileSvg(t, 'hd')}</span>
+          <span class="hand-tile-wrap">${dot}${renderTileSvg(t, 'hd', isWinEndTile ? 'is-win-tile' : '')}</span>
           ${dealInHtml}
         </button>`;
       })
@@ -1689,7 +1858,14 @@ export class McrTableViewController {
 
     const selfMeldsHtml = !is3d
       ? selfSeat.melds
-          .map((m) => `<span class="mcr-meld-group">${m.tiles.map((t) => renderTileSvg(t, 'ml')).join('')}</span>`)
+          .map((m) =>
+            renderMeldBlockHtml(m, selfSeat.seat, 'ml', {
+              revealed: isRoundOver,
+              animateAnkanReveal: isRoundOver,
+              highlightTileId: this.lobbyPrefs.showTenpaiAssist ? this.hoveredTileId : null,
+              isOwner: true,
+            }),
+          )
           .join('')
       : '';
 

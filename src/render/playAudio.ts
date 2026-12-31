@@ -774,16 +774,44 @@ class McrAudioManager {
     return buf.duration;
   }
 
+  /** Crisp 4-tile cascading ceramic flip-open sound for MCR Ankan (암공) verification reveal */
+  playAnkanReveal(forcePreview = false): void {
+    if (!forcePreview && !this.channels.tileEnabled) return;
+    const base = forcePreview ? this.previewSfxBase() : this.effectiveSfx();
+    const vol = base * this.channels.tileVolume * 0.92;
+    if (vol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = vol;
+    master.connect(ctx.destination);
+
+    // 4 crisp ascending tile-flip clacks as the 4 concealed kong tiles turn face-up
+    const offsets = [0, 0.065, 0.13, 0.195];
+    const pitches = [0.94, 1.0, 1.07, 1.15];
+    offsets.forEach((off, i) => {
+      this.playClackAt(ctx, master, now + off, pitches[i], 0.85, {
+        bpFreq: 2950,
+        bodyFreq: 1240,
+        subFreq: 220,
+        noiseDecay: 0.009,
+      });
+    });
+  }
+
   /**
    * Synchronized sequential MCR Yaku (+ FlowerTiles) callout & visual reveal.
-   * Calls `onItemStart(index)` right as each yaku begins speaking (or on crisp visual cadence when muted),
-   * and `onComplete()` once every item has appeared.
+   * Pre-decodes each voice clip before calling `onItemStart(index, yaku, speakMs)` so the
+   * connecting line animation (`청룡 ───── 16점`) matches the exact spoken voice duration!
    */
   async playYakuRevealSequence(
     voiceId: string,
     yakus: Yaku[],
     opts?: {
-      onItemStart?: (index: number, yaku: Yaku) => void;
+      onItemStart?: (index: number, yaku: Yaku, speakMs: number) => void;
+      onItemFinish?: (index: number, yaku: Yaku) => void;
       onComplete?: () => void;
     },
   ): Promise<void> {
@@ -812,23 +840,28 @@ class McrAudioManager {
         void this.fetchYakuVoiceBuffer(safeChar, yakus[i + 1]);
       }
 
-      opts?.onItemStart?.(i, y);
-
-      let waitMs = 240;
+      let speakMs = 280;
+      let waitMs = 340;
       const vol = this.effectiveVoice();
       if (vol > 0.001 && this.channels.playYakuCallouts) {
         const buf = await this.fetchYakuVoiceBuffer(safeChar, y);
         if (this.yakuSeqToken !== token) return;
         if (buf) {
           const dur = this.playYakuBufferTracked(buf, vol);
-          waitMs = Math.max(360, Math.min(1380, Math.round(dur * 1000) + 75));
+          const rawMs = Math.round(dur * 1000);
+          speakMs = Math.max(320, Math.min(1320, Math.round(rawMs * 0.9)));
+          waitMs = Math.max(380, Math.min(1440, rawMs + 85));
         } else {
-          waitMs = 300;
+          speakMs = 280;
+          waitMs = 340;
         }
       }
 
+      opts?.onItemStart?.(i, y, speakMs);
+
       await new Promise((r) => setTimeout(r, waitMs));
       if (this.yakuSeqToken !== token) return;
+      opts?.onItemFinish?.(i, y);
     }
 
     opts?.onComplete?.();

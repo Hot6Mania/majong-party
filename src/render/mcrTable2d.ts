@@ -12,7 +12,7 @@
  *  - 4 upright `.pr-play-plate` nameplates + same-tile blue hover highlight + tile-back color sync
  */
 
-import { MATCH_LENGTH_LABELS } from '../mcr/mcrGame.ts';
+import { MATCH_LENGTH_LABELS, type McrMeld } from '../mcr/mcrGame.ts';
 import { WIND_CHARS, tileIdToCode, tileNameKo, tileSvgUrl } from '../mcr/tiles.ts';
 import type { McrTableSnapshot, SeatSnapshot } from '../session/types.ts';
 import {
@@ -133,6 +133,128 @@ function renderFlowerIconInline(count: number): string {
   return `<span class="rv-mcr-fl-mini" title="화패 ${count}장 (+${count}점)"><img src="${src}" alt="화패" /><b>×${count}</b></span>`;
 }
 
+/**
+ * Places the single winning tile cleanly at the very end of the concealed hand.
+ */
+export function orderWinningHandForDisplay(
+  hand: readonly number[],
+  winningTile: number | undefined,
+): { base: number[]; winTile: number | null } {
+  if (winningTile === undefined || hand.length === 0) {
+    return { base: [...hand], winTile: null };
+  }
+  const base = [...hand];
+  const idx = base.lastIndexOf(winningTile);
+  if (idx >= 0) {
+    base.splice(idx, 1);
+    return { base, winTile: winningTile };
+  }
+  return { base, winTile: winningTile };
+}
+
+/**
+ * paipu-review style Meld Block HTML renderer (used across 2D board, self dock, replay, & settlement):
+ *  - Chi: called tile leftmost, rotated 90° sideways
+ *  - Pon / Daiminkan: sideways called tile by relative seat (상가=left, 대면=middle, 하가=right)
+ *  - Shominkan (가깡): 4th added tile stacked neatly sideways atop the sideways called tile (`.rv-kakan-stack`)
+ *  - Ankan (암공): ALL 4 tiles face-down during active play; flip face-up on Hu / Ryukyoku with `.is-ankan-reveal`
+ */
+export function renderMeldBlockHtml(
+  m: McrMeld,
+  seat: number,
+  size: 'opp' | 'ml' = 'opp',
+  opts: {
+    revealed?: boolean;
+    animateAnkanReveal?: boolean;
+    highlightTileId?: number | null;
+    isOwner?: boolean;
+    groupClass?: string;
+  } = {},
+): string {
+  const revealed = Boolean(opts.revealed);
+  const hiTile = opts.highlightTileId ?? null;
+  const grpCls = opts.groupClass ?? (size === 'opp' ? 'rv-meld-group' : 'mcr-meld-group');
+
+  // Arrange Chi so calledTile sits at index 0 (leftmost, sideways)
+  const orderedTiles = [...m.tiles];
+  if (m.type === 'chi' && m.calledTile >= 0) {
+    const ci = orderedTiles.indexOf(m.calledTile);
+    if (ci > 0) {
+      orderedTiles.splice(ci, 1);
+      orderedTiles.unshift(m.calledTile);
+    }
+  }
+
+  const relFrom = ((m.fromSeat - seat) % 4 + 4) % 4;
+
+  // Ankan (암공): hidden (4 backs) during play, revealed (4 faces + flip animation) on Hu / Ryukyoku
+  if (m.type === 'ankan') {
+    const showFace = revealed && orderedTiles.every((t) => t >= 0);
+    const ownerTitle =
+      !showFace && opts.isOwner && m.firstTile >= 0
+        ? `title="암공 (${esc(tileNameKo(m.firstTile))}) · 화료 또는 유국 시 공개"`
+        : !showFace
+          ? 'title="암공 · 화료 또는 유국 시 공개"'
+          : 'title="암공 공개 검증"';
+    const tilesHtml = orderedTiles
+      .map((t, idx) => {
+        if (!showFace) {
+          return renderTileSvg(-1, size, 'is-ankan-back');
+        }
+        const isSame = hiTile !== null && t === hiTile;
+        const cls = [
+          opts.animateAnkanReveal ? 'is-ankan-reveal' : '',
+          isSame ? 'is-play-same-hi' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return renderTileSvg(t, size, cls, opts.animateAnkanReveal ? `style="--ak-i:${idx}"` : '');
+      })
+      .join('');
+    return `<span class="${grpCls} is-meld-ankan${showFace ? ' is-revealed' : ''}" ${ownerTitle}>${tilesHtml}</span>`;
+  }
+
+  // Shominkan (가깡): 3 base tiles + stacked sideways 4th tile directly above the sideways called tile
+  if (m.type === 'shominkan' && orderedTiles.length === 4) {
+    const sideIdx = relFrom === 1 ? 2 : relFrom === 2 ? 1 : 0;
+    const parts: string[] = [];
+    for (let idx = 0; idx < 3; idx++) {
+      const t = orderedTiles[idx];
+      const isSame = hiTile !== null && t === hiTile;
+      if (idx === sideIdx) {
+        const t4 = orderedTiles[3];
+        const isSame4 = hiTile !== null && t4 === hiTile;
+        const topTile = renderTileSvg(t4, size, ['is-side', 'is-kakan-top', isSame4 ? 'is-play-same-hi' : ''].filter(Boolean).join(' '));
+        const botTile = renderTileSvg(t, size, ['is-side', isSame ? 'is-play-same-hi' : ''].filter(Boolean).join(' '));
+        parts.push(`<span class="rv-kakan-stack">${topTile}${botTile}</span>`);
+      } else {
+        parts.push(renderTileSvg(t, size, isSame ? 'is-play-same-hi' : ''));
+      }
+    }
+    return `<span class="${grpCls} is-meld-shominkan">${parts.join('')}</span>`;
+  }
+
+  // Chi / Pon / Daiminkan
+  const n = orderedTiles.length;
+  const sideIdx =
+    m.type === 'chi'
+      ? 0
+      : relFrom === 1
+        ? n - 1
+        : relFrom === 2
+          ? 1
+          : 0;
+  const tilesHtml = orderedTiles
+    .map((t, idx) => {
+      const isSide = idx === sideIdx;
+      const isSame = hiTile !== null && t === hiTile;
+      const cls = [isSide ? 'is-side' : '', isSame ? 'is-play-same-hi' : ''].filter(Boolean).join(' ');
+      return renderTileSvg(t, size, cls);
+    })
+    .join('');
+  return `<span class="${grpCls} is-meld-${m.type}">${tilesHtml}</span>`;
+}
+
 function renderRiver2D(
   snap: McrTableSnapshot,
   st: SeatSnapshot,
@@ -143,6 +265,11 @@ function renderRiver2D(
   const vis = st.river.filter((rv) => !rv.claimed);
   const lastVisIdx = vis.length - 1;
   const isLastSeat = snap.lastDiscarder === st.seat;
+  const isRonLoser =
+    snap.settlement?.kind === 'hu' &&
+    !snap.settlement.isTsumo &&
+    !snap.settlement.isRobbingKong &&
+    snap.settlement.loserSeat === st.seat;
   const compact4 = vis.length > 18;
 
   const rows: typeof vis[] = [];
@@ -159,15 +286,16 @@ function renderRiver2D(
         .map((rv, cIdx) => {
           const flatIdx = rIdx * 6 + cIdx;
           const isLast = isLastSeat && flatIdx === lastVisIdx;
+          const isRonTile = isRonLoser && flatIdx === lastVisIdx;
           const isSame = hiTile !== null && rv.tile === hiTile;
           const cls = [
-            showTsumo && rv.tsumogiri ? 'is-tsumogiri' : '',
-            isLast ? 'is-last-discard' : '',
+            showTsumo && rv.tsumogiri && !isRonTile ? 'is-tsumogiri' : '',
+            isRonTile ? 'is-ron-win-tile' : isLast ? 'is-last-discard' : '',
             isSame ? 'is-play-same-hi' : '',
           ]
             .filter(Boolean)
             .join(' ');
-          return renderTileSvg(rv.tile, 'rv', cls);
+          return renderTileSvg(rv.tile, 'rv', cls, isRonTile ? 'data-ron-win-tile="1"' : '');
         })
         .join('');
       return `<div class="rv-river-row">${cells}</div>`;
@@ -182,25 +310,19 @@ function renderRiver2D(
 
 function renderMelds2D(
   st: SeatSnapshot,
-  isRevealed: boolean,
+  isRoundOver: boolean,
   hiTile: number | null,
 ): string {
   if (!st.melds.length) return '';
   const groups = st.melds
-    .map((m) => {
-      const tilesHtml = m.tiles
-        .map((t, idx) => {
-          const isBack = m.type === 'ankan' && (idx === 0 || idx === 3 || (!isRevealed && t < 0));
-          const isSame = !isBack && hiTile !== null && t === hiTile;
-          const isSide =
-            (m.type === 'chi' && idx === 0) ||
-            ((m.type === 'pon' || m.type === 'daiminkan' || m.type === 'shominkan') && idx === 1);
-          const cls = [isSide ? 'is-side' : '', isSame ? 'is-play-same-hi' : ''].filter(Boolean).join(' ');
-          return renderTileSvg(isBack ? -1 : t, 'opp', cls);
-        })
-        .join('');
-      return `<span class="rv-meld-group">${tilesHtml}</span>`;
-    })
+    .map((m) =>
+      renderMeldBlockHtml(m, st.seat, 'opp', {
+        revealed: isRoundOver,
+        animateAnkanReveal: isRoundOver,
+        highlightTileId: hiTile,
+        groupClass: 'rv-meld-group',
+      }),
+    )
     .join('');
   return `<div class="rv-opp-melds">${groups}</div>`;
 }
@@ -237,9 +359,8 @@ function fmtDiff(diff: number): string {
 export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRenderOptions = {}): string {
   const viewer = snap.viewerSeat;
   const hiTile = opts.highlightTileId ?? null;
-  const revealedGlobal = Boolean(
-    opts.revealAllHands || snap.phase === 'round_end' || snap.phase === 'match_end',
-  );
+  const isRoundOver = snap.phase === 'round_end' || snap.phase === 'match_end';
+  const revealedGlobal = Boolean(opts.revealAllHands || isRoundOver);
 
   const seatSlots: Array<{ rel: number; abs: number; deg: number; dir: 'bottom' | 'right' | 'top' | 'left'; isSelf: boolean }> = [
     { rel: 0, abs: viewer, deg: 0, dir: 'bottom', isSelf: true },
@@ -257,8 +378,24 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
       let oppLineHtml = '';
       if (!isSelf) {
         const revealed = revealedGlobal && st.hand !== null;
-        const concHtml = revealed
-          ? st.hand!
+        const isWinner = isRoundOver && snap.settlement?.kind === 'hu' && snap.settlement.winnerSeat === abs;
+        let concHtml = '';
+        if (revealed) {
+          if (isWinner && snap.settlement?.winningTile !== undefined) {
+            const ord = orderWinningHandForDisplay(st.hand!, snap.settlement.winningTile);
+            concHtml = ord.base
+              .map((t) => renderTileSvg(t, 'opp', hiTile !== null && t === hiTile ? 'is-play-same-hi' : ''))
+              .join('');
+            if (ord.winTile !== null) {
+              concHtml += renderTileSvg(
+                ord.winTile,
+                'opp',
+                ['is-opp-drawn', 'is-win-tile', hiTile !== null && ord.winTile === hiTile ? 'is-play-same-hi' : ''].filter(Boolean).join(' '),
+                'data-tsumo-win-tile="1"',
+              );
+            }
+          } else {
+            concHtml = st.hand!
               .map((t, ti) => {
                 const isDr = st.hasDrawn && ti === st.hand!.length - 1;
                 const isSame = hiTile !== null && t === hiTile;
@@ -268,12 +405,15 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
                   [isDr ? 'is-opp-drawn' : '', isSame ? 'is-play-same-hi' : ''].filter(Boolean).join(' '),
                 );
               })
-              .join('')
-          : Array.from({ length: st.concealedCount }, (_, ti) => {
-              const isDr = st.hasDrawn && ti === st.concealedCount - 1;
-              return renderTileSvg(-1, 'opp', isDr ? 'is-opp-drawn' : '');
-            }).join('');
-        const meldsHtml = renderMelds2D(st, revealed, hiTile);
+              .join('');
+          }
+        } else {
+          concHtml = Array.from({ length: st.concealedCount }, (_, ti) => {
+            const isDr = st.hasDrawn && ti === st.concealedCount - 1;
+            return renderTileSvg(-1, 'opp', isDr ? 'is-opp-drawn' : '');
+          }).join('');
+        }
+        const meldsHtml = renderMelds2D(st, isRoundOver || Boolean(opts.revealAllHands), hiTile);
         oppLineHtml = `
           <div class="rv-opp-hand-row${st.melds.length ? '' : ' is-no-melds'}">
             <div class="rv-opp-conc">${concHtml}</div>
@@ -342,22 +482,22 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
 
   return `
     <div class="rv-board-outer" id="mcr-board-outer"${opts.outerStyleAttr || ''}>
-      <svg class="rv-mat-guides-svg" viewBox="0 0 700 610" preserveAspectRatio="none" aria-hidden="true">
+      <svg class="rv-mat-guides-svg" viewBox="0 0 820 640" preserveAspectRatio="none" aria-hidden="true">
         <!-- Diagonal lines (대각선) -->
-        <line x1="0" y1="0" x2="700" y2="610" class="rv-mg-shadow" />
-        <line x1="700" y1="0" x2="0" y2="610" class="rv-mg-shadow" />
-        <line x1="0" y1="0" x2="700" y2="610" class="rv-mg-line" />
-        <line x1="700" y1="0" x2="0" y2="610" class="rv-mg-line" />
+        <line x1="0" y1="0" x2="820" y2="640" class="rv-mg-shadow" />
+        <line x1="820" y1="0" x2="0" y2="640" class="rv-mg-shadow" />
+        <line x1="0" y1="0" x2="820" y2="640" class="rv-mg-line" />
+        <line x1="820" y1="0" x2="0" y2="640" class="rv-mg-line" />
         <!-- Horizontal & Vertical cross lines (가로선 · 세로선) -->
-        <line x1="0" y1="305" x2="700" y2="305" class="rv-mg-shadow" />
-        <line x1="350" y1="0" x2="350" y2="610" class="rv-mg-shadow" />
-        <line x1="0" y1="305" x2="700" y2="305" class="rv-mg-line" />
-        <line x1="350" y1="0" x2="350" y2="610" class="rv-mg-line" />
+        <line x1="0" y1="320" x2="820" y2="320" class="rv-mg-shadow" />
+        <line x1="410" y1="0" x2="410" y2="640" class="rv-mg-shadow" />
+        <line x1="0" y1="320" x2="820" y2="320" class="rv-mg-line" />
+        <line x1="410" y1="0" x2="410" y2="640" class="rv-mg-line" />
         <!-- Outer & inner zone horizontal/vertical frame lines -->
-        <rect x="22" y="20" width="656" height="570" rx="10" class="rv-mg-shadow" fill="none" />
-        <rect x="22" y="20" width="656" height="570" rx="10" class="rv-mg-line" fill="none" />
-        <rect x="148" y="130" width="404" height="350" rx="8" class="rv-mg-shadow" fill="none" />
-        <rect x="148" y="130" width="404" height="350" rx="8" class="rv-mg-line is-soft" fill="none" />
+        <rect x="26" y="20" width="768" height="600" rx="10" class="rv-mg-shadow" fill="none" />
+        <rect x="26" y="20" width="768" height="600" rx="10" class="rv-mg-line" fill="none" />
+        <rect x="176" y="132" width="468" height="376" rx="8" class="rv-mg-shadow" fill="none" />
+        <rect x="176" y="132" width="468" height="376" rx="8" class="rv-mg-line is-soft" fill="none" />
       </svg>
       <div class="rv-board" id="mcr-board-2d"${scaleAttr}>
         ${seatGroupsHtml}
@@ -377,24 +517,52 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
 }
 
 /**
- * Observes `.rv-board-outer` size and keeps `.rv-board` (700×610) crisply fitted with zero clipping.
+ * Observes the 2D stage & `.rv-board-outer` so the tabletop ALWAYS stays clearly landscape
+ * (wider than tall, >= 1.28:1) and `.rv-board` (820×640, 4-row-safe) fits crisply with zero clipping.
  */
 export function attachBoard2DScaler(root: ParentNode): () => void {
   const outer = root.querySelector<HTMLElement>('.rv-board-outer');
   const board = root.querySelector<HTMLElement>('.rv-board');
   if (!outer || !board) return () => {};
+  const stage = outer.parentElement;
 
   const update = () => {
+    if (stage) {
+      const sw = Math.max(240, stage.clientWidth - 20);
+      const sh = Math.max(180, stage.clientHeight - 16);
+      const isMobilePortrait = sw < sh && (window.innerWidth <= 768 || sw < 560);
+      if (isMobilePortrait) {
+        // Mobile portrait: fit comfortably to full mobile width & vertical stage without squishing
+        const targetW = sw;
+        const targetH = Math.min(sh, Math.max(Math.round(sw * 0.84), Math.round(sh * 0.96)));
+        outer.style.width = `${targetW}px`;
+        outer.style.height = `${targetH}px`;
+      } else {
+        // Desktop / tablet landscape: enforce genuine wide landscape proportion (never 1x1 / portrait!)
+        const minRatio = 1.28; // 820 / 640
+        const maxRatio = 1.54;
+        let targetW = sw;
+        let targetH = sh;
+        if (targetW / targetH < minRatio) {
+          targetH = Math.max(180, Math.floor(targetW / minRatio));
+        } else if (targetW / targetH > maxRatio) {
+          targetW = Math.min(sw, Math.floor(targetH * maxRatio));
+        }
+        outer.style.width = `${targetW}px`;
+        outer.style.height = `${targetH}px`;
+      }
+    }
     const w = outer.clientWidth;
     const h = outer.clientHeight;
     if (w > 0 && h > 0) {
-      const scale = Math.min((w - 8) / 700, (h - 8) / 610, 1.38);
-      board.style.setProperty('--rv-scale', Math.max(0.28, scale).toFixed(4));
+      const scale = Math.min((w - 6) / 820, (h - 6) / 640, 1.42);
+      board.style.setProperty('--rv-scale', Math.max(0.24, scale).toFixed(4));
     }
   };
 
   update();
   const ro = new ResizeObserver(update);
+  if (stage) ro.observe(stage);
   ro.observe(outer);
   window.addEventListener('resize', update);
   return () => {

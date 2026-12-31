@@ -1141,6 +1141,47 @@ function drawCenterConsole3D(
 // Seat Sub-Renderers (Strict Back-to-Front Painter Order)
 // ============================================================================
 
+function getRiverTileWorldPos(dir: SeatDir, riverIdx: number): { x: number; y: number } {
+  const safeIdx = Math.max(0, riverIdx);
+  const row = Math.min(3, Math.floor(safeIdx / 6));
+  const col = safeIdx < 24 ? safeIdx % 6 : 6 + (safeIdx - 24);
+  const lx = -102 + col * 35.6 + 17.0;
+  const baseY = dir === 'top' ? 106 : 103;
+  const ly = baseY + row * 42.5 + 21.0;
+  return seatToWorld(dir, lx, ly);
+}
+
+/** Order concealed hand so the single winning tile sits cleanly at the very end. */
+function orderRevealedHandWithWinTile(
+  hand: readonly number[],
+  winTile: number | undefined,
+): { tiles: number[]; winIdx: number } {
+  if (winTile === undefined || hand.length === 0) {
+    return { tiles: [...hand], winIdx: -1 };
+  }
+  const out = [...hand];
+  const idx = out.lastIndexOf(winTile);
+  if (idx >= 0) {
+    out.splice(idx, 1);
+    out.push(winTile);
+    return { tiles: out, winIdx: out.length - 1 };
+  }
+  return { tiles: out, winIdx: -1 };
+}
+
+function getWinningHandTileWorldPos(dir: SeatDir, handLen: number): { x: number; y: number } {
+  const count = Math.max(1, handLen);
+  if (dir === 'bottom') {
+    // Viewer's self hand is docked immediately below the bottom rail; right-of-center aligns with drawn/winning tile
+    const lx = Math.min(182, Math.max(54, (count - 1) * 13.8));
+    return seatToWorld('bottom', lx, 344);
+  }
+  const step = 29.2;
+  const leftAnchor = -242 + step * 0.5;
+  const lx = leftAnchor + (count - 1) * step + 12;
+  return seatToWorld(dir, lx, 312);
+}
+
 function drawRiverForSeat(
   ctx: CanvasRenderingContext2D,
   cam: Camera,
@@ -1151,23 +1192,19 @@ function drawRiverForSeat(
   dir: SeatDir,
   showTsumogiri: boolean,
   highlightTileId: number | null,
+  ronWinTarget: { dir: SeatDir; riverIdx: number } | null,
 ): void {
   if (!st.river.length) return;
   const rotQ = dir === 'bottom' ? 0 : dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
   const isVertWorld = dir === 'bottom' || dir === 'top';
 
-  const items: Array<{ idx: number; x: number; y: number; tile: number; tsumogiri: boolean; claimed: boolean; isLast: boolean }> = [];
+  const items: Array<{ idx: number; x: number; y: number; tile: number; tsumogiri: boolean; claimed: boolean; isLast: boolean; isRonWin: boolean }> = [];
   for (let i = 0; i < st.river.length; i++) {
     const rv = st.river[i];
-    // Support up to 4 full rows (24 discards) cleanly before melds/standing hand!
-    const row = Math.min(3, Math.floor(i / 6));
-    const col = i < 24 ? i % 6 : 6 + (i - 24);
-    const lx = -102 + col * 35.6 + 17.0;
-    const baseY = dir === 'top' ? 106 : 103;
-    const ly = baseY + row * 42.5 + 21.0;
-    const wPos = seatToWorld(dir, lx, ly);
+    const wPos = getRiverTileWorldPos(dir, i);
+    const isRonWin = Boolean(ronWinTarget && ronWinTarget.dir === dir && ronWinTarget.riverIdx === i);
     const isLast = snap.lastDiscarder === st.seat && i === st.river.length - 1 && !rv.claimed;
-    items.push({ idx: i, x: wPos.x, y: wPos.y, tile: rv.tile, tsumogiri: Boolean(rv.tsumogiri), claimed: Boolean(rv.claimed), isLast });
+    items.push({ idx: i, x: wPos.x, y: wPos.y, tile: rv.tile, tsumogiri: Boolean(rv.tsumogiri), claimed: Boolean(rv.claimed), isLast, isRonWin });
   }
 
   items.sort((a, c) => {
@@ -1180,15 +1217,15 @@ function drawRiverForSeat(
     drawLaidTile3D(ctx, cam, b, backPal, {
       cx: it.x,
       cy: it.y,
-      zBase: 0,
+      zBase: it.isRonWin ? 2.5 : 0,
       wx: isVertWorld ? 34 : 42.5,
       wy: isVertWorld ? 42.5 : 34,
       tz: 18,
       code: tileIdToCode(it.tile),
       rotQuarter: rotQ,
-      dim: (showTsumogiri && it.tsumogiri) || it.claimed,
-      highlight: isSame ? 'same' : it.isLast ? 'last' : 'none',
-      jitterDeg: (((it.idx * 7) % 5) - 2) * 0.28,
+      dim: !it.isRonWin && ((showTsumogiri && it.tsumogiri) || it.claimed),
+      highlight: it.isRonWin ? 'win' : isSame ? 'same' : it.isLast ? 'last' : 'none',
+      jitterDeg: it.isRonWin ? 0 : (((it.idx * 7) % 5) - 2) * 0.28,
     });
   }
 }
@@ -1241,24 +1278,100 @@ function drawMeldsForSeat(
   cam: Camera,
   b: CameraBasis,
   backPal: TileBackPalette,
+  snap: McrTableSnapshot,
   st: SeatSnapshot,
   dir: SeatDir,
   highlightTileId: number | null,
+  ankanRevealElapsedMs: number | null,
 ): void {
   if (!st.melds.length) return;
   const rotQ = dir === 'bottom' ? 0 : dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
   const isVertWorld = dir === 'bottom' || dir === 'top';
+  const isRoundOver = snap.phase === 'round_end' || snap.phase === 'match_end';
 
-  const list: Array<{ x: number; y: number; wx: number; wy: number; rotQ: number; tileId: number; code: string; isBack: boolean }> = [];
+  const list: Array<{
+    x: number;
+    y: number;
+    zBase: number;
+    wx: number;
+    wy: number;
+    rotQ: number;
+    tileId: number;
+    code: string;
+    isBack: boolean;
+    highlight: 'none' | 'same' | 'win';
+  }> = [];
   const isBottom = dir === 'bottom';
   let cursorRight = isBottom ? 348 : 272;
-  const lyBase = isBottom ? 308 : 308;
+  const lyBase = 308;
   const baseTileW = isBottom ? 31 : 29;
   const baseTileL = isBottom ? 41 : 39;
 
   for (const m of st.melds) {
-    const n = m.tiles.length;
+    // Arrange Chi so calledTile is ALWAYS at index 0 (leftmost sideways, MCR 3.6.5 & paipu-review!)
+    let orderedTiles = [...m.tiles];
+    if (m.type === 'chi' && m.calledTile >= 0) {
+      const ci = orderedTiles.indexOf(m.calledTile);
+      if (ci > 0) {
+        orderedTiles.splice(ci, 1);
+        orderedTiles.unshift(m.calledTile);
+      }
+    }
+
     const relFrom = ((m.fromSeat - st.seat) % 4 + 4) % 4;
+
+    if (m.type === 'shominkan' && orderedTiles.length === 4) {
+      // paipu-review Added Kong (가깡): 3 base tiles + 4th sideways tile stacked directly behind/above the sideways tile!
+      const sideIdx = relFrom === 1 ? 2 : relFrom === 2 ? 1 : 0;
+      for (let i = 2; i >= 0; i--) {
+        const isSide = i === sideIdx;
+        const localW = isSide ? baseTileL : baseTileW;
+        const localL = isSide ? baseTileW : baseTileL;
+        const lx = cursorRight - localW * 0.5;
+        const ly = lyBase + (isSide ? (baseTileL - baseTileW) * 0.5 : 0);
+        cursorRight -= localW + 1.2;
+
+        const wPos = seatToWorld(dir, lx, ly);
+        const tid = orderedTiles[i];
+        const isSame = highlightTileId !== null && tid === highlightTileId;
+        list.push({
+          x: wPos.x,
+          y: wPos.y,
+          zBase: 0,
+          wx: isVertWorld ? localW : localL,
+          wy: isVertWorld ? localL : localW,
+          rotQ: (rotQ + (isSide ? 3 : 0)) % 4,
+          tileId: tid,
+          code: tid >= 0 ? tileIdToCode(tid) : 'back',
+          isBack: false,
+          highlight: isSame ? 'same' : 'none',
+        });
+
+        if (isSide) {
+          // Stacked 4th sideways tile right above/behind the sideways called tile
+          const lyStack = ly - baseTileW - 1.2;
+          const wStack = seatToWorld(dir, lx, lyStack);
+          const tid4 = orderedTiles[3];
+          const isSame4 = highlightTileId !== null && tid4 === highlightTileId;
+          list.push({
+            x: wStack.x,
+            y: wStack.y,
+            zBase: 0,
+            wx: isVertWorld ? localW : localL,
+            wy: isVertWorld ? localL : localW,
+            rotQ: (rotQ + 3) % 4,
+            tileId: tid4,
+            code: tid4 >= 0 ? tileIdToCode(tid4) : 'back',
+            isBack: false,
+            highlight: isSame4 ? 'same' : 'none',
+          });
+        }
+      }
+      cursorRight -= 8;
+      continue;
+    }
+
+    const n = orderedTiles.length;
     const sideIdx =
       m.type === 'ankan'
         ? -1
@@ -1271,7 +1384,30 @@ function drawMeldsForSeat(
               : 0;
 
     for (let i = n - 1; i >= 0; i--) {
-      const isBack = m.type === 'ankan' && (i === 0 || i === n - 1 || m.tiles[i] < 0);
+      // MCR 3.6.8(2) Ankan (암공): ALL 4 tiles stay face-down during play; flip face-up sequentially on Hu / Ryukyoku!
+      let isBack = false;
+      let zLift = 0;
+      let hi: 'none' | 'same' | 'win' = 'none';
+      if (m.type === 'ankan') {
+        if (!isRoundOver || orderedTiles[i] < 0) {
+          isBack = true;
+        } else if (ankanRevealElapsedMs !== null) {
+          const tileDelay = i * 75;
+          const tp = (ankanRevealElapsedMs - tileDelay) / 360;
+          if (tp < 0.42) {
+            isBack = true;
+            zLift = tp > 0 ? Math.sin((tp / 0.42) * Math.PI * 0.5) * 24 : 0;
+          } else if (tp < 1) {
+            isBack = false;
+            const drop = (tp - 0.42) / 0.58;
+            zLift = (1 - drop) * (1 - drop) * 24;
+            hi = 'win';
+          } else {
+            isBack = false;
+          }
+        }
+      }
+
       const isSide = !isBack && i === sideIdx && m.type !== 'ankan';
       const localW = isSide ? baseTileL : baseTileW;
       const localL = isSide ? baseTileW : baseTileL;
@@ -1279,15 +1415,19 @@ function drawMeldsForSeat(
       const ly = lyBase + (isSide ? (baseTileL - baseTileW) * 0.5 : 0);
       cursorRight -= localW + 1.2;
       const wPos = seatToWorld(dir, lx, ly);
+      const tid = orderedTiles[i];
+      const isSame = !isBack && highlightTileId !== null && tid === highlightTileId;
       list.push({
         x: wPos.x,
         y: wPos.y,
+        zBase: zLift,
         wx: isVertWorld ? localW : localL,
         wy: isVertWorld ? localL : localW,
         rotQ: (rotQ + (isSide ? 3 : 0)) % 4,
-        tileId: m.tiles[i],
-        code: m.tiles[i] >= 0 ? tileIdToCode(m.tiles[i]) : 'back',
+        tileId: tid,
+        code: tid >= 0 ? tileIdToCode(tid) : 'back',
         isBack,
+        highlight: isSame ? 'same' : hi,
       });
     }
     cursorRight -= 8;
@@ -1299,18 +1439,17 @@ function drawMeldsForSeat(
   });
 
   for (const it of list) {
-    const isSame = !it.isBack && highlightTileId !== null && it.tileId === highlightTileId;
     drawLaidTile3D(ctx, cam, b, backPal, {
       cx: it.x,
       cy: it.y,
-      zBase: 0,
+      zBase: it.zBase,
       wx: it.wx,
       wy: it.wy,
       tz: 19,
       code: it.code,
       rotQuarter: it.rotQ,
       isBack: it.isBack,
-      highlight: isSame ? 'same' : 'none',
+      highlight: it.highlight,
     });
   }
 }
@@ -1333,22 +1472,28 @@ function drawHandForSeat(
   if (revealed && st.hand) {
     const rotQ = dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
     const isVert = dir === 'top';
-    const items = st.hand.map((t, i) => {
-      const lx = leftAnchor + i * step;
+    const isWinner = snap.settlement?.kind === 'hu' && snap.settlement.winnerSeat === st.seat;
+    const ordered = isWinner
+      ? orderRevealedHandWithWinTile(st.hand, snap.settlement?.winningTile)
+      : { tiles: st.hand, winIdx: -1 };
+    const items = ordered.tiles.map((t, i) => {
+      const isWin = i === ordered.winIdx;
+      const lx = leftAnchor + i * step + (isWin ? 12 : 0);
       const w = seatToWorld(dir, lx, ly);
-      return { x: w.x, y: w.y, tile: t };
+      return { x: w.x, y: w.y, tile: t, isWin };
     });
     items.sort((a, c) => (Math.abs(a.y - c.y) > 4 ? a.y - c.y : Math.abs(c.x) - Math.abs(a.x)));
     for (const it of items) {
       drawLaidTile3D(ctx, cam, b, backPal, {
         cx: it.x,
         cy: it.y,
-        zBase: 0,
+        zBase: it.isWin ? 2 : 0,
         wx: isVert ? 28.2 : 39.5,
         wy: isVert ? 39.5 : 28.2,
         tz: 18,
         code: tileIdToCode(it.tile),
         rotQuarter: rotQ,
+        highlight: it.isWin ? 'win' : 'none',
       });
     }
     return;
@@ -1590,6 +1735,13 @@ function getFeltGrainPatternCanvas(): HTMLCanvasElement | null {
   return cv;
 }
 
+export interface HoraFxOriginOptions {
+  loserSeatRel?: number;
+  loserRiverIdx?: number;
+  isRobbingKong?: boolean;
+  winnerHandLen?: number;
+}
+
 export class McrTable3DRenderer {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -1603,7 +1755,14 @@ export class McrTable3DRenderer {
   private highlightTileId: number | null = null;
   private lastSnap: McrTableSnapshot | null = null;
   private rafId: number | null = null;
-  private horaFx: { kind: 'tsumo' | 'ron'; ox: number; oy: number; startedAt: number } | null = null;
+  private horaFx: {
+    kind: 'tsumo' | 'ron';
+    ox: number;
+    oy: number;
+    startedAt: number;
+    ronWinTarget?: { dir: SeatDir; riverIdx: number };
+  } | null = null;
+  private ankanRevealAnim: { startedAt: number; durationMs: number } | null = null;
   private flightAnim: {
     dir: SeatDir;
     tile: number;
@@ -1701,11 +1860,37 @@ export class McrTable3DRenderer {
     if (changed && this.lastSnap) this.render(this.lastSnap);
   }
 
-  triggerHoraFx(kind: 'tsumo' | 'ron' = 'tsumo', seatRel = 0): void {
+  triggerHoraFx(kind: 'tsumo' | 'ron' = 'tsumo', seatRel = 0, opts?: HoraFxOriginOptions): void {
     const dirs: SeatDir[] = ['bottom', 'right', 'top', 'left'];
-    const dir = dirs[((seatRel % 4) + 4) % 4];
-    const w = seatToWorld(dir, 0, kind === 'ron' ? 165 : 235);
-    this.horaFx = { kind, ox: w.x, oy: w.y, startedAt: performance.now() };
+    const winDir = dirs[((seatRel % 4) + 4) % 4];
+    let origin = getWinningHandTileWorldPos(winDir, opts?.winnerHandLen ?? 14);
+    let ronWinTarget: { dir: SeatDir; riverIdx: number } | undefined;
+
+    if (kind === 'ron' && opts?.loserSeatRel !== undefined) {
+      const loserDir = dirs[((opts.loserSeatRel % 4) + 4) % 4];
+      if (opts.isRobbingKong) {
+        origin = seatToWorld(loserDir, 224, 308);
+      } else if (opts.loserRiverIdx !== undefined && opts.loserRiverIdx >= 0) {
+        origin = getRiverTileWorldPos(loserDir, opts.loserRiverIdx);
+        ronWinTarget = { dir: loserDir, riverIdx: opts.loserRiverIdx };
+      } else {
+        origin = seatToWorld(loserDir, 0, 155);
+      }
+    }
+
+    this.horaFx = {
+      kind,
+      ox: origin.x,
+      oy: origin.y,
+      startedAt: performance.now(),
+      ronWinTarget,
+    };
+    this.scheduleFrame();
+  }
+
+  /** Trigger sequential 3D Z-axis flip-open animation for MCR Ankan (암공) verification on Hu / Ryukyoku */
+  triggerAnkanRevealFx(): void {
+    this.ankanRevealAnim = { startedAt: performance.now(), durationMs: 760 };
     this.scheduleFrame();
   }
 
@@ -2150,12 +2335,21 @@ export class McrTable3DRenderer {
     const tsumoDim = this.showTsumogiri;
     let keepAnimating = false;
 
+    const ankanRevealElapsed =
+      this.ankanRevealAnim && now - this.ankanRevealAnim.startedAt < this.ankanRevealAnim.durationMs
+        ? now - this.ankanRevealAnim.startedAt
+        : null;
+    if (ankanRevealElapsed !== null) keepAnimating = true;
+    else this.ankanRevealAnim = null;
+
+    const ronWinTarget = this.horaFx?.ronWinTarget ?? null;
+
     const drawRiverMaybeSkip = (st: SeatSnapshot, dir: SeatDir) => {
       if (activeFlight && activeFlight.dir === dir && st.river.length - 1 === activeFlight.riverIdx) {
         const trimmed: SeatSnapshot = { ...st, river: st.river.slice(0, -1) };
-        drawRiverForSeat(ctx, cam, b, this.backTheme, snap, trimmed, dir, tsumoDim, hi);
+        drawRiverForSeat(ctx, cam, b, this.backTheme, snap, trimmed, dir, tsumoDim, hi, ronWinTarget);
       } else {
-        drawRiverForSeat(ctx, cam, b, this.backTheme, snap, st, dir, tsumoDim, hi);
+        drawRiverForSeat(ctx, cam, b, this.backTheme, snap, st, dir, tsumoDim, hi, ronWinTarget);
       }
     };
 
@@ -2174,8 +2368,8 @@ export class McrTable3DRenderer {
     };
 
     drawHandForSeat(ctx, cam, b, this.backTheme, snap, top, 'top');
-    drawMeldsForSeat(ctx, cam, b, this.backTheme, top, 'top', hi);
-    drawMeldsForSeat(ctx, cam, b, this.backTheme, right, 'right', hi);
+    drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, top, 'top', hi, ankanRevealElapsed);
+    drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, right, 'right', hi, ankanRevealElapsed);
     drawHandForSeat(ctx, cam, b, this.backTheme, snap, left, 'left');
     drawHandForSeat(ctx, cam, b, this.backTheme, snap, right, 'right');
 
@@ -2187,11 +2381,11 @@ export class McrTable3DRenderer {
 
     drawRiverMaybeSkip(left, 'left');
     drawFlowersMaybeSkip(left, 'left');
-    drawMeldsForSeat(ctx, cam, b, this.backTheme, left, 'left', hi);
+    drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, left, 'left', hi, ankanRevealElapsed);
 
     drawFlowersMaybeSkip(bottom, 'bottom');
     drawRiverMaybeSkip(bottom, 'bottom');
-    drawMeldsForSeat(ctx, cam, b, this.backTheme, bottom, 'bottom', hi);
+    drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, bottom, 'bottom', hi, ankanRevealElapsed);
 
     // 4. 3D Curved Parabolic Discard Flight (paipu-review rigid tile arc!)
     if (activeFlight) {
@@ -2329,10 +2523,10 @@ export class McrTable3DRenderer {
       }
     }
 
-    // 6. 3D Hora Wall-Bouncing Pond Ripples + Rail Impact Shimmer + Volumetric Light Beam (paipu-review physics!)
+    // 6. 3D Hora: Exact Winning-Tile Origin + Clipped 4-Wall Pond Ripples + Crisp 3D Z-Axis Rising Rings & Light Pillar!
     if (this.horaFx) {
       const elapsed = now - this.horaFx.startedAt;
-      if (elapsed < 1580) {
+      if (elapsed < 1760) {
         keepAnimating = true;
         const isRon = this.horaFx.kind === 'ron';
         const { ox, oy } = this.horaFx;
@@ -2342,9 +2536,10 @@ export class McrTable3DRenderer {
         const mBR = projectWithBasis(b, E, E, 3.5);
         const mBL = projectWithBasis(b, -E, E, 3.5);
 
-        const drawWorldRing = (
+        const drawWorldRingAtZ = (
           cx: number,
           cy: number,
+          z: number,
           rad: number,
           col: string,
           alpha: number,
@@ -2356,7 +2551,7 @@ export class McrTable3DRenderer {
           ctx.beginPath();
           for (let i = 0; i <= 56; i++) {
             const a = (i / 56) * Math.PI * 2;
-            const pt = projectWithBasis(b, cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, 3.5);
+            const pt = projectWithBasis(b, cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, z);
             if (i === 0) ctx.moveTo(pt.sx, pt.sy);
             else ctx.lineTo(pt.sx, pt.sy);
           }
@@ -2388,17 +2583,17 @@ export class McrTable3DRenderer {
 
         const ringDefs = isRon
           ? [
-              { del: 0, dur: 1220, maxR: 720, col: '239, 68, 68', bounceCol: '251, 146, 60', w: 3.6 },
-              { del: 90, dur: 1180, maxR: 680, col: '251, 146, 60', bounceCol: '253, 224, 71', w: 2.9 },
-              { del: 185, dur: 1120, maxR: 620, col: '253, 224, 71', bounceCol: '254, 215, 170', w: 2.2 },
+              { del: 0, dur: 1320, maxR: 740, col: '239, 68, 68', bounceCol: '251, 146, 60', w: 3.6 },
+              { del: 95, dur: 1260, maxR: 690, col: '251, 146, 60', bounceCol: '253, 224, 71', w: 2.8 },
+              { del: 195, dur: 1200, maxR: 630, col: '253, 224, 71', bounceCol: '254, 215, 170', w: 2.1 },
             ]
           : [
-              { del: 0, dur: 1260, maxR: 740, col: '56, 189, 248', bounceCol: '186, 230, 253', w: 3.6 },
-              { del: 80, dur: 1210, maxR: 700, col: '251, 191, 36', bounceCol: '254, 240, 138', w: 3.0 },
-              { del: 170, dur: 1160, maxR: 640, col: '125, 211, 252', bounceCol: '224, 242, 254', w: 2.4 },
+              { del: 0, dur: 1360, maxR: 760, col: '56, 189, 248', bounceCol: '186, 230, 253', w: 3.6 },
+              { del: 85, dur: 1300, maxR: 710, col: '251, 191, 36', bounceCol: '254, 240, 138', w: 2.9 },
+              { del: 180, dur: 1240, maxR: 650, col: '125, 211, 252', bounceCol: '224, 242, 254', w: 2.2 },
             ];
 
-        // Clip primary + wall-reflected ripples strictly inside the recessed felt pond!
+        // A) Clipped horizontal felt pond-ripples radiating directly from the winning tile + 4-wall reflections!
         ctx.save();
         drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
         ctx.clip();
@@ -2406,14 +2601,13 @@ export class McrTable3DRenderer {
         for (const r of ringDefs) {
           const rp = (elapsed - r.del) / r.dur;
           if (rp <= 0 || rp >= 1) continue;
-          const ease = 1 - Math.pow(1 - rp, 1.85);
-          const rad = 18 + ease * r.maxR;
+          const ease = 1 - Math.pow(1 - rp, 1.88);
+          const rad = 16 + ease * r.maxR;
           const baseAlpha = Math.pow(1 - rp, 1.25);
 
-          // Primary wave expanding from winner
-          drawWorldRing(ox, oy, rad, r.col, baseAlpha * 0.92, r.w);
+          drawWorldRingAtZ(ox, oy, 3.5, rad, r.col, baseAlpha * 0.92, r.w);
 
-          // Exact mirror-source reflected waves bouncing back off each of the 4 wooden rails!
+          // Exact mirror-source reflected waves bouncing back off each of the 4 wooden rails
           const mirrors: Array<{ mx: number; my: number; dist: number; wall: 'R' | 'L' | 'B' | 'T' }> = [
             { mx: 2 * E - ox, my: oy, dist: E - ox, wall: 'R' },
             { mx: -2 * E - ox, my: oy, dist: E + ox, wall: 'L' },
@@ -2424,11 +2618,10 @@ export class McrTable3DRenderer {
             if (rad > m.dist) {
               const over = rad - m.dist;
               const bounceAlpha = baseAlpha * 0.68 * Math.min(1, over / 24);
-              drawWorldRing(m.mx, m.my, rad, r.bounceCol, bounceAlpha, r.w * 0.85);
+              drawWorldRingAtZ(m.mx, m.my, 3.5, rad, r.bounceCol, bounceAlpha, r.w * 0.85);
 
-              // Luminous rail impact shimmer at the exact chord where the wave strikes the wall
               const chordHalf = Math.sqrt(Math.max(0, rad * rad - m.dist * m.dist));
-              const rimAlpha = Math.max(0, (1 - over / 260) * baseAlpha * 0.78);
+              const rimAlpha = Math.max(0, (1 - over / 260) * baseAlpha * 0.8);
               if (rimAlpha > 0.02 && chordHalf > 6) {
                 if (m.wall === 'R') {
                   drawRailShimmer(E - 2, Math.max(-E, oy - chordHalf), E - 2, Math.min(E, oy + chordHalf), r.bounceCol, rimAlpha);
@@ -2445,28 +2638,121 @@ export class McrTable3DRenderer {
         }
         ctx.restore();
 
-        // Vertical Volumetric Light Column
-        const bp = elapsed / 820;
-        if (bp > 0 && bp < 1) {
-          const bAlpha = bp < 0.16 ? bp / 0.16 : Math.pow(1 - (bp - 0.16) / 0.84, 1.5);
-          const pBase = projectWithBasis(b, ox, oy, 3);
-          const pTop = projectWithBasis(b, ox, oy, 225);
-          const hw = 36 * pBase.scale * (0.6 + bp * 0.6);
-          const grad = ctx.createLinearGradient(pBase.sx, pBase.sy, pTop.sx, pTop.sy);
-          grad.addColorStop(0, isRon ? `rgba(249, 115, 22, ${(bAlpha * 0.78).toFixed(3)})` : `rgba(56, 189, 248, ${(bAlpha * 0.72).toFixed(3)})`);
-          grad.addColorStop(0.45, `rgba(254, 240, 138, ${(bAlpha * 0.45).toFixed(3)})`);
-          grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        // B) Ground-zero luminous tile halo anchored directly on top of the winning tile (z = 19)
+        const gp = elapsed / 680;
+        if (gp > 0 && gp < 1) {
+          const gAlpha = gp < 0.14 ? gp / 0.14 : Math.pow(1 - (gp - 0.14) / 0.86, 1.5);
+          const pTile = projectWithBasis(b, ox, oy, 19);
+          const haloR = (30 + gp * 48) * pTile.scale;
           ctx.save();
-          ctx.fillStyle = grad;
+          const hg = ctx.createRadialGradient(pTile.sx, pTile.sy, 2, pTile.sx, pTile.sy, haloR);
+          hg.addColorStop(0, `rgba(255, 255, 255, ${(gAlpha * 0.92).toFixed(3)})`);
+          hg.addColorStop(0.38, isRon ? `rgba(251, 146, 60, ${(gAlpha * 0.72).toFixed(3)})` : `rgba(56, 189, 248, ${(gAlpha * 0.72).toFixed(3)})`);
+          hg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = hg;
           ctx.beginPath();
-          ctx.moveTo(pBase.sx - hw, pBase.sy);
-          ctx.lineTo(pTop.sx - hw * 1.35, pTop.sy);
-          ctx.lineTo(pTop.sx + hw * 1.35, pTop.sy);
-          ctx.lineTo(pBase.sx + hw, pBase.sy);
+          ctx.arc(pTile.sx, pTile.sy, haloR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // C) Crisp 3D Z-Axis Two-Layer Volumetric Light Pillar shooting vertically from the winning tile!
+        const bp = elapsed / 1080;
+        if (bp > 0 && bp < 1) {
+          const bAlpha = bp < 0.12 ? bp / 0.12 : Math.pow(1 - (bp - 0.12) / 0.88, 1.45);
+          const zReach = 60 + (1 - Math.pow(1 - Math.min(1, bp * 2.4), 2.6)) * 255;
+          const pBase = projectWithBasis(b, ox, oy, 18);
+          const pTop = projectWithBasis(b, ox, oy, zReach);
+          const outerHw = 28 * pBase.scale * (0.72 + bp * 0.45);
+          const coreHw = 9.5 * pBase.scale * (1.0 - bp * 0.25);
+
+          ctx.save();
+          const outerGrad = ctx.createLinearGradient(pBase.sx, pBase.sy, pTop.sx, pTop.sy);
+          outerGrad.addColorStop(0, isRon ? `rgba(239, 68, 68, ${(bAlpha * 0.72).toFixed(3)})` : `rgba(56, 189, 248, ${(bAlpha * 0.68).toFixed(3)})`);
+          outerGrad.addColorStop(0.42, `rgba(253, 224, 71, ${(bAlpha * 0.42).toFixed(3)})`);
+          outerGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = outerGrad;
+          ctx.beginPath();
+          ctx.moveTo(pBase.sx - outerHw, pBase.sy);
+          ctx.lineTo(pTop.sx - outerHw * 1.38, pTop.sy);
+          ctx.lineTo(pTop.sx + outerHw * 1.38, pTop.sy);
+          ctx.lineTo(pBase.sx + outerHw, pBase.sy);
+          ctx.closePath();
+          ctx.fill();
+
+          const coreGrad = ctx.createLinearGradient(pBase.sx, pBase.sy, pTop.sx, pTop.sy);
+          coreGrad.addColorStop(0, `rgba(255, 255, 255, ${(bAlpha * 0.92).toFixed(3)})`);
+          coreGrad.addColorStop(0.48, `rgba(254, 249, 195, ${(bAlpha * 0.56).toFixed(3)})`);
+          coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = coreGrad;
+          ctx.beginPath();
+          ctx.moveTo(pBase.sx - coreHw, pBase.sy);
+          ctx.lineTo(pTop.sx - coreHw * 0.65, pTop.sy);
+          ctx.lineTo(pTop.sx + coreHw * 0.65, pTop.sy);
+          ctx.lineTo(pBase.sx + coreHw, pBase.sy);
           ctx.closePath();
           ctx.fill();
           ctx.restore();
         }
+
+        // D) Clean 3D Z-Axis Ascending Perspective Rings lifting vertically from the winning tile (+Z up!)
+        const zRingDefs = isRon
+          ? [
+              { del: 0, dur: 940, r0: 22, r1: 96, z1: 215, col: '253, 224, 71', core: true, w: 2.8 },
+              { del: 95, dur: 960, r0: 26, r1: 118, z1: 185, col: '251, 146, 60', core: false, w: 2.3 },
+              { del: 200, dur: 980, r0: 24, r1: 132, z1: 155, col: '239, 68, 68', core: false, w: 1.9 },
+              { del: 310, dur: 920, r0: 20, r1: 108, z1: 125, col: '254, 240, 138', core: false, w: 1.5 },
+            ]
+          : [
+              { del: 0, dur: 960, r0: 22, r1: 98, z1: 220, col: '224, 242, 254', core: true, w: 2.8 },
+              { del: 90, dur: 980, r0: 26, r1: 120, z1: 190, col: '56, 189, 248', core: false, w: 2.3 },
+              { del: 190, dur: 1000, r0: 24, r1: 136, z1: 160, col: '251, 191, 36', core: false, w: 1.9 },
+              { del: 300, dur: 940, r0: 20, r1: 110, z1: 128, col: '186, 230, 253', core: false, w: 1.5 },
+            ];
+
+        ctx.save();
+        for (const zr of zRingDefs) {
+          const p = (elapsed - zr.del) / zr.dur;
+          if (p <= 0 || p >= 1) continue;
+          const easeZ = 1 - Math.pow(1 - p, 2.35);
+          const easeR = 1 - Math.pow(1 - p, 1.85);
+          const zNow = 18 + easeZ * zr.z1;
+          const rNow = zr.r0 + easeR * (zr.r1 - zr.r0);
+          const alpha = (p < 0.14 ? p / 0.14 : Math.pow(1 - (p - 0.14) / 0.86, 1.35)) * 0.92;
+          drawWorldRingAtZ(ox, oy, zNow, rNow, zr.col, alpha, zr.w * (1 - p * 0.35));
+          if (zr.core) {
+            drawWorldRingAtZ(ox, oy, zNow, rNow, '255, 255, 255', alpha * 0.72, 1.15);
+          }
+        }
+
+        // E) 8 Clean Ascending Z-Axis Light Filaments rising crisply around the winning tile
+        const streakCol = isRon ? '254, 215, 170' : '186, 230, 253';
+        for (let si = 0; si < 8; si++) {
+          const sDel = si * 48;
+          const sp = (elapsed - sDel) / 860;
+          if (sp <= 0 || sp >= 1) continue;
+          const ang = (si / 8) * Math.PI * 2 + 0.32;
+          const dist = 20 + (si % 3) * 16 + sp * 22;
+          const sx = ox + Math.cos(ang) * dist;
+          const sy = oy + Math.sin(ang) * dist;
+          const zHead = 22 + (1 - Math.pow(1 - sp, 2.1)) * (190 + (si % 2) * 55);
+          const zTail = Math.max(18, zHead - (48 + (1 - sp) * 34));
+          const p0 = projectWithBasis(b, sx, sy, zTail);
+          const p1 = projectWithBasis(b, sx, sy, zHead);
+          const sAlpha = (sp < 0.18 ? sp / 0.18 : Math.pow(1 - (sp - 0.18) / 0.82, 1.4)) * 0.82;
+          const lg = ctx.createLinearGradient(p0.sx, p0.sy, p1.sx, p1.sy);
+          lg.addColorStop(0, `rgba(${streakCol}, 0)`);
+          lg.addColorStop(0.65, `rgba(${streakCol}, ${(sAlpha * 0.85).toFixed(3)})`);
+          lg.addColorStop(1, `rgba(255, 255, 255, ${sAlpha.toFixed(3)})`);
+          ctx.strokeStyle = lg;
+          ctx.lineWidth = si % 2 === 0 ? 2.1 : 1.45;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p0.sx, p0.sy);
+          ctx.lineTo(p1.sx, p1.sy);
+          ctx.stroke();
+        }
+        ctx.restore();
       } else {
         this.horaFx = null;
       }
