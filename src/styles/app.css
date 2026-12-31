@@ -10717,8 +10717,8 @@ html[data-theme='light'] .rv-min-tool.is-detail {
 }
 
 .mdm-body {
-  flex: 1 1 0;
-  min-height: 0;
+  flex: 1 1 auto;
+  min-height: 180px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -10875,6 +10875,178 @@ html[data-theme='light'] .mdm-chip.is-accent { color: #6d28d9; }
 
 html[data-theme='light'] .mdm-caveat strong {
   color: #b45309;
+}
+
+.mp-studio-dialog.is-full-table {
+  width: min(1080px, 96vw);
+}
+
+/* 입체 나니키루 (4-Seat Live Tabletop + Seat Inspector) in Scenario Studio */
+.st-full-table-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.95fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+@media (max-width: 860px) {
+  .st-full-table-wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.st-ft-board-col,
+.st-ft-seat-col {
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.st-ft-board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.st-ft-stage {
+  position: relative;
+  width: 100%;
+  height: 330px;
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 640px) {
+  .st-ft-stage {
+    height: 290px;
+  }
+}
+
+.st-seat-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.st-seat-tab {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-sub);
+  border-radius: 9px;
+  padding: 6px 4px;
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.st-seat-tab b {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.st-seat-tab span {
+  font-size: 10.5px;
+}
+
+.st-seat-tab small {
+  font-size: 9.5px;
+  opacity: 0.85;
+}
+
+.st-seat-tab.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-card));
+  color: var(--text);
+}
+
+.st-seat-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+}
+
+.st-si-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.st-si-block {
+  padding: 8px 9px;
+  border-radius: 9px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.st-si-lbl {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-sub);
+}
+
+.st-tsumo-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.st-si-river-tiles,
+.st-si-melds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  min-height: 34px;
+}
+
+.st-river-edit-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: transform 0.1s ease, opacity 0.12s ease;
+}
+
+.st-river-edit-btn:hover {
+  transform: translateY(-2px);
+  opacity: 0.72;
+}
+
+.st-river-edit-btn .mj-tile.sm {
+  width: 24px;
+  height: 33px;
 }
 
 .mdm-foot {

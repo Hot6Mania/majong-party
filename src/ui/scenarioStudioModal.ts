@@ -20,16 +20,31 @@ import {
 } from '../mcr/tenpaiCalculator.ts';
 import { TileId, WIND_CHARS, WIND_NAMES_KO, sortTileIds, tileNameKo } from '../mcr/tiles.ts';
 import { analyzeHandYakuPotential } from '../mcr/yakuPotential.ts';
-import { renderMeldBlockHtml, renderTileSvg } from '../render/mcrTable2d.ts';
-import type { AiDecisionContext, AiDecisionOutput, McrAiDecisionProvider } from '../session/types.ts';
+import {
+  attachBoard2DScaler,
+  computeStageAppearanceStyling,
+  renderMcrBoard2DHtml,
+  renderMeldBlockHtml,
+  renderTileSvg,
+} from '../render/mcrTable2d.ts';
+import { McrTable3DRenderer } from '../render/mcrTable3dCanvas.ts';
+import type {
+  AiDecisionContext,
+  AiDecisionOutput,
+  McrAiDecisionProvider,
+  McrTableSnapshot,
+  SeatSnapshot,
+} from '../session/types.ts';
 import {
   DEFAULT_COACH_MODEL_ID,
   MCR_MODEL_MAP,
   isNeuralCatalogEntry,
 } from '../storage/mcrModelCatalog.ts';
 import { listVaultModels } from '../storage/mcrModelVault.ts';
+import { getActiveCustomMatItem, loadTableAppearance } from '../storage/tableAppearance.ts';
 import { inspectAllModelStatuses } from './modelsView.ts';
 import {
+  type McrNanikiruLayout,
   type McrNanikiruModelRec,
   type McrNanikiruSnapshot,
   openMcrNanikiruModal,
@@ -145,6 +160,164 @@ export function createBlankStudioSeed(): ScenarioStudioSeed {
   };
 }
 
+/**
+ * Generates a realistic mid-game 4-seat MCR 입체 나니키루 situation:
+ * legal 136-tile pool, 6~10 discards per seat, occasional opponent melds & flowers,
+ * zero-sum scores, and a legal 14-tile hand for the viewer.
+ */
+export function createRandomFullTableSeed(roundWind = 0, viewerSeat = 0): ScenarioStudioSeed {
+  const deck: number[] = [];
+  for (let t = 0; t < 34; t++) {
+    for (let k = 0; k < 4; k++) deck.push(t);
+  }
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  let ptr = 0;
+  const drawN = (n: number): number[] => {
+    const res = deck.slice(ptr, ptr + n);
+    ptr += n;
+    return res;
+  };
+
+  const handRaw = drawN(14);
+  const drawnTile = handRaw[13];
+  const hand = [...sortTileIds(handRaw.slice(0, 13)), drawnTile];
+
+  const turnNumber = 6 + Math.floor(Math.random() * 5); // 6~10순
+  const rivers: [RiverTile[], RiverTile[], RiverTile[], RiverTile[]] = [[], [], [], []];
+  const melds: [McrMeld[], McrMeld[], McrMeld[], McrMeld[]] = [[], [], [], []];
+
+  for (let s = 0; s < 4; s++) {
+    const cnt = s === viewerSeat ? turnNumber - 1 : turnNumber;
+    for (let i = 0; i < cnt && ptr < deck.length; i++) {
+      rivers[s].push({ tile: deck[ptr++], tsumogiri: Math.random() < 0.35 });
+    }
+  }
+
+  // Give 1~2 opponents a realistic open Pon or Chi meld using remaining deck tiles
+  const used = new Array<number>(34).fill(0);
+  for (const t of hand) used[t]++;
+  for (let s = 0; s < 4; s++) for (const r of rivers[s]) used[r.tile]++;
+  for (let rel = 1; rel <= 3; rel++) {
+    if (Math.random() > 0.55) continue;
+    const s = (viewerSeat + rel) % 4;
+    const fromSeat = (s + 3) % 4;
+    // Try a Chi first, fallback to Pon
+    let added = false;
+    for (let attempt = 0; attempt < 12 && !added; attempt++) {
+      const suit = Math.floor(Math.random() * 3);
+      const base = suit * 9 + Math.floor(Math.random() * 7);
+      if (used[base] < 4 && used[base + 1] < 4 && used[base + 2] < 4) {
+        used[base]++;
+        used[base + 1]++;
+        used[base + 2]++;
+        melds[s].push({
+          type: 'chi',
+          tiles: [base, base + 1, base + 2],
+          firstTile: base,
+          calledTile: base,
+          fromSeat,
+        });
+        added = true;
+      }
+    }
+  }
+
+  // Assign 0~3 distinct flowers per seat from F0..F7
+  const allFlowers = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => TileId.F0 + i);
+  for (let i = allFlowers.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [allFlowers[i], allFlowers[j]] = [allFlowers[j], allFlowers[i]];
+  }
+  const flowers: [number[], number[], number[], number[]] = [[], [], [], []];
+  let fPtr = 0;
+  for (let s = 0; s < 4; s++) {
+    const fCnt = Math.min(2, Math.floor(Math.random() * 3));
+    for (let k = 0; k < fCnt && fPtr < allFlowers.length; k++) {
+      flowers[s].push(allFlowers[fPtr++]);
+    }
+  }
+
+  // Zero-sum realistic MCR scores
+  const d0 = (Math.floor(Math.random() * 7) - 3) * 8;
+  const d1 = (Math.floor(Math.random() * 7) - 3) * 8;
+  const d2 = (Math.floor(Math.random() * 7) - 3) * 8;
+  const scores: [number, number, number, number] = [d0, d1, d2, -(d0 + d1 + d2)];
+
+  const wallRemaining = Math.max(8, 92 - turnNumber * 4 - fPtr);
+  return {
+    roundWind,
+    roundNumber: 1 + Math.floor(Math.random() * 4),
+    viewerSeat,
+    turnNumber,
+    wallRemaining,
+    hand,
+    drawnTile,
+    melds,
+    flowers,
+    rivers,
+    scores,
+    seatNames: ['나', '하가 AI', '대면 AI', '상가 AI'],
+    roundEvents: [],
+  };
+}
+
+function buildStudioTableSnapshot(st: StudioState): McrTableSnapshot {
+  const selfMelds = st.melds[st.viewerSeat] ?? [];
+  const expected14 = 14 - selfMelds.length * 3;
+  const isFull14 = st.hand.length === expected14;
+  const seats = [0, 1, 2, 3].map((s): SeatSnapshot => {
+    const isSelf = s === st.viewerSeat;
+    const melds = st.melds[s] ?? [];
+    return {
+      seat: s,
+      playerIdx: s,
+      name: st.seatNames[s] || `${WIND_NAMES_KO[s]}가`,
+      voiceId: '',
+      isHuman: isSelf,
+      score: st.scores[s],
+      concealedCount: isSelf ? st.hand.length : Math.max(1, 13 - melds.length * 3),
+      hand: isSelf ? [...st.hand] : null,
+      hasDrawn: isSelf && isFull14,
+      drawnTile: isSelf && isFull14 ? st.drawnTile : null,
+      melds,
+      flowers: [...st.flowers[s]],
+      river: [...st.rivers[s]],
+    };
+  }) as [SeatSnapshot, SeatSnapshot, SeatSnapshot, SeatSnapshot];
+
+  return {
+    sessionKind: 'local',
+    matchLength: 'one_round',
+    roundIndex: 0,
+    totalRounds: 1,
+    roundWind: st.roundWind,
+    roundNumber: st.roundNumber,
+    phase: 'turn',
+    currentSeat: st.viewerSeat,
+    viewerSeat: st.viewerSeat,
+    viewerPlayerIdx: st.viewerSeat,
+    wallRemaining: st.wallRemaining,
+    lastDiscarder: null,
+    lastDiscardedTile: null,
+    lastActionLabel: null,
+    seats,
+    viewerLegalActions: [],
+    discardTenpaiMap: new Map(),
+    currentTenpaiWaits: [],
+    initFlowerSteps: [],
+    recentFlowerStep: null,
+    settlement: null,
+    completedRounds: [],
+    aiThinkingSeat: null,
+    coachHints: null,
+    coachEval: null,
+    version: 1,
+  };
+}
+
 function computeUsedCounts(st: StudioState): number[] {
   const used = new Array<number>(34).fill(0);
   for (const t of st.hand) {
@@ -256,14 +429,32 @@ export function openScenarioStudioModal(options: {
   });
 
   let state: StudioState = cloneStudioState(initialSeed);
-  let mode: 'edit' | 'playthrough' = 'edit';
-  let addMode: 'hand' | 'chi' | 'pon' | 'ankan' = 'hand';
+  const hasInitialRivers = initialSeed.rivers.some(
+    (r, idx) => idx !== initialSeed.viewerSeat && r.length > 0,
+  );
+  let mode: 'edit' | 'table3d' | 'playthrough' = hasInitialRivers ? 'table3d' : 'edit';
+  let addMode: 'hand' | 'river' | 'chi' | 'pon' | 'ankan' = 'hand';
+  let editSeatIdx: number = state.viewerSeat;
+  let riverTsumogiri = false;
+  let tablePreviewKind: '2d' | '3d' = '2d';
+  let cleanup2dScaler: (() => void) | null = null;
+  let renderer3d: McrTable3DRenderer | null = null;
+  let ro3d: ResizeObserver | null = null;
   let undoStack: StudioState[] = [];
   let neuralModels: NeuralModelOption[] = [];
   let activeModelId = '';
   let evalResults: ModelEvalEntry[] = [];
   let evaluating = false;
   let evalStatus = '';
+
+  const disposePreviewRenderers = () => {
+    cleanup2dScaler?.();
+    cleanup2dScaler = null;
+    ro3d?.disconnect();
+    ro3d = null;
+    renderer3d?.dispose();
+    renderer3d = null;
+  };
 
   const overlay = document.createElement('div');
   overlay.id = 'mp-studio-modal';
@@ -273,6 +464,7 @@ export function openScenarioStudioModal(options: {
   overlay.setAttribute('aria-label', '국면 편집 · 이어치기 · 나니키루 스튜디오');
 
   const close = () => {
+    disposePreviewRenderers();
     overlay.remove();
     options.onClose?.();
   };
@@ -593,6 +785,13 @@ export function openScenarioStudioModal(options: {
       .join('');
 
     // 4-row MCR tile palette (만 / 통 / 삭 / 자패)
+    const isTableMode = mode === 'table3d';
+    const targetSeat = isTableMode ? editSeatIdx : state.viewerSeat;
+    const targetMelds = state.melds[targetSeat] ?? [];
+    const targetIsSelf = targetSeat === state.viewerSeat;
+    if (isTableMode && !targetIsSelf && addMode === 'hand') {
+      addMode = 'river';
+    }
     const paletteGroups = [
       { label: '만수', start: 0, end: 8 },
       { label: '통수', start: 9, end: 17 },
@@ -605,14 +804,21 @@ export function openScenarioStudioModal(options: {
         for (let t = g.start; t <= g.end; t++) {
           const rem = Math.max(0, 4 - usedCounts[t]);
           const disabled =
-            (addMode === 'hand' && (rem <= 0 || state.hand.length >= expected14)) ||
-            (addMode === 'pon' && (rem < 3 || selfMelds.length >= 4 || state.hand.length > expected14 - 3)) ||
-            (addMode === 'ankan' && (rem < 4 || selfMelds.length >= 4 || state.hand.length > expected14 - 3)) ||
+            (addMode === 'hand' && (!targetIsSelf || rem <= 0 || state.hand.length >= expected14)) ||
+            (addMode === 'river' && (rem <= 0 || state.rivers[targetSeat].length >= 24)) ||
+            (addMode === 'pon' &&
+              (rem < 3 ||
+                targetMelds.length >= 4 ||
+                (targetIsSelf && state.hand.length > expected14 - 3))) ||
+            (addMode === 'ankan' &&
+              (rem < 4 ||
+                targetMelds.length >= 4 ||
+                (targetIsSelf && state.hand.length > expected14 - 3))) ||
             (addMode === 'chi' &&
               (t >= 27 ||
                 t % 9 > 6 ||
-                selfMelds.length >= 4 ||
-                state.hand.length > expected14 - 3 ||
+                targetMelds.length >= 4 ||
+                (targetIsSelf && state.hand.length > expected14 - 3) ||
                 usedCounts[t] >= 4 ||
                 usedCounts[t + 1] >= 4 ||
                 usedCounts[t + 2] >= 4));
@@ -627,22 +833,137 @@ export function openScenarioStudioModal(options: {
       })
       .join('');
 
+    // Build 입체 나니키루 4-seat live board & seat inspector HTML
+    const tableSnap = isTableMode ? buildStudioTableSnapshot(state) : null;
+    const appPrefs = isTableMode ? loadTableAppearance() : null;
+    const darkTheme = document.documentElement.dataset.theme !== 'light';
+    const stageLook =
+      isTableMode && appPrefs
+        ? computeStageAppearanceStyling(appPrefs, tablePreviewKind === '3d', darkTheme)
+        : null;
+
+    const relSeats = [
+      { rel: 0, role: '나' },
+      { rel: 1, role: '하가' },
+      { rel: 2, role: '대면' },
+      { rel: 3, role: '상가' },
+    ];
+    const targetRiverHtml = state.rivers[targetSeat]
+      .filter((r) => !r.claimed)
+      .map(
+        (r, rIdx) => `
+          <button type="button" class="st-river-edit-btn" data-st-rm-river="${rIdx}" title="클릭하면 ${tileNameKo(r.tile)} 버림패 제거">
+            ${renderTileSvg(r.tile, 'sm', r.tsumogiri ? 'is-tsumogiri' : '')}
+          </button>
+        `,
+      )
+      .join('');
+    const targetMeldsHtml = targetMelds
+      .map(
+        (m, idx) => `
+        <button type="button" class="st-meld-btn" data-st-target-meld-idx="${idx}" title="클릭하면 이 후로 블럭 제거">
+          ${renderMeldBlockHtml(m, targetSeat, 'ml', { revealed: true, isOwner: targetIsSelf })}
+        </button>
+      `,
+      )
+      .join('');
+
+    const fullTableSectionHtml =
+      isTableMode && tableSnap && stageLook
+        ? `
+        <div class="st-full-table-wrap">
+          <div class="st-ft-board-col">
+            <div class="st-ft-board-head">
+              <b>실시간 4인 입체 탁자 미리보기</b>
+              <div style="display:flex;gap:6px;align-items:center">
+                <div class="mp-seg-group">
+                  <button type="button" class="mp-seg-btn ${tablePreviewKind === '2d' ? 'is-active' : ''}" data-st-tview="2d">2D 탁자</button>
+                  <button type="button" class="mp-seg-btn ${tablePreviewKind === '3d' ? 'is-active' : ''}" data-st-tview="3d">3D 입체</button>
+                </div>
+                <button type="button" class="mp-btn mp-btn-sm" id="st-rand-table-btn">랜덤 입체 국면</button>
+              </div>
+            </div>
+            <div class="st-ft-stage pr-play-stage ${tablePreviewKind === '3d' ? 'is-3d is-tilt-3d' : 'is-2d'}" id="st-ft-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
+              ${
+                tablePreviewKind === '3d'
+                  ? `<canvas id="st-3d-canvas" class="mcr-3d-canvas"></canvas>`
+                  : renderMcrBoard2DHtml(tableSnap, {
+                      showTsumogiri: true,
+                      revealAllHands: false,
+                      showNicknames: true,
+                      outerStyleAttr: stageLook.outerStyleAttr,
+                    })
+              }
+            </div>
+          </div>
+
+          <div class="st-ft-seat-col">
+            <div class="st-seat-tabs" role="tablist" aria-label="편집할 좌석 선택">
+              ${relSeats
+                .map(({ rel, role }) => {
+                  const abs = (state.viewerSeat + rel) % 4;
+                  const active = abs === targetSeat;
+                  return `<button type="button" class="st-seat-tab ${active ? 'is-active' : ''}" data-st-edit-seat="${abs}">
+                    <b>${role}</b>
+                    <span>${WIND_NAMES_KO[abs]}가</span>
+                    <small>버림 ${state.rivers[abs].length} · 화${state.flowers[abs].length}</small>
+                  </button>`;
+                })
+                .join('')}
+            </div>
+
+            <div class="st-seat-inspector">
+              <div class="st-si-row">
+                <label class="st-mini-sel">점수
+                  <input type="number" id="st-seat-score" step="1" value="${state.scores[targetSeat]}" />
+                </label>
+                <div class="st-mini-sel">
+                  <span>화패</span>
+                  <button type="button" class="mp-btn mp-btn-xs" id="st-fl-dec">−</button>
+                  <b>${state.flowers[targetSeat].length}</b>
+                  <button type="button" class="mp-btn mp-btn-xs" id="st-fl-inc">+</button>
+                </div>
+                <label class="st-mini-sel">순목
+                  <input type="number" id="st-turn-num" min="1" max="30" value="${state.turnNumber}" />
+                </label>
+                <button type="button" class="mp-btn mp-btn-xs" id="st-clear-seat-river" title="이 좌석 버림패 비우기">버림패 비우기</button>
+              </div>
+
+              <div class="st-si-block">
+                <div class="st-si-lbl">
+                  <span>${WIND_NAMES_KO[targetSeat]}가 버림패 (${state.rivers[targetSeat].length}/24) · 클릭 시 삭제</span>
+                  <label class="st-tsumo-chk"><input type="checkbox" id="st-river-tsumo" ${riverTsumogiri ? 'checked' : ''} /><span>쯔모기리</span></label>
+                </div>
+                <div class="st-si-river-tiles">${targetRiverHtml || '<span class="mp-sub">아래 팔레트에서 「버림패 추가」로 버림패를 놓아 보세요.</span>'}</div>
+              </div>
+
+              <div class="st-si-block">
+                <div class="st-si-lbl"><span>${WIND_NAMES_KO[targetSeat]}가 후로 (${targetMelds.length}/4) · 클릭 시 삭제</span></div>
+                <div class="st-si-melds">${targetMeldsHtml || '<span class="mp-sub">후로 없음 (치 · 퐁 · 암공 추가 가능)</span>'}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `
+        : '';
+
     overlay.innerHTML = `
-      <div class="mp-modal mp-studio-dialog">
+      <div class="mp-modal mp-studio-dialog ${isTableMode ? 'is-full-table' : ''}">
         <div class="mp-modal-head">
           <div>
-            <h3>국면 스튜디오 · 자유 편집 · 이어치기</h3>
-            <p class="mp-sub" style="margin:3px 0 0">손패를 자유롭게 구성하거나 한 수씩 이어치며 MCR 8점 어시스트와 다중 딥러닝 AI 추천을 비교해 보세요.</p>
+            <h3>국면 스튜디오 · 평면 · 입체 나니키루 · 이어치기</h3>
+            <p class="mp-sub" style="margin:3px 0 0">평면 손패 편집과 4인 입체 나니키루 국면 생성, What-If 이어치기, 다중 딥러닝 AI 비교를 한 곳에서 할 수 있어요.</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
-            <button type="button" class="mp-btn mp-btn-sm" id="st-nanikiru-btn">나니키루 PNG</button>
+            <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="st-nanikiru-btn">${isTableMode ? '입체 나니키루 PNG' : '나니키루 PNG'}</button>
             <button type="button" class="mp-btn mp-btn-sm" id="st-close-btn">닫기</button>
           </div>
         </div>
 
         <div class="st-top-bar">
           <div class="mp-seg-group">
-            <button type="button" class="mp-seg-btn ${mode === 'edit' ? 'is-active' : ''}" data-st-mode="edit">자유 편집 · 국면 생성</button>
+            <button type="button" class="mp-seg-btn ${mode === 'edit' ? 'is-active' : ''}" data-st-mode="edit">평면 나니키루</button>
+            <button type="button" class="mp-seg-btn ${mode === 'table3d' ? 'is-active' : ''}" data-st-mode="table3d">입체 나니키루 (4인 탁자)</button>
             <button type="button" class="mp-seg-btn ${mode === 'playthrough' ? 'is-active' : ''}" data-st-mode="playthrough">이어치기 (What-If)</button>
           </div>
 
@@ -660,14 +981,16 @@ export function openScenarioStudioModal(options: {
             <label class="st-mini-sel">남은 패
               <input type="number" id="st-wall-rem" min="0" max="92" value="${state.wallRemaining}" />
             </label>
-            <button type="button" class="mp-btn mp-btn-sm" id="st-random-btn">랜덤 14장</button>
+            <button type="button" class="mp-btn mp-btn-sm" id="st-random-btn">${isTableMode ? '랜덤 입체' : '랜덤 14장'}</button>
             <button type="button" class="mp-btn mp-btn-sm" id="st-reset-btn">초기 복원</button>
           </div>
         </div>
 
+        ${fullTableSectionHtml}
+
         <div class="st-hand-stage">
           <div class="st-hand-meta">
-            <span><b>${WIND_CHARS[state.roundWind]}${state.roundNumber}국 ${state.turnNumber}순</b> · 자풍 ${WIND_NAMES_KO[state.viewerSeat]}가 · 손패 <b>${state.hand.length}/${expected14}장</b></span>
+            <span><b>${WIND_CHARS[state.roundWind]}${state.roundNumber}국 ${state.turnNumber}순</b> · 자풍 ${WIND_NAMES_KO[state.viewerSeat]}가 · 내 손패 <b>${state.hand.length}/${expected14}장</b></span>
             <span class="mp-sub">${
               mode === 'playthrough'
                 ? '손패의 패를 클릭하면 타패하고 다음 순을 이어서 칩니다.'
@@ -681,22 +1004,31 @@ export function openScenarioStudioModal(options: {
           </div>
 
           ${
-            selfRiverHtml
+            !isTableMode && selfRiverHtml
               ? `<div class="st-river-strip"><span class="st-river-lbl">내 버림패</span><div class="st-river-tiles">${selfRiverHtml}</div></div>`
               : ''
           }
         </div>
 
         ${
-          mode === 'edit'
+          mode === 'edit' || mode === 'table3d'
             ? `
           <div class="st-palette-card">
             <div class="st-pal-head">
               <div class="mp-seg-group">
-                <button type="button" class="mp-seg-btn ${addMode === 'hand' ? 'is-active' : ''}" data-st-add="hand">손패 추가</button>
-                <button type="button" class="mp-seg-btn ${addMode === 'chi' ? 'is-active' : ''}" data-st-add="chi">치 (3연속)</button>
-                <button type="button" class="mp-seg-btn ${addMode === 'pon' ? 'is-active' : ''}" data-st-add="pon">퐁 (3장)</button>
-                <button type="button" class="mp-seg-btn ${addMode === 'ankan' ? 'is-active' : ''}" data-st-add="ankan">암공 (4장)</button>
+                ${
+                  !isTableMode || targetIsSelf
+                    ? `<button type="button" class="mp-seg-btn ${addMode === 'hand' ? 'is-active' : ''}" data-st-add="hand">내 손패 추가</button>`
+                    : ''
+                }
+                ${
+                  isTableMode
+                    ? `<button type="button" class="mp-seg-btn ${addMode === 'river' ? 'is-active' : ''}" data-st-add="river">${WIND_NAMES_KO[targetSeat]}가 버림패 추가</button>`
+                    : ''
+                }
+                <button type="button" class="mp-seg-btn ${addMode === 'chi' ? 'is-active' : ''}" data-st-add="chi">${isTableMode ? `${WIND_NAMES_KO[targetSeat]} ` : ''}치 (3연속)</button>
+                <button type="button" class="mp-seg-btn ${addMode === 'pon' ? 'is-active' : ''}" data-st-add="pon">${isTableMode ? `${WIND_NAMES_KO[targetSeat]} ` : ''}퐁 (3장)</button>
+                <button type="button" class="mp-seg-btn ${addMode === 'ankan' ? 'is-active' : ''}" data-st-add="ankan">${isTableMode ? `${WIND_NAMES_KO[targetSeat]} ` : ''}암공 (4장)</button>
               </div>
               <div style="display:flex;gap:6px">
                 <button type="button" class="mp-btn mp-btn-sm" id="st-sort-btn">정렬</button>
@@ -739,17 +1071,138 @@ export function openScenarioStudioModal(options: {
       </div>
     `;
 
+    // Mount live 2D / 3D tabletop renderer in 입체 나니키루 mode
+    disposePreviewRenderers();
+    if (isTableMode && tableSnap) {
+      if (tablePreviewKind === '3d') {
+        const cv = overlay.querySelector<HTMLCanvasElement>('#st-3d-canvas');
+        if (cv) {
+          renderer3d = new McrTable3DRenderer(cv);
+          const activeImg = appPrefs ? getActiveCustomMatItem(appPrefs) : null;
+          if (appPrefs) {
+            renderer3d.setThemes(
+              appPrefs.matTheme,
+              appPrefs.backTheme,
+              activeImg ? '' : appPrefs.customMatColor,
+              appPrefs.customBackColor,
+              activeImg?.dataUrl || '',
+              appPrefs.customSurroundColor,
+              activeImg?.avgColor || '',
+              darkTheme,
+            );
+          }
+          renderer3d.render(tableSnap);
+          ro3d = new ResizeObserver(() => renderer3d?.render(tableSnap));
+          ro3d.observe(cv);
+        }
+      } else {
+        const stageEl = overlay.querySelector<HTMLElement>('#st-ft-stage');
+        if (stageEl) {
+          cleanup2dScaler = attachBoard2DScaler(stageEl);
+        }
+      }
+    }
+
     // Bind events
     overlay.querySelector('#st-close-btn')?.addEventListener('click', close);
     overlay.querySelectorAll<HTMLButtonElement>('[data-st-mode]').forEach((b) => {
       b.addEventListener('click', () => {
-        mode = b.dataset.stMode as 'edit' | 'playthrough';
+        const nextMode = b.dataset.stMode as 'edit' | 'table3d' | 'playthrough';
+        mode = nextMode;
+        if (mode === 'table3d') {
+          editSeatIdx = state.viewerSeat;
+          if (addMode === 'hand') addMode = 'river';
+        } else if (mode === 'edit' && addMode === 'river') {
+          addMode = 'hand';
+        }
         render();
       });
     });
+    overlay.querySelectorAll<HTMLButtonElement>('[data-st-tview]').forEach((b) => {
+      b.addEventListener('click', () => {
+        tablePreviewKind = b.dataset.stTview === '3d' ? '3d' : '2d';
+        render();
+      });
+    });
+    overlay.querySelectorAll<HTMLButtonElement>('[data-st-edit-seat]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const s = Number(b.dataset.stEditSeat);
+        if (!Number.isNaN(s)) {
+          editSeatIdx = s;
+          if (editSeatIdx !== state.viewerSeat && addMode === 'hand') addMode = 'river';
+          render();
+        }
+      });
+    });
+    overlay.querySelector<HTMLInputElement>('#st-seat-score')?.addEventListener('change', (e) => {
+      state.scores[targetSeat] = Number((e.target as HTMLInputElement).value) || 0;
+      render();
+    });
+    overlay.querySelector('#st-fl-dec')?.addEventListener('click', () => {
+      if (state.flowers[targetSeat].length > 0) {
+        state.flowers[targetSeat].pop();
+        invalidateEval();
+        render();
+      }
+    });
+    overlay.querySelector('#st-fl-inc')?.addEventListener('click', () => {
+      if (state.flowers[targetSeat].length < 8) {
+        const usedFl = new Set(state.flowers.flat());
+        let nextFl = TileId.F0;
+        for (let i = 0; i < 8; i++) {
+          if (!usedFl.has(TileId.F0 + i)) {
+            nextFl = TileId.F0 + i;
+            break;
+          }
+        }
+        state.flowers[targetSeat].push(nextFl);
+        invalidateEval();
+        render();
+      }
+    });
+    overlay.querySelector<HTMLInputElement>('#st-turn-num')?.addEventListener('change', (e) => {
+      state.turnNumber = Math.max(1, Math.min(30, Number((e.target as HTMLInputElement).value) || 1));
+      render();
+    });
+    overlay.querySelector('#st-clear-seat-river')?.addEventListener('click', () => {
+      state.rivers[targetSeat] = [];
+      invalidateEval();
+      render();
+    });
+    overlay.querySelector<HTMLInputElement>('#st-river-tsumo')?.addEventListener('change', (e) => {
+      riverTsumogiri = (e.target as HTMLInputElement).checked;
+    });
+    overlay.querySelectorAll<HTMLButtonElement>('[data-st-rm-river]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const idx = Number(b.dataset.stRmRiver);
+        if (!Number.isNaN(idx)) {
+          state.rivers[targetSeat].splice(idx, 1);
+          invalidateEval();
+          render();
+        }
+      });
+    });
+    overlay.querySelectorAll<HTMLButtonElement>('[data-st-target-meld-idx]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const idx = Number(b.dataset.stTargetMeldIdx);
+        if (!Number.isNaN(idx)) {
+          state.melds[targetSeat].splice(idx, 1);
+          invalidateEval();
+          render();
+        }
+      });
+    });
+    overlay.querySelector('#st-rand-table-btn')?.addEventListener('click', () => {
+      undoStack = [];
+      const fresh = createRandomFullTableSeed(state.roundWind, state.viewerSeat);
+      state = cloneStudioState({ ...fresh, roundEvents: [] });
+      editSeatIdx = state.viewerSeat;
+      invalidateEval();
+      render();
+    });
     overlay.querySelectorAll<HTMLButtonElement>('[data-st-add]').forEach((b) => {
       b.addEventListener('click', () => {
-        addMode = b.dataset.stAdd as 'hand' | 'chi' | 'pon' | 'ankan';
+        addMode = b.dataset.stAdd as 'hand' | 'river' | 'chi' | 'pon' | 'ankan';
         render();
       });
     });
@@ -778,10 +1231,14 @@ export function openScenarioStudioModal(options: {
     });
     overlay.querySelector('#st-random-btn')?.addEventListener('click', () => {
       undoStack = [];
-      const fresh = createBlankStudioSeed();
+      const fresh =
+        mode === 'table3d'
+          ? createRandomFullTableSeed(state.roundWind, state.viewerSeat)
+          : createBlankStudioSeed();
       fresh.roundWind = state.roundWind;
       fresh.viewerSeat = state.viewerSeat;
       state = cloneStudioState({ ...fresh, roundEvents: [] });
+      editSeatIdx = state.viewerSeat;
       invalidateEval();
       render();
     });
@@ -840,18 +1297,20 @@ export function openScenarioStudioModal(options: {
       });
     });
 
-    // Palette tile click: add tile or meld
+    // Palette tile click: add tile to hand / seat river / seat meld
     overlay.querySelectorAll<HTMLButtonElement>('[data-st-pal]').forEach((b) => {
       b.addEventListener('click', () => {
         const t = Number(b.dataset.stPal);
         if (Number.isNaN(t)) return;
-        const fromSeat = (state.viewerSeat + 3) % 4;
+        const fromSeat = (targetSeat + 3) % 4;
         if (addMode === 'hand') {
           state.hand.push(t);
           state.hand = sortTileIds(state.hand);
           state.drawnTile = state.hand[state.hand.length - 1] ?? null;
+        } else if (addMode === 'river') {
+          state.rivers[targetSeat].push({ tile: t, tsumogiri: riverTsumogiri });
         } else if (addMode === 'chi') {
-          state.melds[state.viewerSeat].push({
+          state.melds[targetSeat].push({
             type: 'chi',
             tiles: [t, t + 1, t + 2],
             firstTile: t,
@@ -859,7 +1318,7 @@ export function openScenarioStudioModal(options: {
             fromSeat,
           });
         } else if (addMode === 'pon') {
-          state.melds[state.viewerSeat].push({
+          state.melds[targetSeat].push({
             type: 'pon',
             tiles: [t, t, t],
             firstTile: t,
@@ -867,12 +1326,12 @@ export function openScenarioStudioModal(options: {
             fromSeat,
           });
         } else if (addMode === 'ankan') {
-          state.melds[state.viewerSeat].push({
+          state.melds[targetSeat].push({
             type: 'ankan',
             tiles: [t, t, t, t],
             firstTile: t,
             calledTile: t,
-            fromSeat: state.viewerSeat,
+            fromSeat: targetSeat,
           });
         }
         invalidateEval();
@@ -943,7 +1402,9 @@ export function openScenarioStudioModal(options: {
         hasDrawn: isFull14,
         models: modelsForImg,
       };
-      openMcrNanikiruModal(snapForImg);
+      const defaultLayout: McrNanikiruLayout =
+        mode === 'table3d' ? (tablePreviewKind === '3d' ? 'table3d' : 'table2d') : 'flat';
+      openMcrNanikiruModal(snapForImg, undefined, defaultLayout);
     });
   };
 
