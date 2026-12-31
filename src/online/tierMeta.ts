@@ -71,7 +71,7 @@ export const TIER_LADDER: readonly TierDefinition[] = [
   { code: 'diamond_1', index: 14, group: 'diamond', labelKo: '다이아 I', shortKo: '다이아1', kanji: '豪', stars: 3, minRating: 2500, demoteBelow: 2475, color: '#4338ca', accentColor: '#e0e7ff' },
 
   { code: 'master', index: 15, group: 'master', labelKo: '마스터', shortKo: '마스터', kanji: '傑', stars: 4, minRating: 2600, demoteBelow: 2575, color: '#9333ea', accentColor: '#e9d5ff' },
-  { code: 'grandmaster', index: 16, group: 'grandmaster', labelKo: '작성 (GM)', shortKo: '작성', kanji: '聖', stars: 5, minRating: 2800, demoteBelow: 2760, color: '#dc2626', accentColor: '#fde047' },
+  { code: 'grandmaster', index: 16, group: 'grandmaster', labelKo: '연주 (宴主)', shortKo: '연주', kanji: '宴', stars: 5, minRating: 2800, demoteBelow: 2760, color: '#dc2626', accentColor: '#fde047' },
 ] as const;
 
 export const TIER_MAP = new Map<TierCode, TierDefinition>(
@@ -139,16 +139,21 @@ export function computeTierProgress(rating: number, tierCode?: string | null): {
   };
 }
 
-/** Crisp inline SVG tier emblem inspired by Mahjong Soul crest badges */
+/** Crisp inline SVG tier emblem with engraved Roman numeral division plaque (`III`, `II`, `I`) */
 export function renderTierEmblemSvg(tierCode: string | undefined | null, size = 44): string {
   const t = getTierByCode(tierCode);
-  const starsHtml =
-    t.stars <= 3
-      ? Array.from({ length: t.stars }, (_, i) => {
-          const cx = 32 + (i - (t.stars - 1) / 2) * 11;
-          return `<circle cx="${cx}" cy="54" r="3.4" fill="${t.accentColor}" stroke="#0f172a" stroke-width="1.2"/>`;
-        }).join('')
-      : `<polygon points="32,48 34.4,53 40,53.6 35.8,57.2 37,62.4 32,59.5 27,62.4 28.2,57.2 24,53.6 29.6,53" fill="${t.accentColor}" stroke="#0f172a" stroke-width="1.2"/>`;
+  const romanLabel =
+    t.code.endsWith('_3') ? 'III' : t.code.endsWith('_2') ? 'II' : t.code.endsWith('_1') ? 'I' : '';
+
+  const bottomBadgeHtml = romanLabel
+    ? `<rect x="17" y="45" width="30" height="14" rx="4.5" fill="#0b1220" stroke="${t.accentColor}" stroke-width="1.4"/>
+       <text x="32" y="55.4" text-anchor="middle" fill="${t.accentColor}" font-size="10.5" font-weight="900" letter-spacing="0.6" font-family="'Noto Serif KR', Georgia, serif">${romanLabel}</text>`
+    : t.code === 'grandmaster'
+      ? `<rect x="19" y="45" width="26" height="14.5" rx="4.5" fill="#2b0909" stroke="${t.accentColor}" stroke-width="1.5"/>
+         <text x="32" y="55.8" text-anchor="middle" fill="${t.accentColor}" font-size="10.5" font-weight="900" font-family="'Noto Serif KR', 'Malgun Gothic', serif">主</text>`
+      : `<polygon points="32,45.5 38.5,52.5 32,59.5 25.5,52.5" fill="#170d2e" stroke="${t.accentColor}" stroke-width="1.4"/>
+         <polygon points="32,49 35,52.5 32,56 29,52.5" fill="${t.accentColor}"/>`;
+
   return `<svg class="mp-tier-emblem" width="${size}" height="${size}" viewBox="0 0 64 64" aria-label="${t.labelKo}">
     <defs>
       <linearGradient id="tg-${t.code}" x1="0" y1="0" x2="1" y2="1">
@@ -157,9 +162,9 @@ export function renderTierEmblemSvg(tierCode: string | undefined | null, size = 
         <stop offset="100%" stop-color="#0f172a"/>
       </linearGradient>
     </defs>
-    <polygon points="32,4 56,16 56,42 32,58 8,42 8,16" fill="url(#tg-${t.code})" stroke="${t.accentColor}" stroke-width="2.4" stroke-linejoin="round"/>
-    <polygon points="32,10 50,20 50,39 32,51 14,39 14,20" fill="rgba(10,15,28,0.48)" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
-    <text x="32" y="37" text-anchor="middle" fill="#ffffff" font-size="22" font-weight="900" font-family="'Noto Serif KR', 'Malgun Gothic', serif">${t.kanji}</text>
-    ${starsHtml}
+    <polygon points="32,3 56,15 56,41 32,57 8,41 8,15" fill="url(#tg-${t.code})" stroke="${t.accentColor}" stroke-width="2.4" stroke-linejoin="round"/>
+    <polygon points="32,9 50,19 50,38 32,50 14,38 14,19" fill="rgba(10,15,28,0.48)" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+    <text x="32" y="35" text-anchor="middle" fill="#ffffff" font-size="21" font-weight="900" font-family="'Noto Serif KR', 'Malgun Gothic', serif">${t.kanji}</text>
+    ${bottomBadgeHtml}
   </svg>`;
 }

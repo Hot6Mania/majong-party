@@ -256,29 +256,48 @@ export class PondRippleCanvas {
   }
 
   private handlePointerMove(e: PointerEvent): void {
-    if (e.pointerType === 'touch') return;
+    const isPressed = (e.buttons & 1) !== 0 || e.pointerType === 'touch';
     const now = performance.now();
-    if (now - this.lastTrailAt < 48) return;
+    const minIntervalMs = isPressed ? 42 : 420;
+    if (now - this.lastTrailAt < minIntervalMs) return;
+
     const hostRect = this.host.getBoundingClientRect();
     const x = e.clientX - hostRect.left;
     const y = e.clientY - hostRect.top;
     const dist = Math.hypot(x - this.lastTrailX, y - this.lastTrailY);
-    if (dist < 18) return;
+    const minDistPx = isPressed ? 16 : 110;
+    if (dist < minDistPx) return;
+
     this.lastTrailX = x;
     this.lastTrailY = y;
     this.lastTrailAt = now;
 
     const light = this.isLightTheme();
-    this.addWave({
-      x,
-      y,
-      maxR: 64 + Math.random() * 34,
-      durationMs: 1150 + Math.random() * 340,
-      crestWidth: 10,
-      colorRgb: light ? '34, 132, 148' : '176, 238, 242',
-      peakAlpha: light ? 0.28 : 0.3,
-      harmonics: 2,
-    });
+    if (isPressed) {
+      // Holding click / touch drag: lively water-surface wake ripples
+      this.addWave({
+        x,
+        y,
+        maxR: 76 + Math.random() * 42,
+        durationMs: 1250 + Math.random() * 380,
+        crestWidth: 12,
+        colorRgb: light ? '26, 132, 148' : '192, 244, 246',
+        peakAlpha: light ? 0.36 : 0.42,
+        harmonics: 3,
+      });
+    } else {
+      // Passive hover: rare, whisper-soft surface ripple so still water stays serene
+      this.addWave({
+        x,
+        y,
+        maxR: 48 + Math.random() * 26,
+        durationMs: 1050 + Math.random() * 260,
+        crestWidth: 8,
+        colorRgb: light ? '34, 132, 148' : '168, 232, 238',
+        peakAlpha: light ? 0.14 : 0.16,
+        harmonics: 1,
+      });
+    }
   }
 
   private handlePointerDown(e: PointerEvent): void {

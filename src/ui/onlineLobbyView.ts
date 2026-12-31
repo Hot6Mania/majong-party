@@ -875,9 +875,9 @@ export class OnlineLobbyController {
           <section class="ol-rule-card is-wide">
             <div class="ol-rule-sec-head">
               <h4>6. 등급(티어) 기준표 &amp; 강등 완충 시스템</h4>
-              <span class="mp-pill">승급 즉시 반영 · 강등 25R 완충 (작성 40R)</span>
+              <span class="mp-pill">승급 즉시 반영 · 강등 25R 완충 (연주 40R)</span>
             </div>
-            <p class="mp-sub" style="margin:0 0 10px">승급 기준 레이팅에 도달하면 즉시 승급하며, 승급 직후 1~2판 패배로 바로 떨어지지 않도록 <b>25 R(작성 40 R) 강등 보호 구간</b>이 적용됩니다.</p>
+            <p class="mp-sub" style="margin:0 0 10px">승급 기준 레이팅에 도달하면 즉시 승급하며, 승급 직후 1~2판 패배로 바로 떨어지지 않도록 <b>25 R(연주 40 R) 강등 보호 구간</b>이 적용됩니다.</p>
             <div class="ol-tier-grid">
               ${TIER_LADDER.slice()
                 .reverse()
