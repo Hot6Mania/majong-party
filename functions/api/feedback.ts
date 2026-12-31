@@ -1,0 +1,122 @@
+/**
+ * Cloudflare Pages Function: `/api/feedback`
+ * Relays in-app user feedback & bug reports to Discord:
+ *  - If `env.DISCORD_WEBHOOK_URL` is configured on this Pages project, posts a rich Discord Embed directly.
+ *  - Otherwise relays server-to-server to `https://paipu-api.cnabe.stream/api/feedback` with `[작연 · majong-party]` tag
+ *    so feedback works out-of-the-box with zero CORS errors.
+ */
+
+interface Env {
+  DISCORD_WEBHOOK_URL?: string;
+  FEEDBACK_RELAY_URL?: string;
+}
+
+const CAT_LABELS: Record<string, string> = {
+  bug: '🐛 버그 제보',
+  ui: '🎨 UI 오류',
+  feature: '💡 기능 건의',
+  other: '💬 기타 의견',
+};
+
+const CAT_COLORS: Record<string, number> = {
+  bug: 0xef4444,
+  ui: 0xf59e0b,
+  feature: 0x6366f1,
+  other: 0x10b981,
+};
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+export async function onRequestPost(context: { request: Request; env: Env }): Promise<Response> {
+  try {
+    const raw = (await context.request.json().catch(() => null)) as {
+      category?: string;
+      message?: string;
+      contact?: string;
+      website?: string;
+      meta?: Record<string, string>;
+    } | null;
+
+    if (!raw || typeof raw !== 'object') return json({ ok: false, error: '잘못된 요청 형식입니다.' }, 400);
+    // Honeypot spam filter
+    if (raw.website && String(raw.website).trim().length > 0) return json({ ok: true });
+
+    const category = String(raw.category || 'other').slice(0, 24);
+    const message = String(raw.message || '').trim().slice(0, 1500);
+    const contact = String(raw.contact || '').trim().slice(0, 120);
+    if (message.length < 5) return json({ ok: false, error: '내용을 5자 이상 적어 주세요.' }, 400);
+
+    const meta = raw.meta && typeof raw.meta === 'object' ? raw.meta : {};
+
+    // Option A: Direct Discord Webhook (if configured in Cloudflare Pages env secrets)
+    const webhookUrl = context.env?.DISCORD_WEBHOOK_URL?.trim();
+    if (webhookUrl && webhookUrl.startsWith('https://discord.com/api/webhooks/')) {
+      const fields: Array<{ name: string; value: string; inline?: boolean }> = [];
+      if (contact) fields.push({ name: '연락처', value: contact, inline: true });
+      const metaEntries = Object.entries(meta)
+        .filter(([, v]) => Boolean(v))
+        .slice(0, 8)
+        .map(([k, v]) => `**${k}**: ${String(v).slice(0, 80)}`);
+      if (metaEntries.length > 0) {
+        fields.push({ name: '환경 / 대국 정보', value: metaEntries.join('\n'), inline: false });
+      }
+
+      const discordRes = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: '작연 (雀宴) 피드백',
+          embeds: [
+            {
+              title: `[작연] ${CAT_LABELS[category] ?? '💬 피드백'}`,
+              description: message,
+              color: CAT_COLORS[category] ?? 0x6366f1,
+              fields,
+              footer: { text: 'majong-party.cnabe.stream' },
+              timestamp: new Date().toISOString(),
+            },
+          ],
+        }),
+      });
+      if (!discordRes.ok) {
+        return json({ ok: false, error: '디스코드 전송에 실패했어요.' }, 502);
+      }
+      return json({ ok: true });
+    }
+
+    // Option B: Relay server-to-server to shared cnabe.stream feedback API
+    const relayUrl = context.env?.FEEDBACK_RELAY_URL?.trim() || 'https://paipu-api.cnabe.stream/api/feedback';
+    const relayPayload = {
+      category,
+      message: `[작연 · majong-party]\n${message}`,
+      contact,
+      website: '',
+      meta: {
+        ...meta,
+        view: `majong-party:${meta.view || 'lobby'}`,
+      },
+    };
+    const relayRes = await fetch(relayUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://paipu-review.cnabe.stream',
+      },
+      body: JSON.stringify(relayPayload),
+    });
+    if (!relayRes.ok) {
+      return json({ ok: false, error: '피드백 서버 응답 오류입니다. 잠시 후 다시 시도해 주세요.' }, 502);
+    }
+    return json({ ok: true });
+  } catch {
+    return json({ ok: false, error: '피드백 처리 중 오류가 발생했어요.' }, 500);
+  }
+}

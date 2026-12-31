@@ -1,0 +1,557 @@
+/**
+ * Persistent Heterogeneous Local MCR AI Pool (`LiveMcrAiPool`).
+ *
+ * Allows mixing completely different MCR AI architectures at the same table:
+ *  - Zero-download Built-in Heuristics (3 personalities)
+ *  - IJCAI-2026 ResFused 38x4x9 (kdens3 3x ensemble, kdens-s0, aug-bc-s0, fieldclone-def)
+ *  - MCR-Masters Arthals ResNet20 (60x4x9 + 117-vec)
+ *  - Mars-Dingdang Token Transformer (BC & PPO)
+ *  - Custom user-uploaded `.onnx` / `.npz` models in OPFS Model Vault
+ *  - Optional local Python Botzone HTTP Bridge (http://localhost:8765/act)
+ */
+
+import { tileIdToBotzone, tileIdToBotzoneIdx } from '../mcr/tiles.ts';
+import type {
+  AiCandidateHint,
+  AiDecisionContext,
+  AiDecisionOutput,
+  AiStateEvaluation,
+  McrAiDecisionProvider,
+} from '../session/types.ts';
+import {
+  MCR_MODEL_MAP,
+  type McrAiEngineKind,
+  type McrModelCatalogEntry,
+} from '../storage/mcrModelCatalog.ts';
+import {
+  listVaultModels,
+  loadModelBytesFromVault,
+  resolveModelFileBytes,
+} from '../storage/mcrModelVault.ts';
+import { formatActionLabelKo, logitsToRankedCandidates } from './features/action235.ts';
+import { encodeArthals60 } from './features/arthals60.ts';
+import { encodeCaiest38 } from './features/caiest38.ts';
+import { encodeMarsTokenV2 } from './features/marsTokenV2.ts';
+import { runHeuristicBot } from './engines/heuristicBot.ts';
+
+const BRIDGE_URL_STORAGE_KEY = 'mahjong_party_bridge_url';
+const DEFAULT_BRIDGE_URL = 'http://localhost:8765';
+
+export function getBotzoneBridgeUrl(): string {
+  try {
+    return localStorage.getItem(BRIDGE_URL_STORAGE_KEY) || DEFAULT_BRIDGE_URL;
+  } catch {
+    return DEFAULT_BRIDGE_URL;
+  }
+}
+
+export function setBotzoneBridgeUrl(url: string): void {
+  try {
+    localStorage.setItem(BRIDGE_URL_STORAGE_KEY, url.trim() || DEFAULT_BRIDGE_URL);
+  } catch {
+    // ignore
+  }
+}
+
+interface PendingRpc {
+  resolve: (val: Record<string, unknown>) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+function sigmoid(x: number): number {
+  if (x >= 0) {
+    const z = Math.exp(-x);
+    return 1 / (1 + z);
+  }
+  const z = Math.exp(x);
+  return z / (1 + z);
+}
+
+function softmax5(arr: Float32Array, offset: number): [number, number, number, number, number] {
+  let m = -Infinity;
+  for (let i = 0; i < 5; i++) if (arr[offset + i] > m) m = arr[offset + i];
+  const ex = [0, 0, 0, 0, 0];
+  let sum = 0;
+  for (let i = 0; i < 5; i++) {
+    ex[i] = Math.exp(Math.max(-50, arr[offset + i] - m));
+    sum += ex[i];
+  }
+  return [
+    ex[0] / (sum || 1),
+    ex[1] / (sum || 1),
+    ex[2] / (sum || 1),
+    ex[3] / (sum || 1),
+    ex[4] / (sum || 1),
+  ];
+}
+
+const DEALIN_MODEL_KEY = '__aux_dealin_pc_v2__';
+
+export class LiveMcrAiPool implements McrAiDecisionProvider {
+  private worker: Worker | null = null;
+  private nextId = 1;
+  private pending = new Map<number, PendingRpc>();
+  private loadedKeys = new Set<string>();
+  private loadingPromises = new Map<string, Promise<string[]>>();
+  private customMetaCache = new Map<string, { engine: McrAiEngineKind; vaultKey: string; fileName: string }>();
+  private dealInLoadTried = false;
+  private dealInAvailable = false;
+
+  private ensureWorker(): Worker {
+    if (this.worker) return this.worker;
+    const w = new Worker(new URL('./engines/onnxMcrWorker.ts', import.meta.url), {
+      type: 'module',
+    });
+    w.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
+      const msg = ev.data;
+      const id = Number(msg.id);
+      const p = this.pending.get(id);
+      if (!p) return;
+      clearTimeout(p.timer);
+      this.pending.delete(id);
+      if (msg.ok) p.resolve(msg);
+      else p.reject(new Error(String(msg.error || 'Worker inference error')));
+    };
+    w.onerror = (ev) => {
+      const err = new Error(ev.message || 'ONNX worker crashed');
+      for (const p of this.pending.values()) {
+        clearTimeout(p.timer);
+        p.reject(err);
+      }
+      this.pending.clear();
+      this.loadedKeys.clear();
+      this.worker = null;
+    };
+    this.worker = w;
+    return w;
+  }
+
+  private rpc(
+    payload: Record<string, unknown>,
+    transfer: Transferable[] = [],
+    timeoutMs = 30_000,
+  ): Promise<Record<string, unknown>> {
+    const w = this.ensureWorker();
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) {
+          reject(new Error(`AI worker timeout (${timeoutMs}ms)`));
+        }
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      w.postMessage({ ...payload, id }, transfer);
+    });
+  }
+
+  /** Resolve catalog or custom model files and load into the warm ONNX/NPZ worker */
+  async ensureModelLoaded(modelId: string): Promise<{ loaded: boolean; engine: McrAiEngineKind; providers: string[] }> {
+    const cat = MCR_MODEL_MAP.get(modelId);
+    if (cat?.engine === 'heuristic') {
+      return { loaded: true, engine: 'heuristic', providers: ['ts-heuristic'] };
+    }
+    if (cat?.engine === 'botzone_bridge') {
+      return { loaded: true, engine: 'botzone_bridge', providers: ['http-bridge'] };
+    }
+
+    if (this.loadedKeys.has(modelId)) {
+      const eng = cat?.engine ?? this.customMetaCache.get(modelId)?.engine ?? 'resfused38';
+      return { loaded: true, engine: eng, providers: ['cached'] };
+    }
+
+    const existingPromise = this.loadingPromises.get(modelId);
+    if (existingPromise) {
+      const providers = await existingPromise;
+      const eng = cat?.engine ?? this.customMetaCache.get(modelId)?.engine ?? 'resfused38';
+      return { loaded: true, engine: eng, providers };
+    }
+
+    const loadTask = (async (): Promise<string[]> => {
+      const resolvedFiles: Array<{ bytes: ArrayBuffer; format: 'onnx' | 'npz' }> = [];
+
+      if (cat) {
+        // Try localFiles (ONNX) first, then remoteUrls filenames in Vault (NPZ)
+        for (let i = 0; i < cat.localFiles.length; i++) {
+          let found = await resolveModelFileBytes(cat.localFiles[i]);
+          if (!found && cat.remoteUrls?.[i]) {
+            const npzName = cat.remoteUrls[i].split('/').pop()!;
+            found = await resolveModelFileBytes(npzName);
+          }
+          if (!found) {
+            throw new Error(`모델 파일이 준비되지 않았습니다: ${cat.localFiles[i]}`);
+          }
+          const copy = new Uint8Array(found.bytes.byteLength);
+          copy.set(found.bytes);
+          resolvedFiles.push({ bytes: copy.buffer, format: found.format });
+        }
+      } else {
+        // Custom uploaded model in Vault
+        const all = await listVaultModels();
+        const foundMeta = all.find((m) => m.customModelId === modelId || m.key === modelId);
+        if (!foundMeta) throw new Error(`등록되지 않은 모델: ${modelId}`);
+        const bytes = await loadModelBytesFromVault(foundMeta.key);
+        if (!bytes) throw new Error(`모델 바이트 로드 실패: ${foundMeta.fileName}`);
+        this.customMetaCache.set(modelId, {
+          engine: foundMeta.customEngine ?? 'resfused38',
+          vaultKey: foundMeta.key,
+          fileName: foundMeta.fileName,
+        });
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        resolvedFiles.push({
+          bytes: copy.buffer,
+          format: foundMeta.fileName.endsWith('.npz') ? 'npz' : 'onnx',
+        });
+      }
+
+      const transfers = resolvedFiles.map((f) => f.bytes);
+      const res = await this.rpc(
+        { kind: 'load', modelKey: modelId, files: resolvedFiles },
+        transfers,
+        60_000,
+      );
+      this.loadedKeys.add(modelId);
+      return (res.providers as string[]) ?? ['wasm'];
+    })();
+
+    this.loadingPromises.set(modelId, loadTask);
+    try {
+      const providers = await loadTask;
+      const eng = cat?.engine ?? this.customMetaCache.get(modelId)?.engine ?? 'resfused38';
+      return { loaded: true, engine: eng, providers };
+    } finally {
+      this.loadingPromises.delete(modelId);
+    }
+  }
+
+  private async runBotzoneBridge(ctx: AiDecisionContext): Promise<AiDecisionOutput> {
+    const start = performance.now();
+    const base = getBotzoneBridgeUrl().replace(/\/+$/, '');
+    const resp = await fetch(`${base}/act`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        seat: ctx.seat,
+        roundWind: ctx.roundWind,
+        hand: ctx.hand.map(tileIdToBotzone),
+        phase: ctx.phase,
+        wallRemaining: ctx.wallRemaining,
+        events: ctx.roundEvents,
+        legalActions: ctx.legalActions,
+      }),
+    });
+    if (!resp.ok) throw new Error(`Bridge HTTP ${resp.status}`);
+    const data = (await resp.json()) as { actionIndex?: number };
+    const idx = Math.max(0, Math.min(ctx.legalActions.length - 1, Number(data.actionIndex ?? 0)));
+    const chosen = ctx.legalActions[idx];
+    return {
+      chosen,
+      candidates: [{ action: chosen, label: formatActionLabelKo(chosen), prob: 1 }],
+      latencyMs: performance.now() - start,
+      engineLabel: 'local-botzone-bridge',
+    };
+  }
+
+  async chooseAction(modelId: string, ctx: AiDecisionContext): Promise<AiDecisionOutput> {
+    // Forced single action or Flower/Hu check
+    if (ctx.legalActions.length === 1) {
+      const act = ctx.legalActions[0];
+      return {
+        chosen: act,
+        candidates: [{ action: act, label: formatActionLabelKo(act), prob: 1 }],
+        latencyMs: 0,
+        engineLabel: modelId,
+      };
+    }
+    const flowerAct = ctx.legalActions.find((a) => a.type === 'flower');
+    if (flowerAct) {
+      return {
+        chosen: flowerAct,
+        candidates: [{ action: flowerAct, label: formatActionLabelKo(flowerAct), prob: 1 }],
+        latencyMs: 0,
+        engineLabel: modelId,
+      };
+    }
+
+    const cat: McrModelCatalogEntry | undefined = MCR_MODEL_MAP.get(modelId);
+    if (cat?.engine === 'heuristic') {
+      return runHeuristicBot(modelId, ctx);
+    }
+
+    if (cat?.engine === 'botzone_bridge') {
+      try {
+        return await this.runBotzoneBridge(ctx);
+      } catch {
+        // Clean fallback to tactical heuristic if bridge isn't running
+        const fb = runHeuristicBot('builtin-tactical', ctx);
+        return { ...fb, engineLabel: `${modelId} (브리지 미연결→전술봇 폴백)` };
+      }
+    }
+
+    // Neural model inference in Web Worker
+    const start = performance.now();
+    try {
+      const { engine } = await this.ensureModelLoaded(modelId);
+
+      if (engine === 'resfused38') {
+        const enc = encodeCaiest38(ctx);
+        const obsCopy = new Float32Array(enc.obs);
+        const maskCopy = new Float32Array(enc.mask);
+        const res = await this.rpc(
+          {
+            kind: 'infer_resfused38',
+            modelKey: modelId,
+            obs: obsCopy.buffer,
+            mask: maskCopy.buffer,
+          },
+          [obsCopy.buffer, maskCopy.buffer],
+        );
+        const logits = new Float32Array(res.logits as ArrayBuffer);
+        const candidates = logitsToRankedCandidates(logits, enc.idxToAction);
+        return {
+          chosen: candidates[0]?.action ?? ctx.legalActions[0],
+          candidates,
+          latencyMs: performance.now() - start,
+          engineLabel: modelId,
+        };
+      }
+
+      if (engine === 'arthals60') {
+        const enc = encodeArthals60(ctx);
+        const obsCopy = new Float32Array(enc.obs);
+        const vecCopy = new Float32Array(enc.vec);
+        const maskCopy = new Float32Array(enc.mask);
+        const res = await this.rpc(
+          {
+            kind: 'infer_arthals60',
+            modelKey: modelId,
+            obs: obsCopy.buffer,
+            vec: vecCopy.buffer,
+            mask: maskCopy.buffer,
+          },
+          [obsCopy.buffer, vecCopy.buffer, maskCopy.buffer],
+        );
+        const logits = new Float32Array(res.logits as ArrayBuffer);
+        const candidates = logitsToRankedCandidates(logits, enc.idxToAction);
+        return {
+          chosen: candidates[0]?.action ?? ctx.legalActions[0],
+          candidates,
+          latencyMs: performance.now() - start,
+          engineLabel: modelId,
+        };
+      }
+
+      if (engine === 'mars_token') {
+        const enc = encodeMarsTokenV2(ctx);
+        const fCopy = new Float32Array(enc.features);
+        const fmCopy = new Float32Array(enc.featureMask);
+        const aCopy = new Float32Array(enc.actions);
+        const amCopy = new Float32Array(enc.actionMask);
+        const atmCopy = new Float32Array(enc.actionTokenMask);
+        const res = await this.rpc(
+          {
+            kind: 'infer_mars_token',
+            modelKey: modelId,
+            features: fCopy.buffer,
+            featureMask: fmCopy.buffer,
+            actions: aCopy.buffer,
+            actionMask: amCopy.buffer,
+            actionTokenMask: atmCopy.buffer,
+            numActions: enc.legalActions.length,
+          },
+          [fCopy.buffer, fmCopy.buffer, aCopy.buffer, amCopy.buffer, atmCopy.buffer],
+        );
+        const logits = new Float32Array(res.logits as ArrayBuffer);
+        const valueArr = res.value ? new Float32Array(res.value as ArrayBuffer) : null;
+        const outcomeArr = res.outcome ? new Float32Array(res.outcome as ArrayBuffer) : null;
+        const fanArr = res.fanLogits ? new Float32Array(res.fanLogits as ArrayBuffer) : null;
+        const actOutArr = res.actionOutcome ? new Float32Array(res.actionOutcome as ArrayBuffer) : null;
+        const actFanArr = res.actionFanLogits ? new Float32Array(res.actionFanLogits as ArrayBuffer) : null;
+
+        // Compute softmax probabilities & attach per-candidate EV / win / deal-in / 8-fan / fanBuckets
+        const n = enc.legalActions.length;
+        let maxL = -Infinity;
+        for (let i = 0; i < n; i++) if (logits[i] > maxL) maxL = logits[i];
+        let sumExp = 0;
+        const exps = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          exps[i] = Math.exp(Math.max(-60, logits[i] - maxL));
+          sumExp += exps[i];
+        }
+
+        const handDealIn: Record<number, number> = {};
+        const candidates: AiCandidateHint[] = enc.legalActions.map((act, i) => {
+          const hint: AiCandidateHint = {
+            action: act,
+            label: formatActionLabelKo(act),
+            prob: sumExp > 0 ? exps[i] / sumExp : 1 / Math.max(1, n),
+          };
+          if (actOutArr && i * 4 + 3 < actOutArr.length) {
+            hint.winProb = sigmoid(actOutArr[i * 4 + 0]);
+            hint.dealInProb = sigmoid(actOutArr[i * 4 + 1]);
+            hint.ev = actOutArr[i * 4 + 2] * 64.0;
+            hint.eightFanProb = sigmoid(actOutArr[i * 4 + 3]);
+            if (act.type === 'discard' && act.tile !== undefined && act.tile < 34) {
+              handDealIn[act.tile] = hint.dealInProb;
+            }
+          }
+          if (actFanArr && i * 5 + 4 < actFanArr.length) {
+            hint.fanBuckets = softmax5(actFanArr, i * 5);
+          }
+          return hint;
+        });
+        candidates.sort((a, b) => b.prob - a.prob);
+
+        const stateEval: AiStateEvaluation = {};
+        if (valueArr && valueArr.length > 0) stateEval.valueEv = valueArr[0] * 64.0;
+        if (outcomeArr && outcomeArr.length >= 4) {
+          stateEval.winProb = sigmoid(outcomeArr[0]);
+          stateEval.dealInProb = sigmoid(outcomeArr[1]);
+          if (stateEval.valueEv === undefined) stateEval.valueEv = outcomeArr[2] * 64.0;
+          stateEval.eightFanProb = sigmoid(outcomeArr[3]);
+        }
+        if (fanArr && fanArr.length >= 5) stateEval.fanBuckets = softmax5(fanArr, 0);
+        if (Object.keys(handDealIn).length > 0) {
+          stateEval.handDealIn = handDealIn;
+          stateEval.dealInSource = 'mars_aux';
+        }
+
+        return {
+          chosen: candidates[0]?.action ?? ctx.legalActions[0],
+          candidates,
+          stateEval,
+          latencyMs: performance.now() - start,
+          engineLabel: modelId,
+        };
+      }
+    } catch (err) {
+      console.warn(`[LiveMcrAiPool] ${modelId} fallback to builtin-tactical:`, err);
+    }
+
+    const fb = runHeuristicBot('builtin-tactical', ctx);
+    return { ...fb, engineLabel: `${modelId} · 설치 전 전술 봇 대체` };
+  }
+
+  /** Lazily load Dannibal DealIn-PC-V2 (12.3M-pair calibrated 8-fan Ron deal-in predictor) */
+  async ensureDealInModelLoaded(): Promise<boolean> {
+    if (this.dealInAvailable) return true;
+    if (this.dealInLoadTried) return false;
+    this.dealInLoadTried = true;
+    try {
+      const found = await resolveModelFileBytes('dealin_pc_v2.fp16.onnx');
+      if (!found) return false;
+      const copy = new Uint8Array(found.bytes.byteLength);
+      copy.set(found.bytes);
+      await this.rpc(
+        { kind: 'load', modelKey: DEALIN_MODEL_KEY, files: [{ bytes: copy.buffer, format: 'onnx' }] },
+        [copy.buffer],
+        60_000,
+      );
+      this.loadedKeys.add(DEALIN_MODEL_KEY);
+      this.dealInAvailable = true;
+      return true;
+    } catch (err) {
+      console.warn('[LiveMcrAiPool] DealIn-PC-V2 load skipped:', err);
+      return false;
+    }
+  }
+
+  /** Predict exact 8-fan Ron deal-in probability for every unique discardable tile in hand */
+  async predictHandDealIn(ctx: AiDecisionContext): Promise<Record<number, number> | null> {
+    const discardTiles = Array.from(
+      new Set(
+        ctx.legalActions
+          .filter((a) => a.type === 'discard' && a.tile !== undefined && a.tile < 34)
+          .map((a) => a.tile!),
+      ),
+    );
+    if (discardTiles.length === 0) return null;
+    const ready = await this.ensureDealInModelLoaded();
+    if (!ready) return null;
+
+    const enc38 = encodeCaiest38(ctx);
+    const B = discardTiles.length;
+    const planeStride = 36; // 4 * 9
+    const sampleStride = 39 * planeStride;
+    const obsBatch = new Float32Array(B * sampleStride);
+
+    for (let bi = 0; bi < B; bi++) {
+      const base = bi * sampleStride;
+      obsBatch.set(enc38.obs, base);
+      const bzIdx = tileIdToBotzoneIdx(discardTiles[bi]);
+      const row = Math.floor(bzIdx / 9);
+      const col = bzIdx % 9;
+      if (row >= 0 && row < 4 && col >= 0 && col < 9) {
+        obsBatch[base + 38 * planeStride + row * 9 + col] = 1.0;
+      }
+    }
+
+    const res = await this.rpc(
+      { kind: 'infer_dealin_pc_v2', modelKey: DEALIN_MODEL_KEY, obsBatch: obsBatch.buffer, batchSize: B },
+      [obsBatch.buffer],
+    );
+    const probs = new Float32Array(res.probs as ArrayBuffer);
+    const out: Record<number, number> = {};
+    for (let bi = 0; bi < B; bi++) {
+      out[discardTiles[bi]] = Math.max(0, Math.min(1, probs[bi]));
+    }
+    return out;
+  }
+
+  /** Combined live assist & review evaluator: runs coach model + overlays calibrated DealIn-PC-V2! */
+  async evaluateForAssist(
+    modelId: string | null,
+    ctx: AiDecisionContext,
+    wantDealIn: boolean,
+  ): Promise<AiDecisionOutput | null> {
+    let out: AiDecisionOutput | null = null;
+    if (modelId) {
+      out = await this.chooseAction(modelId, ctx);
+    }
+    if (wantDealIn && ctx.phase === 'turn') {
+      try {
+        const pcDealIn = await this.predictHandDealIn(ctx);
+        if (pcDealIn) {
+          if (!out) {
+            out = {
+              chosen: ctx.legalActions[0],
+              candidates: [],
+              stateEval: { handDealIn: pcDealIn, dealInSource: 'dealin_pc_v2' },
+              latencyMs: 0,
+              engineLabel: 'dealin-pc-v2',
+            };
+          } else {
+            out.stateEval = {
+              ...(out.stateEval ?? {}),
+              handDealIn: pcDealIn,
+              dealInSource: 'dealin_pc_v2',
+            };
+            for (const c of out.candidates) {
+              if (c.action.type === 'discard' && c.action.tile !== undefined && pcDealIn[c.action.tile] !== undefined) {
+                c.dealInProb = pcDealIn[c.action.tile];
+              }
+            }
+          }
+        }
+      } catch {
+        // Keep Mars aux deal-in if DealIn-PC-V2 fails
+      }
+    }
+    return out;
+  }
+
+  dispose(): void {
+    if (this.worker) {
+      this.worker.terminate();
+      this.worker = null;
+    }
+    for (const p of this.pending.values()) {
+      clearTimeout(p.timer);
+      p.reject(new Error('Pool disposed'));
+    }
+    this.pending.clear();
+    this.loadedKeys.clear();
+    this.loadingPromises.clear();
+  }
+}

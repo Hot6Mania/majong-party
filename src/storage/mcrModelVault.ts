@@ -1,0 +1,259 @@
+/**
+ * Local-First Model Vault (OPFS primary + IndexedDB fallback).
+ * Stores downloaded or user-uploaded `.onnx` / `.npz` MCR model weights persistently
+ * inside the browser, plus checks pre-prepared `/models/<filename>` static files.
+ */
+
+import type { McrAiEngineKind, McrModelCatalogEntry } from './mcrModelCatalog.ts';
+
+const IDB_NAME = 'mahjong-party-model-vault';
+const IDB_VERSION = 1;
+const META_STORE = 'model_meta';
+const BLOB_STORE = 'model_blobs';
+const OPFS_DIR = 'mahjong-party-models';
+
+export interface StoredModelFileMeta {
+  key: string; // e.g. 'kdens_s0.fp16.onnx' or 'custom:<id>'
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  storedIn: 'opfs' | 'idb';
+  savedAt: number;
+  customModelId?: string;
+  customName?: string;
+  customEngine?: McrAiEngineKind;
+}
+
+function openVaultDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(META_STORE)) {
+        db.createObjectStore(META_STORE, { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains(BLOB_STORE)) {
+        db.createObjectStore(BLOB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function getOpfsDir(): Promise<FileSystemDirectoryHandle | null> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) return null;
+    const root = await navigator.storage.getDirectory();
+    return await root.getDirectoryHandle(OPFS_DIR, { create: true });
+  } catch {
+    return null;
+  }
+}
+
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  try {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const hash = await crypto.subtle.digest('SHA-256', copy.buffer);
+    return Array.from(new Uint8Array(hash))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    return `len:${bytes.byteLength}`;
+  }
+}
+
+export async function saveModelBytesToVault(
+  key: string,
+  fileName: string,
+  bytes: Uint8Array,
+  extra?: { customModelId?: string; customName?: string; customEngine?: McrAiEngineKind },
+): Promise<StoredModelFileMeta> {
+  const hash = await sha256Hex(bytes);
+  let storedIn: 'opfs' | 'idb' = 'idb';
+
+  const opfsDir = await getOpfsDir();
+  if (opfsDir) {
+    try {
+      const safeName = key.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const fh = await opfsDir.getFileHandle(safeName, { create: true });
+      const writable = await fh.createWritable();
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      await writable.write(copy.buffer);
+      await writable.close();
+      storedIn = 'opfs';
+    } catch {
+      storedIn = 'idb';
+    }
+  }
+
+  const db = await openVaultDb();
+  const meta: StoredModelFileMeta = {
+    key,
+    fileName,
+    sizeBytes: bytes.byteLength,
+    sha256: hash,
+    storedIn,
+    savedAt: Date.now(),
+    ...extra,
+  };
+
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([META_STORE, BLOB_STORE], 'readwrite');
+    tx.objectStore(META_STORE).put(meta);
+    if (storedIn === 'idb') {
+      tx.objectStore(BLOB_STORE).put(bytes, key);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+
+  return meta;
+}
+
+export async function loadModelBytesFromVault(key: string): Promise<Uint8Array | null> {
+  if (typeof indexedDB === 'undefined') return null;
+  const db = await openVaultDb();
+  const meta = await new Promise<StoredModelFileMeta | undefined>((resolve, reject) => {
+    const tx = db.transaction(META_STORE, 'readonly');
+    const req = tx.objectStore(META_STORE).get(key);
+    req.onsuccess = () => resolve(req.result as StoredModelFileMeta | undefined);
+    req.onerror = () => reject(req.error);
+  });
+  if (!meta) return null;
+
+  if (meta.storedIn === 'opfs') {
+    const opfsDir = await getOpfsDir();
+    if (opfsDir) {
+      try {
+        const safeName = key.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const fh = await opfsDir.getFileHandle(safeName);
+        const file = await fh.getFile();
+        return new Uint8Array(await file.arrayBuffer());
+      } catch {
+        // Fallback to IDB below
+      }
+    }
+  }
+
+  return new Promise<Uint8Array | null>((resolve, reject) => {
+    const tx = db.transaction(BLOB_STORE, 'readonly');
+    const req = tx.objectStore(BLOB_STORE).get(key);
+    req.onsuccess = () => {
+      const val = req.result;
+      if (val instanceof Uint8Array) resolve(val);
+      else if (val instanceof ArrayBuffer) resolve(new Uint8Array(val));
+      else resolve(null);
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function listVaultModels(): Promise<StoredModelFileMeta[]> {
+  if (typeof indexedDB === 'undefined') return [];
+  const db = await openVaultDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(META_STORE, 'readonly');
+    const req = tx.objectStore(META_STORE).getAll();
+    req.onsuccess = () => resolve((req.result as StoredModelFileMeta[]) ?? []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function deleteVaultModel(key: string): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const opfsDir = await getOpfsDir();
+  if (opfsDir) {
+    try {
+      const safeName = key.replace(/[^a-zA-Z0-9._-]/g, '_');
+      await opfsDir.removeEntry(safeName);
+    } catch {
+      // ignore
+    }
+  }
+  const db = await openVaultDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([META_STORE, BLOB_STORE], 'readwrite');
+    tx.objectStore(META_STORE).delete(key);
+    tx.objectStore(BLOB_STORE).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+/** Check whether a pre-prepared static file exists under `/models/<fileName>` */
+export async function checkPublicModelExists(fileName: string): Promise<{ ok: boolean; sizeBytes: number }> {
+  try {
+    const resp = await fetch(`/models/${encodeURIComponent(fileName)}`, { method: 'HEAD' });
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    if (!resp.ok || ct.includes('text/html')) return { ok: false, sizeBytes: 0 };
+    const len = Number(resp.headers.get('content-length') || 0);
+    return { ok: true, sizeBytes: len };
+  } catch {
+    return { ok: false, sizeBytes: 0 };
+  }
+}
+
+/** Fetch bytes from Vault first, then `/models/<fileName>`, returning null if unavailable. */
+export async function resolveModelFileBytes(fileName: string): Promise<{ bytes: Uint8Array; format: 'onnx' | 'npz' } | null> {
+  const fromVault = await loadModelBytesFromVault(fileName);
+  if (fromVault && fromVault.byteLength > 1024) {
+    return { bytes: fromVault, format: fileName.endsWith('.npz') ? 'npz' : 'onnx' };
+  }
+  try {
+    const resp = await fetch(`/models/${encodeURIComponent(fileName)}`);
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    if (resp.ok && !ct.includes('text/html')) {
+      const buf = new Uint8Array(await resp.arrayBuffer());
+      if (buf.byteLength > 1024) {
+        return { bytes: buf, format: fileName.endsWith('.npz') ? 'npz' : 'onnx' };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function downloadRemoteModelToVault(
+  entry: McrModelCatalogEntry,
+  onProgress?: (loaded: number, total: number, fileIdx: number, fileCount: number) => void,
+): Promise<StoredModelFileMeta[]> {
+  const urls = entry.remoteUrls ?? [];
+  if (urls.length === 0) {
+    throw new Error('이 모델은 직접 URL 다운로드 대신 `npm run prepare:models` 또는 수동 업로드를 사용해 주세요.');
+  }
+  const saved: StoredModelFileMeta[] = [];
+  for (let i = 0; i < urls.length; i++) {
+    const url = urls[i];
+    const targetFileName = entry.localFiles[i] || url.split('/').pop() || `${entry.id}_${i}.onnx`;
+    const resp = await fetch(url);
+    if (!resp.ok || !resp.body) {
+      throw new Error(`다운로드 실패 (${resp.status}): ${targetFileName}`);
+    }
+    const total = Number(resp.headers.get('content-length') || 0);
+    const reader = resp.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let loaded = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        loaded += value.byteLength;
+        onProgress?.(loaded, total || entry.sizeBytes, i + 1, urls.length);
+      }
+    }
+    const full = new Uint8Array(loaded);
+    let offset = 0;
+    for (const c of chunks) {
+      full.set(c, offset);
+      offset += c.byteLength;
+    }
+    const meta = await saveModelBytesToVault(targetFileName, targetFileName, full);
+    saved.push(meta);
+  }
+  return saved;
+}

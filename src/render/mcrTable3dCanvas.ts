@@ -1,0 +1,2054 @@
+/**
+ * Lightweight 0-Dependency HTML5 2D Canvas 3D Perspective MCR Mahjong Tabletop Renderer.
+ * Ported directly from paipu-review's proven `table3dCanvas.ts` geometry and cel-shading:
+ *  - Right-handed screen perspective camera (+X right, +Y near, +Z up) with ZERO mirroring
+ *  - Full-bleed warm wood rim + raised 3D beveled wooden rail + 6 felt mat themes + 5 tile backs
+ *  - Supersampled 1024x1024 perspective-mapped Center Compass Console (champagne rim + obsidian screen)
+ *  - Crisp borderless 42-tile SVG texture atlas (34 standard + 8 brush-painted F0..F7 flowers)
+ *  - Visible-face culling, cel/cartoon outer ink silhouette, strict back-to-front painter's order
+ *  - Dedicated zero-collision 3D Flower Pocket per seat + board-hugging nameplate anchors
+ */
+
+import { MATCH_LENGTH_LABELS } from '../mcr/mcrGame.ts';
+import { WIND_CHARS, tileIdToCode, tileSvgUrl } from '../mcr/tiles.ts';
+import type { McrTableSnapshot, SeatSnapshot } from '../session/types.ts';
+
+export type TableMatThemeId = 'beige' | 'emerald' | 'navy' | 'sky' | 'charcoal' | 'sakura';
+export type TileBackThemeId = 'amber' | 'jade' | 'cobalt' | 'crimson' | 'slate';
+
+export interface TableMatPalette {
+  id: TableMatThemeId;
+  label: string;
+  swatch: string;
+  isDarkMat: boolean;
+  woodTop: string;
+  woodMid: string;
+  woodBot: string;
+  matCenter: string;
+  matMid: string;
+  matEdge: string;
+  matBorder: string;
+  diagLine: string;
+}
+
+export interface TileBackPalette {
+  id: TileBackThemeId;
+  label: string;
+  swatch: string;
+  light: string;
+  mid: string;
+  dark: string;
+  deep: string;
+  ridge: string;
+  stroke: string;
+}
+
+export const TABLE_MAT_THEMES: Record<TableMatThemeId, TableMatPalette> = {
+  beige: {
+    id: 'beige',
+    label: '베이지',
+    swatch: '#e8dcc4',
+    isDarkMat: false,
+    woodTop: '#9c794e',
+    woodMid: '#b69162',
+    woodBot: '#8c6b42',
+    matCenter: '#faf6ec',
+    matMid: '#f0e6d3',
+    matEdge: '#e1d3b9',
+    matBorder: 'rgba(74, 52, 26, 0.52)',
+    diagLine: 'rgba(156, 134, 100, 0.14)',
+  },
+  emerald: {
+    id: 'emerald',
+    label: '그린',
+    swatch: '#1f7a56',
+    isDarkMat: true,
+    woodTop: '#5c3c22',
+    woodMid: '#734d2d',
+    woodBot: '#4a2f19',
+    matCenter: '#25875f',
+    matMid: '#1d6f4e',
+    matEdge: '#15543a',
+    matBorder: 'rgba(12, 42, 28, 0.65)',
+    diagLine: 'rgba(255, 255, 255, 0.07)',
+  },
+  sky: {
+    id: 'sky',
+    label: '스카이',
+    swatch: '#4296e8',
+    isDarkMat: true,
+    woodTop: '#dcd6cc',
+    woodMid: '#ebe6de',
+    woodBot: '#cbc4b8',
+    matCenter: '#55a8f2',
+    matMid: '#3d90e3',
+    matEdge: '#2976cc',
+    matBorder: 'rgba(20, 62, 122, 0.52)',
+    diagLine: 'rgba(255, 255, 255, 0.13)',
+  },
+  navy: {
+    id: 'navy',
+    label: '네이비',
+    swatch: '#234678',
+    isDarkMat: true,
+    woodTop: '#3e332c',
+    woodMid: '#52443a',
+    woodBot: '#2f2620',
+    matCenter: '#295088',
+    matMid: '#1e3e6d',
+    matEdge: '#152d52',
+    matBorder: 'rgba(10, 22, 44, 0.68)',
+    diagLine: 'rgba(255, 255, 255, 0.07)',
+  },
+  charcoal: {
+    id: 'charcoal',
+    label: '차콜',
+    swatch: '#3a414c',
+    isDarkMat: true,
+    woodTop: '#323134',
+    woodMid: '#434247',
+    woodBot: '#252427',
+    matCenter: '#464f5c',
+    matMid: '#373f4a',
+    matEdge: '#292f38',
+    matBorder: 'rgba(15, 18, 24, 0.72)',
+    diagLine: 'rgba(255, 255, 255, 0.06)',
+  },
+  sakura: {
+    id: 'sakura',
+    label: '로즈',
+    swatch: '#e8d5d0',
+    isDarkMat: false,
+    woodTop: '#87574c',
+    woodMid: '#9e6a5e',
+    woodBot: '#70443b',
+    matCenter: '#fbf3f1',
+    matMid: '#f0dfda',
+    matEdge: '#e0c8c1',
+    matBorder: 'rgba(92, 54, 48, 0.48)',
+    diagLine: 'rgba(148, 96, 88, 0.12)',
+  },
+};
+
+export const TILE_BACK_THEMES: Record<TileBackThemeId, TileBackPalette> = {
+  amber: {
+    id: 'amber',
+    label: '황금',
+    swatch: '#dda94e',
+    light: '#ecc77c',
+    mid: '#dda94e',
+    dark: '#b37d26',
+    deep: '#98671c',
+    ridge: '#f1d392',
+    stroke: '#8a5d17',
+  },
+  jade: {
+    id: 'jade',
+    label: '비취',
+    swatch: '#2d8a64',
+    light: '#45a87e',
+    mid: '#2d8a64',
+    dark: '#1d6648',
+    deep: '#144d35',
+    ridge: '#5cc296',
+    stroke: '#144a34',
+  },
+  cobalt: {
+    id: 'cobalt',
+    label: '코발트',
+    swatch: '#2e64b8',
+    light: '#4d84d6',
+    mid: '#2e64b8',
+    dark: '#1e4688',
+    deep: '#153469',
+    ridge: '#699ee8',
+    stroke: '#16356b',
+  },
+  crimson: {
+    id: 'crimson',
+    label: '진홍',
+    swatch: '#b5343c',
+    light: '#d15058',
+    mid: '#b5343c',
+    dark: '#882027',
+    deep: '#69161b',
+    ridge: '#e27077',
+    stroke: '#6b171d',
+  },
+  slate: {
+    id: 'slate',
+    label: '슬레이트',
+    swatch: '#4c5666',
+    light: '#687487',
+    mid: '#4c5666',
+    dark: '#333b47',
+    deep: '#232933',
+    ridge: '#8390a3',
+    stroke: '#222831',
+  },
+};
+
+type SeatDir = 'bottom' | 'right' | 'top' | 'left';
+
+interface Camera {
+  eyeX: number;
+  eyeY: number;
+  eyeZ: number;
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  fovDeg: number;
+  width: number;
+  height: number;
+}
+
+interface CameraBasis {
+  eyeX: number;
+  eyeY: number;
+  eyeZ: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  ux: number;
+  uy: number;
+  uz: number;
+  fx: number;
+  fy: number;
+  fz: number;
+  focal: number;
+  cx: number;
+  cy: number;
+}
+
+interface ProjectedPoint {
+  sx: number;
+  sy: number;
+  cz: number;
+  scale: number;
+}
+
+export interface SeatPlateAnchor {
+  x: number;
+  y: number;
+}
+
+export interface SeatPlateAnchors {
+  top: SeatPlateAnchor;
+  left: SeatPlateAnchor;
+  right: SeatPlateAnchor;
+  self: SeatPlateAnchor;
+}
+
+function createCamera(width: number, height: number): Camera {
+  return {
+    eyeX: 0,
+    eyeY: 525,
+    eyeZ: 815,
+    targetX: 0,
+    targetY: 20,
+    targetZ: 0,
+    fovDeg: 42.5,
+    width: Math.max(1, width),
+    height: Math.max(1, height),
+  };
+}
+
+function computeCameraBasis(cam: Camera): CameraBasis {
+  const dx = cam.targetX - cam.eyeX;
+  const dy = cam.targetY - cam.eyeY;
+  const dz = cam.targetZ - cam.eyeZ;
+  const fl = Math.hypot(dx, dy, dz) || 1;
+  const fx = dx / fl;
+  const fy = dy / fl;
+  const fz = dz / fl;
+
+  // World convention: +X right (하가), +Y near (나), -Y far (대면), +Z up.
+  // Forward points toward -Y (fy < 0), so right = normalize(worldUp(0,0,1) x forward) = (-fy, fx, 0) -> (+1, 0, 0)!
+  let rx = -fy;
+  let ry = fx;
+  const rz = 0;
+  const rl = Math.hypot(rx, ry) || 1;
+  rx /= rl;
+  ry /= rl;
+
+  // camUp = forward x right -> projects both +Z and -Y UPWARD on screen!
+  const ux = fy * rz - fz * ry;
+  const uy = fz * rx - fx * rz;
+  const uz = fx * ry - fy * rx;
+
+  const aspect = cam.width / Math.max(1, cam.height);
+  const baseScale =
+    aspect < 0.85
+      ? cam.width * 0.88
+      : aspect < 1.05
+        ? cam.width * 0.94
+        : Math.min(cam.height * 1.18, cam.width * 0.86);
+  const focal = (baseScale * 0.5) / Math.tan((cam.fovDeg * Math.PI) / 360);
+
+  return {
+    eyeX: cam.eyeX,
+    eyeY: cam.eyeY,
+    eyeZ: cam.eyeZ,
+    rx,
+    ry,
+    rz,
+    ux,
+    uy,
+    uz,
+    fx,
+    fy,
+    fz,
+    focal,
+    cx: cam.width * 0.5,
+    cy: cam.height * (aspect < 0.85 ? 0.38 : 0.43),
+  };
+}
+
+function projectWithBasis(b: CameraBasis, x: number, y: number, z: number): ProjectedPoint {
+  const vx = x - b.eyeX;
+  const vy = y - b.eyeY;
+  const vz = z - b.eyeZ;
+  const cx = vx * b.rx + vy * b.ry + vz * b.rz;
+  const cy = vx * b.ux + vy * b.uy + vz * b.uz;
+  const cz = Math.max(10, vx * b.fx + vy * b.fy + vz * b.fz);
+  const scale = b.focal / cz;
+  return {
+    sx: b.cx + cx * scale,
+    sy: b.cy - cy * scale,
+    cz,
+    scale,
+  };
+}
+
+function getVisibleVerticalFaces(cam: Camera, centerX: number, centerY: number) {
+  const dx = cam.eyeX - centerX;
+  const dy = cam.eyeY - centerY;
+  return {
+    showRightFace: dx > 4,
+    showLeftFace: dx < -4,
+    showFrontFace: dy > 4,
+    showBackFace: dy < -4,
+  };
+}
+
+function seatToWorld(dir: SeatDir, lx: number, ly: number): { x: number; y: number } {
+  if (dir === 'bottom') return { x: lx, y: ly };
+  if (dir === 'top') return { x: -lx, y: -ly };
+  if (dir === 'right') return { x: ly, y: -lx };
+  return { x: -ly, y: lx };
+}
+
+// ============================================================================
+// Borderless 42-Tile SVG Texture Atlas (34 Standard + 8 Flower SVGs F0..F7)
+// ============================================================================
+
+const ALL_MCR_CODES = [
+  '1m', '2m', '3m', '4m', '5m', '6m', '7m', '8m', '9m',
+  '1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p', '9p',
+  '1s', '2s', '3s', '4s', '5s', '6s', '7s', '8s', '9s',
+  'E', 'S', 'W', 'N', 'P', 'F', 'C',
+  'F0', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7',
+];
+
+const tileTexCache = new Map<string, HTMLCanvasElement>();
+const tileTexPending = new Set<string>();
+const texListeners = new Set<() => void>();
+let preloadStarted = false;
+
+let flowerIconRedImg: HTMLImageElement | null = null;
+let flowerIconGoldImg: HTMLImageElement | null = null;
+
+function ensureFlowerIconsLoaded(): void {
+  if (typeof Image === 'undefined') return;
+  if (!flowerIconRedImg) {
+    flowerIconRedImg = new Image();
+    flowerIconRedImg.decoding = 'async';
+    flowerIconRedImg.onload = () => notifyTexListeners();
+    flowerIconRedImg.src = '/brand/flower-icon-red.png';
+  }
+  if (!flowerIconGoldImg) {
+    flowerIconGoldImg = new Image();
+    flowerIconGoldImg.decoding = 'async';
+    flowerIconGoldImg.onload = () => notifyTexListeners();
+    flowerIconGoldImg.src = '/brand/flower-icon-gold.png';
+  }
+}
+
+function stripSvgCardFrame(svgText: string, isFlower: boolean): string {
+  if (!svgText) return svgText;
+  let out = svgText;
+  if (!isFlower) {
+    // Strip paipu-review 2D tile card border clip_0 so 3D tiles have zero double borders
+    out = out.replace(/<g\s+clip-path="url\(#clip_0\)"[^>]*>[\s\S]*?<\/g>/gi, '');
+  } else {
+    // Strip solid ivory background rect in F0..F7 so brush ink draws cleanly on our 3D ivory ceramic
+    out = out.replace(/<rect[^>]*fill="#f5f0eb"[^>]*\/?>/gi, '');
+  }
+  if (!out.includes('xmlns=')) {
+    out = out.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  return out;
+}
+
+function rasterizeTileImage(code: string, img: HTMLImageElement, cropInnerBorder = false): HTMLCanvasElement {
+  const cv = document.createElement('canvas');
+  cv.width = 112;
+  cv.height = 148;
+  const g = cv.getContext('2d');
+  if (g) {
+    const bg = g.createLinearGradient(0, 0, 112, 148);
+    bg.addColorStop(0, '#ffffff');
+    bg.addColorStop(0.68, '#fcf9f1');
+    bg.addColorStop(1, '#f0e8d8');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, 112, 148);
+    if (cropInnerBorder && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      const sx = img.naturalWidth * 0.08;
+      const sy = img.naturalHeight * 0.08;
+      const sw = img.naturalWidth * 0.84;
+      const sh = img.naturalHeight * 0.84;
+      g.drawImage(img, sx, sy, sw, sh, 8, 8, 96, 132);
+    } else {
+      g.drawImage(img, 5, 5, 102, 138);
+    }
+  }
+  tileTexCache.set(code, cv);
+  return cv;
+}
+
+function notifyTexListeners(): void {
+  for (const fn of texListeners) fn();
+}
+
+function getTileTexture(code: string): HTMLCanvasElement | null {
+  if (!code || code === 'back') return null;
+  const hit = tileTexCache.get(code);
+  if (hit) return hit;
+  if (tileTexPending.has(code) || typeof document === 'undefined') return null;
+  tileTexPending.add(code);
+
+  const isFlower = code.startsWith('F') && code.length === 2;
+  const url = tileSvgUrl(code);
+  const finish = () => {
+    tileTexPending.delete(code);
+    notifyTexListeners();
+  };
+
+  fetch(url)
+    .then((res) => (res.ok ? res.text() : Promise.reject(new Error('load fail'))))
+    .then((svgText) => {
+      const clean = stripSvgCardFrame(svgText, isFlower);
+      const blob = new Blob([clean], { type: 'image/svg+xml;charset=utf-8' });
+      const blobUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        rasterizeTileImage(code, img, false);
+        URL.revokeObjectURL(blobUrl);
+        finish();
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(blobUrl);
+        finish();
+      };
+      img.src = blobUrl;
+    })
+    .catch(() => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        rasterizeTileImage(code, img, !isFlower);
+        finish();
+      };
+      img.onerror = () => finish();
+      img.src = url;
+    });
+
+  return null;
+}
+
+function preloadAllTextures(): void {
+  if (preloadStarted || typeof document === 'undefined') return;
+  preloadStarted = true;
+  ensureFlowerIconsLoaded();
+  for (const c of ALL_MCR_CODES) getTileTexture(c);
+}
+
+// ============================================================================
+// Geometry Primitives (paipu-review Cel-Shaded 3D Tiles & Perspective Quads)
+// ============================================================================
+
+function drawPolyPath(ctx: CanvasRenderingContext2D, pts: ProjectedPoint[]): void {
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    if (i === 0) ctx.moveTo(pts[i].sx, pts[i].sy);
+    else ctx.lineTo(pts[i].sx, pts[i].sy);
+  }
+  ctx.closePath();
+}
+
+function drawRoundedQuadPath(
+  ctx: CanvasRenderingContext2D,
+  p0: ProjectedPoint,
+  p1: ProjectedPoint,
+  p2: ProjectedPoint,
+  p3: ProjectedPoint,
+  roundFrac = 0.13,
+): void {
+  const pts = [p0, p1, p2, p3];
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const prev = pts[(i + 3) % 4];
+    const curr = pts[i];
+    const next = pts[(i + 1) % 4];
+    const aX = curr.sx + (prev.sx - curr.sx) * roundFrac;
+    const aY = curr.sy + (prev.sy - curr.sy) * roundFrac;
+    const bX = curr.sx + (next.sx - curr.sx) * roundFrac;
+    const bY = curr.sy + (next.sy - curr.sy) * roundFrac;
+    if (i === 0) ctx.moveTo(aX, aY);
+    else ctx.lineTo(aX, aY);
+    ctx.quadraticCurveTo(curr.sx, curr.sy, bX, bY);
+  }
+  ctx.closePath();
+}
+
+function drawAffineTileFace(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLCanvasElement,
+  p0: ProjectedPoint,
+  p1: ProjectedPoint,
+  p2: ProjectedPoint,
+  p3: ProjectedPoint,
+  rotQuarter = 0,
+): void {
+  const q = [p0, p1, p2, p3];
+  const r = ((rotQuarter % 4) + 4) % 4;
+  const tl = q[r];
+  const tr = q[(r + 1) % 4];
+  const br = q[(r + 2) % 4];
+  const bl = q[(r + 3) % 4];
+
+  const sw = img.width || 1;
+  const sh = img.height || 1;
+  const cx = (tl.sx + tr.sx + br.sx + bl.sx) * 0.25;
+  const cy = (tl.sy + tr.sy + br.sy + bl.sy) * 0.25;
+  const ux = (tr.sx - tl.sx + (br.sx - bl.sx)) * 0.51;
+  const uy = (tr.sy - tl.sy + (br.sy - bl.sy)) * 0.51;
+  const vx = (bl.sx - tl.sx + (br.sx - tr.sx)) * 0.51;
+  const vy = (bl.sy - tl.sy + (br.sy - tr.sy)) * 0.51;
+
+  ctx.transform(ux / sw, uy / sw, vx / sh, vy / sh, cx - 0.5 * (ux + vx), cy - 0.5 * (uy + vy));
+  ctx.drawImage(img, 0, 0);
+}
+
+function drawTexturedQuad(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLCanvasElement,
+  p0: ProjectedPoint,
+  p1: ProjectedPoint,
+  p2: ProjectedPoint,
+  p3: ProjectedPoint,
+  subdivs = 6,
+): void {
+  const sw = img.width;
+  const sh = img.height;
+  const bilerp = (u: number, v: number) => ({
+    x: (1 - u) * (1 - v) * p0.sx + u * (1 - v) * p1.sx + u * v * p2.sx + (1 - u) * v * p3.sx,
+    y: (1 - u) * (1 - v) * p0.sy + u * (1 - v) * p1.sy + u * v * p2.sy + (1 - u) * v * p3.sy,
+  });
+
+  const drawTri = (u0: number, v0: number, u1: number, v1: number, u2: number, v2: number) => {
+    const a = bilerp(u0, v0);
+    const b = bilerp(u1, v1);
+    const c = bilerp(u2, v2);
+    const sx0 = u0 * sw, sy0 = v0 * sh;
+    const sx1 = u1 * sw, sy1 = v1 * sh;
+    const sx2 = u2 * sw, sy2 = v2 * sh;
+    const denom = (sx1 - sx0) * (sy2 - sy0) - (sx2 - sx0) * (sy1 - sy0);
+    if (Math.abs(denom) < 0.001) return;
+
+    const m11 = ((b.x - a.x) * (sy2 - sy0) - (c.x - a.x) * (sy1 - sy0)) / denom;
+    const m12 = ((b.y - a.y) * (sy2 - sy0) - (c.y - a.y) * (sy1 - sy0)) / denom;
+    const m21 = ((c.x - a.x) * (sx1 - sx0) - (b.x - a.x) * (sx2 - sx0)) / denom;
+    const m22 = ((c.y - a.y) * (sx1 - sx0) - (b.y - a.y) * (sx2 - sx0)) / denom;
+    const dx = a.x - m11 * sx0 - m21 * sy0;
+    const dy = a.y - m12 * sx0 - m22 * sy0;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.lineTo(c.x, c.y);
+    ctx.closePath();
+    ctx.clip();
+    ctx.transform(m11, m12, m21, m22, dx, dy);
+    ctx.drawImage(img, 0, 0);
+    ctx.restore();
+  };
+
+  for (let iv = 0; iv < subdivs; iv++) {
+    const v0 = iv / subdivs;
+    const v1 = (iv + 1) / subdivs;
+    for (let iu = 0; iu < subdivs; iu++) {
+      const u0 = iu / subdivs;
+      const u1 = (iu + 1) / subdivs;
+      drawTri(u0, v0, u1, v0, u1, v1);
+      drawTri(u0, v0, u1, v1, u0, v1);
+    }
+  }
+}
+
+function drawLaidTile3D(
+  ctx: CanvasRenderingContext2D,
+  cam: Camera,
+  b: CameraBasis,
+  backPal: TileBackPalette,
+  opts: {
+    cx: number;
+    cy: number;
+    zBase: number;
+    wx: number;
+    wy: number;
+    tz: number;
+    code: string;
+    rotQuarter: number;
+    isBack?: boolean;
+    dim?: boolean;
+    highlight?: 'none' | 'last' | 'flower' | 'win' | 'same';
+    jitterDeg?: number;
+  },
+): void {
+  const { cx, cy, zBase, wx, wy, tz, code, rotQuarter, isBack, dim, highlight } = opts;
+  const hx = wx * 0.5;
+  const hy = wy * 0.5;
+  const zMid = zBase + tz * 0.42;
+  const zTop = zBase + tz;
+
+  const ang = ((opts.jitterDeg || 0) * Math.PI) / 180;
+  const ca = Math.cos(ang);
+  const sa = Math.sin(ang);
+  const pt = (lx: number, ly: number, z: number) =>
+    projectWithBasis(b, cx + lx * ca - ly * sa, cy + lx * sa + ly * ca, z);
+
+  // 1. Grounded contact shadow
+  const shOff = zBase > 2 ? zBase * 0.16 : 3.2;
+  drawRoundedQuadPath(
+    ctx,
+    pt(-hx - 1.2, -hy - 0.8, 0),
+    pt(hx + 2.2, -hy - 0.8, 0),
+    pt(hx + 2.2, hy + shOff, 0),
+    pt(-hx - 1.2, hy + shOff, 0),
+    0.16,
+  );
+  ctx.fillStyle = zBase > 2 ? 'rgba(28, 20, 10, 0.22)' : 'rgba(34, 24, 12, 0.26)';
+  ctx.fill();
+
+  const vis = getVisibleVerticalFaces(cam, cx, cy);
+  const bTL = pt(-hx, -hy, zBase), bTR = pt(hx, -hy, zBase), bBR = pt(hx, hy, zBase), bBL = pt(-hx, hy, zBase);
+  const mTL = pt(-hx, -hy, zMid), mTR = pt(hx, -hy, zMid), mBR = pt(hx, hy, zMid), mBL = pt(-hx, hy, zMid);
+  const tTL = pt(-hx, -hy, zTop), tTR = pt(hx, -hy, zTop), tBR = pt(hx, hy, zTop), tBL = pt(-hx, hy, zTop);
+
+  const fillSideWall = (
+    bb0: ProjectedPoint,
+    bb1: ProjectedPoint,
+    mm1: ProjectedPoint,
+    mm0: ProjectedPoint,
+    tt1: ProjectedPoint,
+    tt0: ProjectedPoint,
+    shade: number,
+  ) => {
+    const lowerCol = isBack
+      ? (shade < 0.95 ? '#cfc2a8' : '#e1d6c0')
+      : (shade < 0.95 ? backPal.dark : backPal.mid);
+    const upperCol = isBack
+      ? (shade < 0.95 ? backPal.dark : backPal.mid)
+      : (dim
+        ? (shade < 0.95 ? '#bec6d1' : '#cfd6e0')
+        : (shade < 0.95 ? '#dcd0ba' : '#efe6d4'));
+
+    drawPolyPath(ctx, [bb0, bb1, mm1, mm0]);
+    ctx.fillStyle = lowerCol;
+    ctx.fill();
+    drawPolyPath(ctx, [mm0, mm1, tt1, tt0]);
+    ctx.fillStyle = upperCol;
+    ctx.fill();
+  };
+
+  if (vis.showRightFace) fillSideWall(bTR, bBR, mBR, mTR, tBR, tTR, 0.88);
+  else if (vis.showLeftFace) fillSideWall(bBL, bTL, mTL, mBL, tTL, tBL, 0.88);
+  if (vis.showFrontFace) fillSideWall(bBL, bBR, mBR, mBL, tBR, tBL, 1.0);
+
+  // Top face
+  ctx.save();
+  drawRoundedQuadPath(ctx, tTL, tTR, tBR, tBL, 0.13);
+  if (isBack) {
+    ctx.fillStyle = backPal.mid;
+    ctx.fill();
+    ctx.strokeStyle = backPal.ridge;
+    ctx.lineWidth = 1.05;
+    ctx.stroke();
+  } else {
+    const tex = getTileTexture(code);
+    if (tex) {
+      ctx.clip();
+      ctx.save();
+      drawAffineTileFace(ctx, tex, tTL, tTR, tBR, tBL, rotQuarter);
+      ctx.restore();
+      if (dim) {
+        ctx.fillStyle = 'rgba(72, 86, 108, 0.28)';
+        ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = dim ? '#d3dae4' : '#faf6ec';
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // Inner ceramic rim
+  drawRoundedQuadPath(ctx, tTL, tTR, tBR, tBL, 0.13);
+  ctx.strokeStyle = 'rgba(128, 108, 78, 0.24)';
+  ctx.lineWidth = 0.65;
+  ctx.stroke();
+
+  // Cel/cartoon outer dark ink silhouette
+  const silhouette = vis.showRightFace
+    ? [tTL, tTR, bTR, bBR, bBL, tBL]
+    : vis.showLeftFace
+      ? [tTL, tTR, tBR, bBR, bBL, bTL]
+      : [tTL, tTR, tBR, bBR, bBL, tBL];
+  ctx.save();
+  drawPolyPath(ctx, silhouette);
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(26, 20, 14, 0.78)';
+  ctx.lineWidth = 1.45;
+  ctx.stroke();
+  ctx.restore();
+
+  // Optional highlight
+  if (highlight && highlight !== 'none') {
+    if (highlight === 'same') {
+      ctx.save();
+      drawPolyPath(ctx, silhouette);
+      ctx.fillStyle = 'rgba(46, 148, 255, 0.30)';
+      ctx.fill();
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.3;
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      drawRoundedQuadPath(ctx, tTL, tTR, tBR, tBL, 0.13);
+      if (highlight === 'last') {
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.92)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      } else if (highlight === 'flower') {
+        ctx.strokeStyle = 'rgba(236, 72, 153, 0.72)';
+        ctx.lineWidth = 1.7;
+        ctx.stroke();
+      } else if (highlight === 'win') {
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+function drawStandingOpponentTile3D(
+  ctx: CanvasRenderingContext2D,
+  cam: Camera,
+  b: CameraBasis,
+  backPal: TileBackPalette,
+  dir: 'top' | 'left' | 'right',
+  cx: number,
+  cy: number,
+): void {
+  const tileW = 28.2;
+  const tileD = 20;
+  const tileH = 42;
+
+  const wx = dir === 'top' ? tileW : tileD;
+  const wy = dir === 'top' ? tileD : tileW;
+  const hx = wx * 0.5;
+  const hy = wy * 0.5;
+  const pt = (lx: number, ly: number, z: number) => projectWithBasis(b, cx + lx, cy + ly, z);
+
+  // Ground shadow
+  drawRoundedQuadPath(
+    ctx,
+    pt(-hx - 1.5, -hy - 1, 0),
+    pt(hx + 1.5, -hy - 1, 0),
+    pt(hx + 1.5, hy + 4.5, 0),
+    pt(-hx - 1.5, hy + 4.5, 0),
+    0.16,
+  );
+  ctx.fillStyle = 'rgba(30, 20, 10, 0.26)';
+  ctx.fill();
+
+  const bTL = pt(-hx, -hy, 0), bTR = pt(hx, -hy, 0), bBR = pt(hx, hy, 0), bBL = pt(-hx, hy, 0);
+  const tTL = pt(-hx, -hy, tileH), tTR = pt(hx, -hy, tileH), tBR = pt(hx, hy, tileH), tBL = pt(-hx, hy, tileH);
+  const vis = getVisibleVerticalFaces(cam, cx, cy);
+
+  if (dir === 'top') {
+    const bML = pt(-hx, 0, 0), bMR = pt(hx, 0, 0), tML = pt(-hx, 0, tileH), tMR = pt(hx, 0, tileH);
+    if (vis.showRightFace) {
+      drawPolyPath(ctx, [bTR, bMR, tMR, tTR]); ctx.fillStyle = '#e0d5bf'; ctx.fill();
+      drawPolyPath(ctx, [bMR, bBR, tBR, tMR]); ctx.fillStyle = backPal.dark; ctx.fill();
+    } else if (vis.showLeftFace) {
+      drawPolyPath(ctx, [bML, bTL, tTL, tML]); ctx.fillStyle = '#e0d5bf'; ctx.fill();
+      drawPolyPath(ctx, [bBL, bML, tML, tBL]); ctx.fillStyle = backPal.dark; ctx.fill();
+    }
+    drawPolyPath(ctx, [bBL, bBR, tBR, tBL]);
+    const fg = ctx.createLinearGradient(tBL.sx, tBL.sy, bBL.sx, bBL.sy);
+    fg.addColorStop(0, backPal.light);
+    fg.addColorStop(0.28, backPal.mid);
+    fg.addColorStop(1, backPal.dark);
+    ctx.fillStyle = fg;
+    ctx.fill();
+
+    drawPolyPath(ctx, [tTL, tTR, tMR, tML]); ctx.fillStyle = '#fbf7ec'; ctx.fill();
+    drawPolyPath(ctx, [tML, tMR, tBR, tBL]); ctx.fillStyle = backPal.ridge; ctx.fill();
+
+    const sil = vis.showRightFace
+      ? [tTL, tTR, bTR, bBR, bBL, tBL]
+      : vis.showLeftFace
+        ? [tTL, tTR, tBR, bBR, bBL, bTL]
+        : [tTL, tTR, tBR, bBR, bBL, tBL];
+    ctx.save();
+    drawPolyPath(ctx, sil);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(26, 20, 14, 0.78)';
+    ctx.lineWidth = 1.45;
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  const isLeftSeat = dir === 'left';
+  const bMT = pt(0, -hy, 0), bMB = pt(0, hy, 0), tMT = pt(0, -hy, tileH), tMB = pt(0, hy, tileH);
+
+  if (isLeftSeat) {
+    drawPolyPath(ctx, [bTR, bBR, tBR, tTR]);
+    const g = ctx.createLinearGradient(tTR.sx, tTR.sy, bTR.sx, bTR.sy);
+    g.addColorStop(0, backPal.light); g.addColorStop(0.32, backPal.mid); g.addColorStop(1, backPal.dark);
+    ctx.fillStyle = g; ctx.fill();
+    drawPolyPath(ctx, [bBL, bMB, tMB, tBL]); ctx.fillStyle = '#ebe2cd'; ctx.fill();
+    drawPolyPath(ctx, [bMB, bBR, tBR, tMB]); ctx.fillStyle = backPal.dark; ctx.fill();
+    drawPolyPath(ctx, [tTL, tMT, tMB, tBL]); ctx.fillStyle = '#fbf7ec'; ctx.fill();
+    drawPolyPath(ctx, [tMT, tTR, tBR, tMB]); ctx.fillStyle = backPal.ridge; ctx.fill();
+  } else {
+    drawPolyPath(ctx, [bBL, bTL, tTL, tBL]);
+    const g = ctx.createLinearGradient(tTL.sx, tTL.sy, bTL.sx, bTL.sy);
+    g.addColorStop(0, backPal.light); g.addColorStop(0.32, backPal.mid); g.addColorStop(1, backPal.dark);
+    ctx.fillStyle = g; ctx.fill();
+    drawPolyPath(ctx, [bBL, bMB, tMB, tBL]); ctx.fillStyle = backPal.dark; ctx.fill();
+    drawPolyPath(ctx, [bMB, bBR, tBR, tMB]); ctx.fillStyle = '#ebe2cd'; ctx.fill();
+    drawPolyPath(ctx, [tTL, tMT, tMB, tBL]); ctx.fillStyle = backPal.ridge; ctx.fill();
+    drawPolyPath(ctx, [tMT, tTR, tBR, tMB]); ctx.fillStyle = '#fbf7ec'; ctx.fill();
+  }
+
+  const sil = isLeftSeat
+    ? [tTL, tTR, bTR, bBR, bBL, tBL]
+    : [tTL, tTR, tBR, bBR, bBL, bTL];
+  ctx.save();
+  drawPolyPath(ctx, sil);
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(26, 20, 14, 0.78)';
+  ctx.lineWidth = 1.45;
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ============================================================================
+// Supersampled 1024x1024 MCR Center Compass Console (paipu-review Design!)
+// ============================================================================
+
+function renderMcrCenterConsoleTexture(snap: McrTableSnapshot): HTMLCanvasElement {
+  const S = 512;
+  const SCALE = 2;
+  const cv = document.createElement('canvas');
+  cv.width = S * SCALE;
+  cv.height = S * SCALE;
+  const g = cv.getContext('2d');
+  if (!g) return cv;
+  g.scale(SCALE, SCALE);
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
+
+  // 1) Warm brushed champagne/beige outer bezel
+  const rimGrad = g.createLinearGradient(0, 0, 0, S);
+  rimGrad.addColorStop(0, '#f3ebdc');
+  rimGrad.addColorStop(0.5, '#e2d6c0');
+  rimGrad.addColorStop(1, '#cbbca2');
+  g.fillStyle = rimGrad;
+  g.beginPath();
+  g.roundRect(2, 2, S - 4, S - 4, 28);
+  g.fill();
+
+  // 2) Sleek high-contrast dark obsidian inner display screen
+  const pad = 16;
+  const scrGrad = g.createLinearGradient(0, pad, 0, S - pad);
+  scrGrad.addColorStop(0, '#262422');
+  scrGrad.addColorStop(0.55, '#191817');
+  scrGrad.addColorStop(1, '#121110');
+  g.fillStyle = scrGrad;
+  g.beginPath();
+  g.roundRect(pad, pad, S - pad * 2, S - pad * 2, 20);
+  g.fill();
+  g.strokeStyle = 'rgba(255, 245, 224, 0.22)';
+  g.lineWidth = 2.5;
+  g.stroke();
+
+  // 3) Match length & round progress pill
+  const matchLabel = `${MATCH_LENGTH_LABELS[snap.matchLength]} · ${snap.roundIndex + 1}/${snap.totalRounds}국`;
+  g.save();
+  g.font = '800 22px Pretendard, "Noto Sans KR", sans-serif';
+  const tagW = Math.min(270, g.measureText(matchLabel).width + 28);
+  const tagH = 34;
+  g.fillStyle = 'rgba(255, 250, 238, 0.12)';
+  g.strokeStyle = 'rgba(253, 224, 71, 0.45)';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.roundRect(S / 2 - tagW / 2, 134, tagW, tagH, 10);
+  g.fill();
+  g.stroke();
+  g.fillStyle = '#fef3c7';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(matchLabel, S / 2, 134 + tagH / 2 + 1);
+  g.restore();
+
+  // 4) Big Bold Round Label (e.g. 東 1 局)
+  const roundLabel = `${WIND_CHARS[snap.roundWind]}${snap.roundNumber}局`;
+  g.save();
+  g.fillStyle = '#ffffff';
+  g.font = '900 66px Pretendard, "Noto Sans KR", sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(roundLabel, S / 2, 230);
+
+  // 5) Remaining Wall Count
+  g.fillStyle = '#fde68a';
+  g.font = '800 32px Pretendard, "Noto Sans KR", sans-serif';
+  g.fillText(`남은 패 ${snap.wallRemaining}장`, S / 2, 294);
+
+  // 6) Clean MCR 8-Point Rule Pill (individual flower counts are shown on each seat's edge)
+  g.fillStyle = 'rgba(148, 163, 184, 0.16)';
+  g.beginPath();
+  g.roundRect(S / 2 - 118, 326, 236, 34, 9);
+  g.fill();
+  g.fillStyle = '#cbd5e1';
+  g.font = '700 20px Pretendard, "Noto Sans KR", sans-serif';
+  g.textAlign = 'center';
+  g.fillText(`${snap.roundIndex + 1}/${snap.totalRounds}국 · 최소 8점`, S / 2, 344);
+  g.restore();
+
+  // 7) 4 Seat Wind Badges + Scores + Golden Active-Turn LED Bar
+  const dirs: SeatDir[] = ['bottom', 'right', 'top', 'left'];
+  for (let rel = 0; rel < 4; rel++) {
+    const absSeat = (snap.viewerSeat + rel) % 4;
+    const st = snap.seats[absSeat];
+    const dir = dirs[rel];
+    const rot = dir === 'bottom' ? 0 : dir === 'right' ? -Math.PI / 2 : dir === 'top' ? Math.PI : Math.PI / 2;
+    const isTurn = snap.currentSeat === absSeat && snap.phase === 'turn';
+    const isEast = absSeat === 0;
+
+    g.save();
+    g.translate(S / 2, S / 2);
+    g.rotate(rot);
+
+    // Active turn golden LED indicator bar along edge
+    if (isTurn) {
+      g.fillStyle = '#fbbf24';
+      g.beginPath();
+      g.roundRect(-142, S / 2 - 18, 284, 8, 4);
+      g.fill();
+    }
+
+    const wy = S / 2 - 46;
+    // Wind badge pill
+    g.fillStyle = isEast ? 'rgba(239, 68, 68, 0.34)' : 'rgba(255, 255, 255, 0.12)';
+    g.strokeStyle = isEast ? '#f87171' : 'rgba(255, 255, 255, 0.34)';
+    g.lineWidth = 2.2;
+    g.beginPath();
+    g.roundRect(-124, wy - 19, 44, 38, 9);
+    g.fill();
+    g.stroke();
+
+    g.fillStyle = isEast ? '#fecaca' : '#f1f5f9';
+    g.font = '900 28px Pretendard, "Noto Sans KR", sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(WIND_CHARS[absSeat], -102, wy + 1);
+
+    // Score text
+    const scoreTxt = st.score > 0 ? `+${st.score}` : `${st.score}`;
+    g.fillStyle = st.score > 0 ? '#86efac' : st.score < 0 ? '#fca5a5' : '#ffffff';
+    g.font = '900 36px Pretendard, "Noto Sans KR", sans-serif';
+    g.textAlign = 'left';
+    g.fillText(scoreTxt, -68, wy + 1);
+
+    // Flower badge with authentic blossom icon on right side of edge if seat has flowers
+    if (st.flowers.length > 0) {
+      g.fillStyle = 'rgba(244, 114, 182, 0.2)';
+      g.beginPath();
+      g.roundRect(54, wy - 16, 76, 32, 9);
+      g.fill();
+      const flIcon = st.flowers.length >= 4 ? flowerIconRedImg : flowerIconGoldImg;
+      if (flIcon?.complete && flIcon.naturalWidth > 0) {
+        g.drawImage(flIcon, 62, wy - 11, 22, 22);
+        g.fillStyle = '#fef3c7';
+        g.font = '800 21px Pretendard, "Noto Sans KR", sans-serif';
+        g.textAlign = 'left';
+        g.fillText(`×${st.flowers.length}`, 88, wy + 1);
+      } else {
+        g.fillStyle = '#fbcfe8';
+        g.font = '800 21px Pretendard, "Noto Sans KR", sans-serif';
+        g.textAlign = 'center';
+        g.fillText(`×${st.flowers.length}`, 92, wy + 1);
+      }
+    }
+
+    g.restore();
+  }
+
+  return cv;
+}
+
+function drawCenterConsole3D(
+  ctx: CanvasRenderingContext2D,
+  b: CameraBasis,
+  consoleTex: HTMLCanvasElement,
+): void {
+  const half = 100;
+  const zTop = 7;
+  const pt = (x: number, y: number, z: number) => projectWithBasis(b, x, y, z);
+
+  // Ground shadow
+  drawRoundedQuadPath(
+    ctx,
+    pt(-half - 5, -half - 4, 0),
+    pt(half + 5, -half - 4, 0),
+    pt(half + 5, half + 8, 0),
+    pt(-half - 5, half + 8, 0),
+    0.1,
+  );
+  ctx.fillStyle = 'rgba(38, 28, 14, 0.25)';
+  ctx.fill();
+
+  const bBL = pt(-half, half, 0);
+  const bBR = pt(half, half, 0);
+  const tTL = pt(-half, -half, zTop);
+  const tTR = pt(half, -half, zTop);
+  const tBR = pt(half, half, zTop);
+  const tBL = pt(-half, half, zTop);
+
+  // Raised front bevel rim
+  drawPolyPath(ctx, [bBL, bBR, tBR, tBL]);
+  ctx.fillStyle = '#9c8668';
+  ctx.fill();
+
+  // Perspective-mapped console face
+  ctx.save();
+  drawRoundedQuadPath(ctx, tTL, tTR, tBR, tBL, 0.08);
+  ctx.clip();
+  drawTexturedQuad(ctx, consoleTex, tTL, tTR, tBR, tBL, 6);
+  ctx.restore();
+
+  // Crisp 3D vector inner frame
+  const inH = 61.5;
+  drawRoundedQuadPath(
+    ctx,
+    pt(-inH, -inH, zTop),
+    pt(inH, -inH, zTop),
+    pt(inH, inH, zTop),
+    pt(-inH, inH, zTop),
+    0.06,
+  );
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // Cel outer outline
+  drawPolyPath(ctx, [tTL, tTR, tBR, bBR, bBL, tBL]);
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(36, 28, 18, 0.72)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+}
+
+// ============================================================================
+// Seat Sub-Renderers (Strict Back-to-Front Painter Order)
+// ============================================================================
+
+function drawRiverForSeat(
+  ctx: CanvasRenderingContext2D,
+  cam: Camera,
+  b: CameraBasis,
+  backPal: TileBackPalette,
+  snap: McrTableSnapshot,
+  st: SeatSnapshot,
+  dir: SeatDir,
+  showTsumogiri: boolean,
+  highlightTileId: number | null,
+): void {
+  if (!st.river.length) return;
+  const rotQ = dir === 'bottom' ? 0 : dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
+  const isVertWorld = dir === 'bottom' || dir === 'top';
+
+  const items: Array<{ idx: number; x: number; y: number; tile: number; tsumogiri: boolean; claimed: boolean; isLast: boolean }> = [];
+  for (let i = 0; i < st.river.length; i++) {
+    const rv = st.river[i];
+    // Support up to 4 full rows (24 discards) cleanly before melds/standing hand!
+    const row = Math.min(3, Math.floor(i / 6));
+    const col = i < 24 ? i % 6 : 6 + (i - 24);
+    const lx = -102 + col * 35.6 + 17.0;
+    const baseY = dir === 'top' ? 106 : 103;
+    const ly = baseY + row * 42.5 + 21.0;
+    const wPos = seatToWorld(dir, lx, ly);
+    const isLast = snap.lastDiscarder === st.seat && i === st.river.length - 1 && !rv.claimed;
+    items.push({ idx: i, x: wPos.x, y: wPos.y, tile: rv.tile, tsumogiri: Boolean(rv.tsumogiri), claimed: Boolean(rv.claimed), isLast });
+  }
+
+  items.sort((a, c) => {
+    if (Math.abs(a.y - c.y) > 14) return a.y - c.y;
+    return Math.abs(c.x) - Math.abs(a.x);
+  });
+
+  for (const it of items) {
+    const isSame = highlightTileId !== null && it.tile === highlightTileId;
+    drawLaidTile3D(ctx, cam, b, backPal, {
+      cx: it.x,
+      cy: it.y,
+      zBase: 0,
+      wx: isVertWorld ? 34 : 42.5,
+      wy: isVertWorld ? 42.5 : 34,
+      tz: 18,
+      code: tileIdToCode(it.tile),
+      rotQuarter: rotQ,
+      dim: (showTsumogiri && it.tsumogiri) || it.claimed,
+      highlight: isSame ? 'same' : it.isLast ? 'last' : 'none',
+      jitterDeg: (((it.idx * 7) % 5) - 2) * 0.28,
+    });
+  }
+}
+
+function drawFlowersForSeat(
+  ctx: CanvasRenderingContext2D,
+  cam: Camera,
+  b: CameraBasis,
+  backPal: TileBackPalette,
+  st: SeatSnapshot,
+  dir: SeatDir,
+): void {
+  if (!st.flowers.length) return;
+  const rotQ = dir === 'bottom' ? 0 : dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
+  const isVertWorld = dir === 'bottom' || dir === 'top';
+
+  // Zero-collision paipu-review Kita pocket zone right beside each seat's river (supports up to 8 flowers in 2 rows of 4!)
+  const items: Array<{ x: number; y: number; tile: number }> = [];
+  for (let i = 0; i < st.flowers.length; i++) {
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    const lx = 152 + col * 33.5;
+    const ly = 156 + row * 45.0;
+    const wPos = seatToWorld(dir, lx, ly);
+    items.push({ x: wPos.x, y: wPos.y, tile: st.flowers[i] });
+  }
+
+  items.sort((a, c) => {
+    if (Math.abs(a.y - c.y) > 4) return a.y - c.y;
+    return Math.abs(c.x) - Math.abs(a.x);
+  });
+
+  for (const it of items) {
+    drawLaidTile3D(ctx, cam, b, backPal, {
+      cx: it.x,
+      cy: it.y,
+      zBase: 0,
+      wx: isVertWorld ? 32 : 43,
+      wy: isVertWorld ? 43 : 32,
+      tz: 19,
+      code: tileIdToCode(it.tile),
+      rotQuarter: rotQ,
+      highlight: 'flower',
+    });
+  }
+}
+
+function drawMeldsForSeat(
+  ctx: CanvasRenderingContext2D,
+  cam: Camera,
+  b: CameraBasis,
+  backPal: TileBackPalette,
+  st: SeatSnapshot,
+  dir: SeatDir,
+  highlightTileId: number | null,
+): void {
+  if (!st.melds.length) return;
+  const rotQ = dir === 'bottom' ? 0 : dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
+  const isVertWorld = dir === 'bottom' || dir === 'top';
+
+  const list: Array<{ x: number; y: number; wx: number; wy: number; rotQ: number; tileId: number; code: string; isBack: boolean }> = [];
+  const isBottom = dir === 'bottom';
+  let cursorRight = isBottom ? 348 : 272;
+  const lyBase = isBottom ? 308 : 308;
+  const baseTileW = isBottom ? 31 : 29;
+  const baseTileL = isBottom ? 41 : 39;
+
+  for (const m of st.melds) {
+    const n = m.tiles.length;
+    const relFrom = ((m.fromSeat - st.seat) % 4 + 4) % 4;
+    const sideIdx =
+      m.type === 'ankan'
+        ? -1
+        : m.type === 'chi'
+          ? 0
+          : relFrom === 1
+            ? n - 1
+            : relFrom === 2
+              ? 1
+              : 0;
+
+    for (let i = n - 1; i >= 0; i--) {
+      const isBack = m.type === 'ankan' && (i === 0 || i === n - 1 || m.tiles[i] < 0);
+      const isSide = !isBack && i === sideIdx && m.type !== 'ankan';
+      const localW = isSide ? baseTileL : baseTileW;
+      const localL = isSide ? baseTileW : baseTileL;
+      const lx = cursorRight - localW * 0.5;
+      const ly = lyBase + (isSide ? (baseTileL - baseTileW) * 0.5 : 0);
+      cursorRight -= localW + 1.2;
+      const wPos = seatToWorld(dir, lx, ly);
+      list.push({
+        x: wPos.x,
+        y: wPos.y,
+        wx: isVertWorld ? localW : localL,
+        wy: isVertWorld ? localL : localW,
+        rotQ: (rotQ + (isSide ? 3 : 0)) % 4,
+        tileId: m.tiles[i],
+        code: m.tiles[i] >= 0 ? tileIdToCode(m.tiles[i]) : 'back',
+        isBack,
+      });
+    }
+    cursorRight -= 8;
+  }
+
+  list.sort((a, c) => {
+    if (Math.abs(a.y - c.y) > 14) return a.y - c.y;
+    return Math.abs(c.x) - Math.abs(a.x);
+  });
+
+  for (const it of list) {
+    const isSame = !it.isBack && highlightTileId !== null && it.tileId === highlightTileId;
+    drawLaidTile3D(ctx, cam, b, backPal, {
+      cx: it.x,
+      cy: it.y,
+      zBase: 0,
+      wx: it.wx,
+      wy: it.wy,
+      tz: 19,
+      code: it.code,
+      rotQuarter: it.rotQ,
+      isBack: it.isBack,
+      highlight: isSame ? 'same' : 'none',
+    });
+  }
+}
+
+function drawHandForSeat(
+  ctx: CanvasRenderingContext2D,
+  cam: Camera,
+  b: CameraBasis,
+  backPal: TileBackPalette,
+  snap: McrTableSnapshot,
+  st: SeatSnapshot,
+  dir: SeatDir,
+): void {
+  if (dir === 'bottom') return; // Self hand is rendered as crisp interactive foreground tiles!
+  const step = 29.2;
+  const leftAnchor = -242 + step * 0.5;
+  const revealed = st.hand !== null && (snap.phase === 'round_end' || snap.phase === 'match_end');
+  const ly = revealed ? 312 : 310;
+
+  if (revealed && st.hand) {
+    const rotQ = dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
+    const isVert = dir === 'top';
+    const items = st.hand.map((t, i) => {
+      const lx = leftAnchor + i * step;
+      const w = seatToWorld(dir, lx, ly);
+      return { x: w.x, y: w.y, tile: t };
+    });
+    items.sort((a, c) => (Math.abs(a.y - c.y) > 4 ? a.y - c.y : Math.abs(c.x) - Math.abs(a.x)));
+    for (const it of items) {
+      drawLaidTile3D(ctx, cam, b, backPal, {
+        cx: it.x,
+        cy: it.y,
+        zBase: 0,
+        wx: isVert ? 28.2 : 39.5,
+        wy: isVert ? 39.5 : 28.2,
+        tz: 18,
+        code: tileIdToCode(it.tile),
+        rotQuarter: rotQ,
+      });
+    }
+    return;
+  }
+
+  const slots: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < st.concealedCount; i++) {
+    const isDr = st.hasDrawn && i === st.concealedCount - 1;
+    const lx = leftAnchor + i * step + (isDr ? 11 : 0);
+    slots.push(seatToWorld(dir, lx, ly));
+  }
+  slots.sort((a, c) => (Math.abs(a.y - c.y) > 4 ? a.y - c.y : Math.abs(c.x) - Math.abs(a.x)));
+  for (const sPos of slots) {
+    drawStandingOpponentTile3D(ctx, cam, b, backPal, dir, sPos.x, sPos.y);
+  }
+}
+
+// ============================================================================
+// Main McrTable3DRenderer
+// ============================================================================
+
+function parseHexRgb(hex: string): [number, number, number] | null {
+  const m = String(hex || '').trim().match(/^#?([0-9a-f]{6})$/i);
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  return `#${[clamp(r), clamp(g), clamp(b)].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
+export function buildCustomMatPalette(hexColor: string): TableMatPalette {
+  const rgb = parseHexRgb(hexColor);
+  if (!rgb) return TABLE_MAT_THEMES.beige;
+  const [r, g, b] = rgb;
+  const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  const isDarkMat = luma < 0.62;
+  const mix = (t: number, tr: number, tg: number, tb: number) =>
+    rgbToHex(r + (tr - r) * t, g + (tg - g) * t, b + (tb - b) * t);
+  return {
+    id: 'beige',
+    label: '커스텀',
+    swatch: rgbToHex(r, g, b),
+    isDarkMat,
+    woodTop: isDarkMat ? mix(0.45, 212, 206, 198) : mix(0.42, 118, 92, 62),
+    woodMid: isDarkMat ? mix(0.55, 232, 226, 218) : mix(0.35, 146, 114, 78),
+    woodBot: isDarkMat ? mix(0.4, 186, 178, 168) : mix(0.5, 96, 72, 48),
+    matCenter: mix(0.16, 255, 255, 255),
+    matMid: rgbToHex(r, g, b),
+    matEdge: mix(0.24, 0, 0, 0),
+    matBorder: isDarkMat ? 'rgba(12, 18, 30, 0.58)' : 'rgba(72, 54, 30, 0.48)',
+    diagLine: isDarkMat ? 'rgba(255, 255, 255, 0.1)' : 'rgba(90, 74, 52, 0.12)',
+  };
+}
+
+export function resolveMatTheme(id?: string, customHex?: string): TableMatPalette {
+  if (customHex && parseHexRgb(customHex)) return buildCustomMatPalette(customHex);
+  if (id && id in TABLE_MAT_THEMES) return TABLE_MAT_THEMES[id as TableMatThemeId];
+  return TABLE_MAT_THEMES.beige;
+}
+
+export function buildCustomTileBackPalette(hexColor: string): TileBackPalette {
+  const rgb = parseHexRgb(hexColor);
+  if (!rgb) return TILE_BACK_THEMES.amber;
+  const [r, g, b] = rgb;
+  const mix = (t: number, tr: number, tg: number, tb: number) =>
+    rgbToHex(r + (tr - r) * t, g + (tg - g) * t, b + (tb - b) * t);
+  const mid = rgbToHex(r, g, b);
+  return {
+    id: 'amber',
+    label: '커스텀',
+    swatch: mid,
+    light: mix(0.24, 255, 255, 255),
+    mid,
+    dark: mix(0.28, 0, 0, 0),
+    deep: mix(0.44, 0, 0, 0),
+    ridge: mix(0.34, 255, 255, 255),
+    stroke: mix(0.5, 0, 0, 0),
+  };
+}
+
+export function resolveTileBackTheme(id?: string, customHex?: string): TileBackPalette {
+  if (customHex && parseHexRgb(customHex)) return buildCustomTileBackPalette(customHex);
+  if (id && id in TILE_BACK_THEMES) return TILE_BACK_THEMES[id as TileBackThemeId];
+  return TILE_BACK_THEMES.amber;
+}
+
+export interface Table2DSurroundStyle {
+  background: string;
+  inner: string;
+  swatch: string;
+  outer: string;
+  borderColor: string;
+  isDarkSurround: boolean;
+}
+
+/**
+ * Harmonious outer table surround backdrop (2D stage frame & 3D outer frame),
+ * ported directly from paipu-review's `resolve2DTableSurround`:
+ * - Auto mode (`customSurroundColor` empty): derives a calm surround from active mat/image
+ *   harmonized with Dark Mode vs Light Mode.
+ * - Manual mode (`customSurroundColor` `#rrggbb`): uses chosen color with soft vignette.
+ */
+export function resolve2DTableSurround(opts: {
+  matTheme?: string;
+  customMatColor?: string;
+  imageDominantColor?: string;
+  darkTheme: boolean;
+  customSurroundColor?: string;
+}): Table2DSurroundStyle {
+  const mixRgb = (
+    a: [number, number, number],
+    b: [number, number, number],
+    t: number,
+  ): string => rgbToHex(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
+
+  const manualRgb = opts.customSurroundColor ? parseHexRgb(opts.customSurroundColor) : null;
+  if (manualRgb) {
+    const luma = (0.299 * manualRgb[0] + 0.587 * manualRgb[1] + 0.114 * manualRgb[2]) / 255;
+    const isDark = luma < 0.52;
+    const inner = mixRgb(manualRgb, [255, 255, 255], isDark ? 0.08 : 0.1);
+    const mid = rgbToHex(manualRgb[0], manualRgb[1], manualRgb[2]);
+    const outer = mixRgb(manualRgb, isDark ? [6, 9, 15] : [36, 30, 22], isDark ? 0.22 : 0.14);
+    return {
+      background: `radial-gradient(ellipse at 50% 44%, ${inner} 0%, ${mid} 60%, ${outer} 100%)`,
+      inner,
+      swatch: mid,
+      outer,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(54, 42, 26, 0.18)',
+      isDarkSurround: isDark,
+    };
+  }
+
+  const pal = resolveMatTheme(opts.matTheme, opts.customMatColor);
+  const srcRgb =
+    (opts.imageDominantColor ? parseHexRgb(opts.imageDominantColor) : null) ||
+    parseHexRgb(pal.matMid) ||
+    [240, 230, 211];
+  const srcLuma = (0.299 * srcRgb[0] + 0.587 * srcRgb[1] + 0.114 * srcRgb[2]) / 255;
+
+  if (opts.darkTheme) {
+    const scale = srcLuma > 0.36 ? 0.36 / srcLuma : 1;
+    const tinted: [number, number, number] = [srcRgb[0] * scale, srcRgb[1] * scale, srcRgb[2] * scale];
+    const inner = mixRgb([22, 26, 35], tinted, 0.44);
+    const mid = mixRgb([15, 19, 27], tinted, 0.36);
+    const outer = mixRgb([10, 13, 19], tinted, 0.26);
+    return {
+      background: `radial-gradient(ellipse at 50% 44%, ${inner} 0%, ${mid} 60%, ${outer} 100%)`,
+      inner,
+      swatch: mid,
+      outer,
+      borderColor: 'rgba(255, 255, 255, 0.13)',
+      isDarkSurround: true,
+    };
+  }
+
+  const isSourceLight = srcLuma >= 0.62;
+  const inner = isSourceLight
+    ? mixRgb([238, 235, 228], srcRgb, 0.36)
+    : mixRgb([238, 241, 246], srcRgb, 0.16);
+  const mid = isSourceLight
+    ? mixRgb([226, 220, 208], srcRgb, 0.42)
+    : mixRgb([226, 232, 240], srcRgb, 0.21);
+  const outer = isSourceLight
+    ? mixRgb([212, 203, 187], srcRgb, 0.46)
+    : mixRgb([213, 221, 232], srcRgb, 0.25);
+  return {
+    background: `radial-gradient(ellipse at 50% 44%, ${inner} 0%, ${mid} 60%, ${outer} 100%)`,
+    inner,
+    swatch: mid,
+    outer,
+    borderColor: 'rgba(58, 46, 30, 0.16)',
+    isDarkSurround: false,
+  };
+}
+
+const customMatImgCache = new Map<string, HTMLCanvasElement>();
+const customMatImgPending = new Set<string>();
+
+function getCustomMatImageCanvas(src: string | undefined): HTMLCanvasElement | null {
+  if (!src || typeof document === 'undefined') return null;
+  const hit = customMatImgCache.get(src);
+  if (hit) return hit;
+  if (customMatImgPending.has(src)) return null;
+  customMatImgPending.add(src);
+  const img = new Image();
+  img.onload = () => {
+    const cv = document.createElement('canvas');
+    cv.width = 768;
+    cv.height = 768;
+    const g = cv.getContext('2d');
+    if (g && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      const scale = Math.max(768 / img.naturalWidth, 768 / img.naturalHeight);
+      const dw = img.naturalWidth * scale;
+      const dh = img.naturalHeight * scale;
+      g.drawImage(img, (768 - dw) / 2, (768 - dh) / 2, dw, dh);
+    }
+    customMatImgCache.set(src, cv);
+    customMatImgPending.delete(src);
+    notifyTexListeners();
+  };
+  img.onerror = () => customMatImgPending.delete(src);
+  img.src = src;
+  return null;
+}
+
+export class McrTable3DRenderer {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private matTheme: TableMatPalette = TABLE_MAT_THEMES.beige;
+  private backTheme: TileBackPalette = TILE_BACK_THEMES.amber;
+  private customMatImageUrl = '';
+  private customSurroundColor = '';
+  private customMatImageAvgColor = '';
+  private darkTheme = true;
+  private showTsumogiri = true;
+  private highlightTileId: number | null = null;
+  private lastSnap: McrTableSnapshot | null = null;
+  private rafId: number | null = null;
+  private horaFx: { kind: 'tsumo' | 'ron'; ox: number; oy: number; startedAt: number } | null = null;
+  private flightAnim: {
+    dir: SeatDir;
+    tile: number;
+    riverIdx: number;
+    fromX: number;
+    fromY: number;
+    toX: number;
+    toY: number;
+    startedAt: number;
+    durationMs: number;
+  } | null = null;
+  private slamRing: {
+    x: number;
+    y: number;
+    color: string;
+    startedAt: number;
+    durationMs: number;
+  } | null = null;
+  private cachedBackdropKey = '';
+  private cachedBackdropCanvas: HTMLCanvasElement | null = null;
+  private cachedConsoleKey = '';
+  private cachedConsoleTex: HTMLCanvasElement | null = null;
+  private onTexLoaded: () => void;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    const ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
+    if (!ctx) throw new Error('2D canvas context unavailable');
+    this.ctx = ctx;
+    preloadAllTextures();
+    this.onTexLoaded = () => {
+      this.cachedBackdropKey = '';
+      this.cachedConsoleKey = '';
+      this.scheduleFrame();
+    };
+    texListeners.add(this.onTexLoaded);
+  }
+
+  setThemes(
+    mat: TableMatThemeId,
+    back: TileBackThemeId,
+    customMatHex?: string,
+    customBackHex?: string,
+    customMatImageUrl?: string,
+    customSurroundColor?: string,
+    customMatImageAvgColor?: string,
+    darkTheme?: boolean,
+  ): void {
+    this.matTheme = customMatHex ? buildCustomMatPalette(customMatHex) : (TABLE_MAT_THEMES[mat] ?? TABLE_MAT_THEMES.beige);
+    this.backTheme = customBackHex ? buildCustomTileBackPalette(customBackHex) : (TILE_BACK_THEMES[back] ?? TILE_BACK_THEMES.amber);
+    this.customMatImageUrl = customMatImageUrl || '';
+    this.customSurroundColor = customSurroundColor || '';
+    this.customMatImageAvgColor = customMatImageAvgColor || '';
+    if (darkTheme !== undefined) this.darkTheme = darkTheme;
+    this.cachedBackdropKey = '';
+    if (this.lastSnap) this.render(this.lastSnap);
+  }
+
+  setVisualOptions(opts: { showTsumogiri?: boolean; highlightTileId?: number | null }): void {
+    let changed = false;
+    if (opts.showTsumogiri !== undefined && opts.showTsumogiri !== this.showTsumogiri) {
+      this.showTsumogiri = opts.showTsumogiri;
+      changed = true;
+    }
+    if (opts.highlightTileId !== undefined && opts.highlightTileId !== this.highlightTileId) {
+      this.highlightTileId = opts.highlightTileId;
+      changed = true;
+    }
+    if (changed && this.lastSnap) this.render(this.lastSnap);
+  }
+
+  triggerHoraFx(kind: 'tsumo' | 'ron' = 'tsumo', seatRel = 0): void {
+    const dirs: SeatDir[] = ['bottom', 'right', 'top', 'left'];
+    const dir = dirs[((seatRel % 4) + 4) % 4];
+    const w = seatToWorld(dir, 0, kind === 'ron' ? 165 : 235);
+    this.horaFx = { kind, ox: w.x, oy: w.y, startedAt: performance.now() };
+    this.scheduleFrame();
+  }
+
+  triggerDiscardFlight(seatRel: number, riverIdx: number, tile: number): void {
+    const dirs: SeatDir[] = ['bottom', 'right', 'top', 'left'];
+    const dir = dirs[((seatRel % 4) + 4) % 4];
+    const row = Math.min(3, Math.floor(riverIdx / 6));
+    const col = riverIdx < 24 ? riverIdx % 6 : 6 + (riverIdx - 24);
+    const baseY = dir === 'top' ? 106 : 103;
+    const toW = seatToWorld(dir, -102 + col * 35.6 + 17.0, baseY + row * 42.5 + 21.0);
+    const fromW = seatToWorld(dir, 0, 295);
+    this.flightAnim = {
+      dir,
+      tile,
+      riverIdx,
+      fromX: fromW.x,
+      fromY: fromW.y,
+      toX: toW.x,
+      toY: toW.y,
+      startedAt: performance.now(),
+      durationMs: 220,
+    };
+    this.scheduleFrame();
+  }
+
+  triggerSlamRing(seatRel: number, kind: 'meld' | 'flower'): void {
+    const dirs: SeatDir[] = ['bottom', 'right', 'top', 'left'];
+    const dir = dirs[((seatRel % 4) + 4) % 4];
+    const w = kind === 'flower' ? seatToWorld(dir, 186, 168) : seatToWorld(dir, 260, 298);
+    this.slamRing = {
+      x: w.x,
+      y: w.y,
+      color: kind === 'flower' ? '244, 114, 182' : '251, 191, 36',
+      startedAt: performance.now(),
+      durationMs: 420,
+    };
+    this.scheduleFrame();
+  }
+
+  /**
+   * Project board-aligned nameplate anchors:
+   *  - top (대면/서가): empty space to the RIGHT of Toimen's river (zero collision with melds/hand!)
+   *  - left (상가) & right (하가): snugly beside left/right board rails
+   *  - self (나/동가): empty space above-left of the self hand
+   */
+  getSeatPlateAnchors(): SeatPlateAnchors {
+    const rect = this.canvas.getBoundingClientRect();
+    const cssW = Math.max(320, rect.width || this.canvas.clientWidth || 900);
+    const cssH = Math.max(240, rect.height || this.canvas.clientHeight || 560);
+    const cam = createCamera(cssW, cssH);
+    const b = computeCameraBasis(cam);
+    const pTop = projectWithBasis(b, 170, -242, 12);
+    const pLeft = projectWithBasis(b, -404, -22, 20);
+    const pRight = projectWithBasis(b, 404, -22, 20);
+    const pSelf = projectWithBasis(b, -215, 226, 12);
+    return {
+      top: { x: Math.max(120, Math.min(cssW - 90, pTop.sx)), y: Math.max(16, pTop.sy) },
+      left: { x: Math.max(14, Math.min(cssW * 0.34, pLeft.sx - 10)), y: Math.max(54, Math.min(cssH - 120, pLeft.sy)) },
+      right: { x: Math.max(cssW * 0.66, Math.min(cssW - 14, pRight.sx + 10)), y: Math.max(54, Math.min(cssH - 120, pRight.sy)) },
+      self: { x: Math.max(60, Math.min(cssW * 0.44, pSelf.sx)), y: Math.max(cssH * 0.56, Math.min(cssH - 18, pSelf.sy)) },
+    };
+  }
+
+  private scheduleFrame(): void {
+    if (this.rafId !== null) return;
+    this.rafId = requestAnimationFrame(() => {
+      this.rafId = null;
+      if (this.lastSnap) this.render(this.lastSnap);
+    });
+  }
+
+  private getBackdropCanvas(cssW: number, cssH: number, dpr: number): HTMLCanvasElement {
+    const wantW = Math.round(cssW * dpr);
+    const wantH = Math.round(cssH * dpr);
+    const customImgCv = getCustomMatImageCanvas(this.customMatImageUrl || undefined);
+    const imgKey = customImgCv ? `${this.customMatImageUrl.length}:${this.customMatImageUrl.slice(-20)}` : 'none';
+    const key = `${wantW}|${wantH}|${dpr.toFixed(2)}|${this.matTheme.id}|${this.matTheme.swatch}|${imgKey}|${this.customSurroundColor}|${this.darkTheme ? 1 : 0}`;
+    if (this.cachedBackdropCanvas && this.cachedBackdropKey === key) {
+      return this.cachedBackdropCanvas;
+    }
+
+    const off = this.cachedBackdropCanvas ?? document.createElement('canvas');
+    off.width = wantW;
+    off.height = wantH;
+    const ctx = off.getContext('2d');
+    if (!ctx) return off;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const pal = this.matTheme;
+
+    // Outer table surround (honors `탁자 바깥`: custom hex OR harmonious auto surround / warm wood!)
+    if (this.customSurroundColor) {
+      const sur = resolve2DTableSurround({
+        matTheme: pal.id,
+        customMatColor: pal.swatch,
+        imageDominantColor: this.customMatImageAvgColor,
+        darkTheme: this.darkTheme,
+        customSurroundColor: this.customSurroundColor,
+      });
+      const surG = ctx.createRadialGradient(cssW * 0.5, cssH * 0.44, 30, cssW * 0.5, cssH * 0.44, Math.max(cssW, cssH) * 0.72);
+      surG.addColorStop(0, sur.inner);
+      surG.addColorStop(0.6, sur.swatch);
+      surG.addColorStop(1, sur.outer);
+      ctx.fillStyle = surG;
+      ctx.fillRect(0, 0, cssW, cssH);
+    } else {
+      const woodBg = ctx.createLinearGradient(0, 0, 0, cssH);
+      woodBg.addColorStop(0, pal.woodTop);
+      woodBg.addColorStop(0.5, pal.woodMid);
+      woodBg.addColorStop(1, pal.woodBot);
+      ctx.fillStyle = woodBg;
+      ctx.fillRect(0, 0, cssW, cssH);
+
+      // Subtle horizontal wood grain streaks
+      ctx.strokeStyle = 'rgba(42, 26, 12, 0.08)';
+      ctx.lineWidth = 2;
+      for (let gy = 16; gy < cssH; gy += 28) {
+        ctx.beginPath();
+        ctx.moveTo(0, gy);
+        ctx.lineTo(cssW, gy);
+        ctx.stroke();
+      }
+    }
+
+    const cam = createCamera(cssW, cssH);
+    const b = computeCameraBasis(cam);
+    const pt = (x: number, y: number, z: number) => projectWithBasis(b, x, y, z);
+
+    const matEdge = 382;
+    const mTL = pt(-matEdge, -matEdge, 0);
+    const mTR = pt(matEdge, -matEdge, 0);
+    const mBR = pt(matEdge, matEdge, 0);
+    const mBL = pt(-matEdge, matEdge, 0);
+
+    // Inner felt mat (radial gradient OR perspective-mapped custom uploaded image!)
+    drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
+    const matG = ctx.createRadialGradient(
+      cssW * 0.5,
+      cssH * 0.42,
+      25,
+      cssW * 0.5,
+      cssH * 0.46,
+      Math.max(cssW, cssH) * 0.62,
+    );
+    matG.addColorStop(0, pal.matCenter);
+    matG.addColorStop(0.55, pal.matMid);
+    matG.addColorStop(1, pal.matEdge);
+    ctx.fillStyle = matG;
+    ctx.fill();
+
+    if (customImgCv) {
+      ctx.save();
+      drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
+      ctx.clip();
+      drawTexturedQuad(ctx, customImgCv, mTL, mTR, mBR, mBL, 8);
+      const imgVig = ctx.createRadialGradient(
+        cssW * 0.5,
+        cssH * 0.44,
+        Math.min(cssW, cssH) * 0.22,
+        cssW * 0.5,
+        cssH * 0.46,
+        Math.max(cssW, cssH) * 0.72,
+      );
+      imgVig.addColorStop(0, 'rgba(255, 252, 240, 0.04)');
+      imgVig.addColorStop(1, 'rgba(6, 10, 18, 0.22)');
+      ctx.fillStyle = imgVig;
+      ctx.fillRect(0, 0, cssW, cssH);
+      ctx.restore();
+    }
+
+    // Raised 3D Wooden Rail Bevel Frame (z=0 -> z=+16)
+    const rimEdge = 404;
+    const rimZ = 16;
+    const rTL = pt(-rimEdge, -rimEdge, rimZ);
+    const rTR = pt(rimEdge, -rimEdge, rimZ);
+    const rBR = pt(rimEdge, rimEdge, rimZ);
+    const rBL = pt(-rimEdge, rimEdge, rimZ);
+
+    drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
+    ctx.strokeStyle = 'rgba(12, 8, 4, 0.42)';
+    ctx.lineWidth = 5.5;
+    ctx.stroke();
+
+    const topWallG = ctx.createLinearGradient(rTL.sx, rTL.sy, mTL.sx, mTL.sy);
+    topWallG.addColorStop(0, pal.woodMid);
+    topWallG.addColorStop(0.55, pal.woodBot);
+    topWallG.addColorStop(1, 'rgba(30, 20, 10, 0.9)');
+    drawPolyPath(ctx, [rTL, rTR, mTR, mTL]);
+    ctx.fillStyle = topWallG;
+    ctx.fill();
+
+    const leftWallG = ctx.createLinearGradient(rTL.sx, rTL.sy, mTL.sx, mTL.sy);
+    leftWallG.addColorStop(0, pal.woodTop);
+    leftWallG.addColorStop(0.65, pal.woodBot);
+    leftWallG.addColorStop(1, 'rgba(28, 18, 10, 0.88)');
+    drawPolyPath(ctx, [rTL, mTL, mBL, rBL]);
+    ctx.fillStyle = leftWallG;
+    ctx.fill();
+
+    const rightWallG = ctx.createLinearGradient(rTR.sx, rTR.sy, mTR.sx, mTR.sy);
+    rightWallG.addColorStop(0, pal.woodTop);
+    rightWallG.addColorStop(0.65, pal.woodBot);
+    rightWallG.addColorStop(1, 'rgba(28, 18, 10, 0.88)');
+    drawPolyPath(ctx, [rTR, rBR, mBR, mTR]);
+    ctx.fillStyle = rightWallG;
+    ctx.fill();
+
+    drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
+    ctx.strokeStyle = 'rgba(22, 16, 10, 0.72)';
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    drawRoundedQuadPath(ctx, rTL, rTR, rBR, rBL, 0.025);
+    ctx.strokeStyle = 'rgba(255, 240, 214, 0.34)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Subtle diagonal felt lines
+    ctx.strokeStyle = pal.diagLine;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(mTL.sx, mTL.sy);
+    ctx.lineTo(mBR.sx, mBR.sy);
+    ctx.moveTo(mTR.sx, mTR.sy);
+    ctx.lineTo(mBL.sx, mBL.sy);
+    ctx.stroke();
+
+    ctx.restore();
+    this.cachedBackdropCanvas = off;
+    this.cachedBackdropKey = key;
+    return off;
+  }
+
+  private getConsoleTexture(snap: McrTableSnapshot): HTMLCanvasElement {
+    const key = [
+      snap.matchLength,
+      snap.roundWind,
+      snap.roundNumber,
+      snap.roundIndex,
+      snap.totalRounds,
+      snap.wallRemaining,
+      snap.viewerSeat,
+      snap.currentSeat,
+      snap.phase,
+      snap.seats.map((s) => `${s.score}:${s.flowers.length}`).join(','),
+    ].join('|');
+    if (this.cachedConsoleTex && this.cachedConsoleKey === key) {
+      return this.cachedConsoleTex;
+    }
+    this.cachedConsoleKey = key;
+    this.cachedConsoleTex = renderMcrCenterConsoleTexture(snap);
+    return this.cachedConsoleTex;
+  }
+
+  render(snap: McrTableSnapshot): void {
+    this.lastSnap = snap;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const rect = this.canvas.getBoundingClientRect();
+    const cssW = Math.max(320, rect.width || this.canvas.clientWidth || 900);
+    const cssH = Math.max(240, rect.height || this.canvas.clientHeight || 560);
+    const w = Math.round(cssW * dpr);
+    const h = Math.round(cssH * dpr);
+
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    const cam = createCamera(cssW, cssH);
+    const b = computeCameraBasis(cam);
+
+    // 1. Cached full-bleed wood + raised rail + felt backdrop
+    const backdropCv = this.getBackdropCanvas(cssW, cssH, dpr);
+    ctx.drawImage(backdropCv, 0, 0, cssW, cssH);
+
+    // 2. Center Compass Console
+    const consoleTex = this.getConsoleTexture(snap);
+    drawCenterConsole3D(ctx, b, consoleTex);
+
+    const seatOf = (rel: number) => snap.seats[(snap.viewerSeat + rel) % 4];
+    const bottom = seatOf(0);
+    const right = seatOf(1);
+    const top = seatOf(2);
+    const left = seatOf(3);
+
+    // 3. Strict back-to-front Painter's Order (identical to paipu-review!)
+    const now = performance.now();
+    const activeFlight =
+      this.flightAnim && now - this.flightAnim.startedAt < this.flightAnim.durationMs
+        ? this.flightAnim
+        : null;
+    if (!activeFlight) this.flightAnim = null;
+
+    const hi = this.highlightTileId;
+    const tsumoDim = this.showTsumogiri;
+    let keepAnimating = false;
+
+    const drawRiverMaybeSkip = (st: SeatSnapshot, dir: SeatDir) => {
+      if (activeFlight && activeFlight.dir === dir && st.river.length - 1 === activeFlight.riverIdx) {
+        const trimmed: SeatSnapshot = { ...st, river: st.river.slice(0, -1) };
+        drawRiverForSeat(ctx, cam, b, this.backTheme, snap, trimmed, dir, tsumoDim, hi);
+      } else {
+        drawRiverForSeat(ctx, cam, b, this.backTheme, snap, st, dir, tsumoDim, hi);
+      }
+    };
+
+    drawHandForSeat(ctx, cam, b, this.backTheme, snap, top, 'top');
+    drawMeldsForSeat(ctx, cam, b, this.backTheme, top, 'top', hi);
+    drawMeldsForSeat(ctx, cam, b, this.backTheme, right, 'right', hi);
+    drawHandForSeat(ctx, cam, b, this.backTheme, snap, left, 'left');
+    drawHandForSeat(ctx, cam, b, this.backTheme, snap, right, 'right');
+
+    drawRiverMaybeSkip(top, 'top');
+    drawFlowersForSeat(ctx, cam, b, this.backTheme, top, 'top');
+
+    drawFlowersForSeat(ctx, cam, b, this.backTheme, right, 'right');
+    drawRiverMaybeSkip(right, 'right');
+
+    drawRiverMaybeSkip(left, 'left');
+    drawFlowersForSeat(ctx, cam, b, this.backTheme, left, 'left');
+    drawMeldsForSeat(ctx, cam, b, this.backTheme, left, 'left', hi);
+
+    drawFlowersForSeat(ctx, cam, b, this.backTheme, bottom, 'bottom');
+    drawRiverMaybeSkip(bottom, 'bottom');
+    drawMeldsForSeat(ctx, cam, b, this.backTheme, bottom, 'bottom', hi);
+
+    // 4. 3D Curved Parabolic Discard Flight (paipu-review rigid tile arc!)
+    if (activeFlight) {
+      keepAnimating = true;
+      const t = Math.max(0, Math.min(1, (now - activeFlight.startedAt) / activeFlight.durationMs));
+      const ease = 1 - Math.pow(1 - t, 2.75);
+      const cx = activeFlight.fromX + (activeFlight.toX - activeFlight.fromX) * ease;
+      const cy = activeFlight.fromY + (activeFlight.toY - activeFlight.fromY) * ease;
+      const arcZ = Math.sin(t * Math.PI) * 32;
+      const rotQ = activeFlight.dir === 'bottom' ? 0 : activeFlight.dir === 'right' ? 3 : activeFlight.dir === 'top' ? 2 : 1;
+      const isVert = activeFlight.dir === 'bottom' || activeFlight.dir === 'top';
+      drawLaidTile3D(ctx, cam, b, this.backTheme, {
+        cx,
+        cy,
+        zBase: arcZ,
+        wx: isVert ? 34 : 42.5,
+        wy: isVert ? 42.5 : 34,
+        tz: 18,
+        code: tileIdToCode(activeFlight.tile),
+        rotQuarter: rotQ,
+        highlight: 'last',
+        jitterDeg: (1 - ease) * 5,
+      });
+    }
+
+    // 5. 3D Meld / Flower Impact Shock Ring
+    if (this.slamRing) {
+      const elapsed = now - this.slamRing.startedAt;
+      if (elapsed < this.slamRing.durationMs) {
+        keepAnimating = true;
+        const p = elapsed / this.slamRing.durationMs;
+        const rad = 18 + (1 - Math.pow(1 - p, 2.2)) * 78;
+        ctx.save();
+        ctx.strokeStyle = `rgba(${this.slamRing.color}, ${((1 - p) * 0.9).toFixed(3)})`;
+        ctx.lineWidth = 3.2 * (1 - p * 0.5);
+        ctx.beginPath();
+        for (let i = 0; i <= 40; i++) {
+          const a = (i / 40) * Math.PI * 2;
+          const pt = projectWithBasis(b, this.slamRing.x + Math.cos(a) * rad, this.slamRing.y + Math.sin(a) * rad, 3);
+          if (i === 0) ctx.moveTo(pt.sx, pt.sy);
+          else ctx.lineTo(pt.sx, pt.sy);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        this.slamRing = null;
+      }
+    }
+
+    // 6. 3D Hora Multi-Ring Pond Ripples + Volumetric Light Beam (paipu-review style!)
+    if (this.horaFx) {
+      const elapsed = now - this.horaFx.startedAt;
+      if (elapsed < 1250) {
+        keepAnimating = true;
+        const isRon = this.horaFx.kind === 'ron';
+        const { ox, oy } = this.horaFx;
+        const ringDefs = isRon
+          ? [
+              { del: 0, dur: 900, maxR: 320, col: '239, 68, 68', w: 3.6 },
+              { del: 65, dur: 860, maxR: 290, col: '251, 146, 60', w: 3.0 },
+              { del: 135, dur: 820, maxR: 260, col: '253, 224, 71', w: 2.4 },
+            ]
+          : [
+              { del: 0, dur: 960, maxR: 340, col: '251, 191, 36', w: 3.6 },
+              { del: 55, dur: 920, maxR: 310, col: '56, 189, 248', w: 3.0 },
+              { del: 120, dur: 880, maxR: 275, col: '254, 240, 138', w: 2.5 },
+              { del: 210, dur: 800, maxR: 235, col: '125, 211, 252', w: 2.0 },
+            ];
+        for (const r of ringDefs) {
+          const rp = (elapsed - r.del) / r.dur;
+          if (rp <= 0 || rp >= 1) continue;
+          const ease = 1 - Math.pow(1 - rp, 2.2);
+          const rad = 18 + ease * r.maxR;
+          const alpha = Math.pow(1 - rp, 1.3);
+          ctx.save();
+          ctx.strokeStyle = `rgba(${r.col}, ${(alpha * 0.92).toFixed(3)})`;
+          ctx.lineWidth = r.w;
+          ctx.beginPath();
+          for (let i = 0; i <= 48; i++) {
+            const a = (i / 48) * Math.PI * 2;
+            const pt = projectWithBasis(b, ox + Math.cos(a) * rad, oy + Math.sin(a) * rad, 3.5);
+            if (i === 0) ctx.moveTo(pt.sx, pt.sy);
+            else ctx.lineTo(pt.sx, pt.sy);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Vertical Volumetric Light Column
+        const bp = elapsed / 760;
+        if (bp > 0 && bp < 1) {
+          const bAlpha = bp < 0.16 ? bp / 0.16 : Math.pow(1 - (bp - 0.16) / 0.84, 1.5);
+          const pBase = projectWithBasis(b, ox, oy, 3);
+          const pTop = projectWithBasis(b, ox, oy, 220);
+          const hw = 36 * pBase.scale * (0.6 + bp * 0.6);
+          const grad = ctx.createLinearGradient(pBase.sx, pBase.sy, pTop.sx, pTop.sy);
+          grad.addColorStop(0, isRon ? `rgba(249, 115, 22, ${(bAlpha * 0.78).toFixed(3)})` : `rgba(56, 189, 248, ${(bAlpha * 0.72).toFixed(3)})`);
+          grad.addColorStop(0.45, `rgba(254, 240, 138, ${(bAlpha * 0.45).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.save();
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(pBase.sx - hw, pBase.sy);
+          ctx.lineTo(pTop.sx - hw * 1.35, pTop.sy);
+          ctx.lineTo(pTop.sx + hw * 1.35, pTop.sy);
+          ctx.lineTo(pBase.sx + hw, pBase.sy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      } else {
+        this.horaFx = null;
+      }
+    }
+
+    if (keepAnimating) this.scheduleFrame();
+
+    ctx.restore();
+  }
+
+  dispose(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    texListeners.delete(this.onTexLoaded);
+    this.cachedBackdropCanvas = null;
+    this.cachedConsoleTex = null;
+  }
+}

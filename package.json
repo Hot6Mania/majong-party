@@ -1,0 +1,25 @@
+{
+  "name": "mahjong-party",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "작연(雀宴 · Mahjong Party) — Local Chinese Official Mahjong (MCR) AI Match Platform",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepare:models": "python3 scripts/prepare_mcr_models.py"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "onnxruntime-web": "^1.21.0"
+  },
+  "devDependencies": {
+    "@webgpu/types": "^0.1.74",
+    "typescript": "^5.8.0",
+    "vite": "^6.2.0",
+    "vitest": "^3.1.0"
+  }
+}
