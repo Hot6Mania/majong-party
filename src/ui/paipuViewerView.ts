@@ -124,6 +124,9 @@ export class PaipuViewerController {
       } else if (e.key.toLowerCase() === 't') {
         this.toolbarOpen = !this.toolbarOpen;
         this.render();
+      } else if (e.key === 'Escape' && this.showWallOpen) {
+        this.showWallOpen = false;
+        this.render();
       }
     };
     window.addEventListener('keydown', this.keyHandler);
@@ -286,33 +289,104 @@ export class PaipuViewerController {
     );
   }
 
-  private renderWallDrawerHtml(frame: ReplayStepFrame): string {
+  /**
+   * Mahjong Soul-style Zero-Text Scrollable Wall (패산) Overlay ported directly from paipu-review:
+   *  - 12-column tile grid with golden top edge, zero clutter text, backdrop click to close
+   *  - Section 1: Initial Dealt 52 tiles (viewer's 13 in warm gold `.is-dealt-self`, others dimmed `.is-past`)
+   *  - Section 2: Front Live Wall draws (already drawn dimmed `.is-past`, upcoming draws bright `.is-future`)
+   *  - Section 3: Back Replacement Wall (flowers / kong replacement draws from tail, past dimmed & upcoming bright)
+   */
+  private renderWallDrawerHtml(frame: ReplayStepFrame, viewerSeat: number): string {
     if (!this.showWallOpen) return '';
-    // Count unseen tiles (4 - hand - melds - rivers) across 34 tiles
-    const used = new Int8Array(34);
-    for (let s = 0; s < 4; s++) {
-      for (const t of frame.state.hands[s]) if (t >= 0 && t < 34) used[t]++;
-      for (const r of frame.state.rivers[s]) if (!r.claimed && r.tile >= 0 && r.tile < 34) used[r.tile]++;
-      for (const m of frame.state.melds[s]) {
-        for (const t of m.tiles) if (t >= 0 && t < 34) used[t]++;
+    const round = this.match.rounds[this.roundIdx];
+    const frames = this.curFrames;
+    const lastFrame = frames[frames.length - 1];
+
+    const dealtRowTiles: string[] = [];
+    const liveRowTiles: string[] = [];
+    const backRowTiles: string[] = [];
+
+    const yamaCell = (tileId: number, cls: string): string =>
+      `<span class="rv-yama-tile ${cls}">${renderTileSvg(tileId, 'sm')}</span>`;
+
+    if (round?.initialWall && round.initialWall.length === 144) {
+      const wall = round.initialWall;
+      // 1) Initial 52 dealt tiles (4 seats × 13)
+      for (let s = 0; s < 4; s++) {
+        const cls = s === viewerSeat ? 'is-dealt-self' : 'is-past';
+        for (let k = 0; k < 13; k++) {
+          dealtRowTiles.push(yamaCell(wall[s * 13 + k], cls));
+        }
+      }
+
+      // Reserve back replacement section (at least 16 tiles, or more if many flowers + kongs happened)
+      const totalBackUsed = lastFrame ? lastFrame.state.backDrawsDone : frame.state.backDrawsDone;
+      const backLen = Math.min(36, Math.max(16, totalBackUsed));
+      const frontLen = Math.max(0, 144 - 52 - backLen);
+
+      // 2) Front Live Wall (`wall[52 .. 52 + frontLen - 1]`)
+      for (let i = 0; i < frontLen; i++) {
+        const isPast = i < frame.state.frontDrawsDone;
+        liveRowTiles.push(yamaCell(wall[52 + i], isPast ? 'is-past' : 'is-future'));
+      }
+
+      // 3) Back Wall (replacement draws from `wall[143]` downward)
+      for (let i = 0; i < backLen; i++) {
+        const isPast = i < frame.state.backDrawsDone;
+        backRowTiles.push(yamaCell(wall[143 - i], isPast ? 'is-past' : 'is-future'));
+      }
+    } else {
+      // Fallback for older saved matches without `initialWall`:
+      // Show dealt hands + chronological draws from replay events + honest face-down tail (paipu-review exact)
+      const dealEv = round?.events.find((e) => e.type === 'deal' && e.hands);
+      if (dealEv?.hands) {
+        for (let s = 0; s < 4; s++) {
+          const cls = s === viewerSeat ? 'is-dealt-self' : 'is-past';
+          for (const t of dealEv.hands[s] ?? []) {
+            dealtRowTiles.push(yamaCell(t, cls));
+          }
+        }
+      }
+      const frontEvents: Array<{ tile: number; stepIdx: number }> = [];
+      const backEvents: Array<{ tile: number; stepIdx: number }> = [];
+      let prevBackDraws = 0;
+      let prevFrontDraws = 0;
+      for (const fr of frames) {
+        if (fr.state.frontDrawsDone > prevFrontDraws && fr.event.tile !== undefined) {
+          frontEvents.push({ tile: fr.event.tile, stepIdx: fr.stepIdx });
+        }
+        if (fr.state.backDrawsDone > prevBackDraws && fr.event.tile !== undefined) {
+          backEvents.push({ tile: fr.event.tile, stepIdx: fr.stepIdx });
+        }
+        prevFrontDraws = fr.state.frontDrawsDone;
+        prevBackDraws = fr.state.backDrawsDone;
+      }
+      for (const item of frontEvents) {
+        liveRowTiles.push(yamaCell(item.tile, item.stepIdx <= frame.stepIdx ? 'is-past' : 'is-future'));
+      }
+      const totalBack = Math.max(16, backEvents.length);
+      const unknownLive = Math.max(0, 144 - 52 - totalBack - frontEvents.length);
+      for (let i = 0; i < unknownLive; i++) {
+        liveRowTiles.push(yamaCell(-1, 'is-unknown'));
+      }
+      for (const item of backEvents) {
+        backRowTiles.push(yamaCell(item.tile, item.stepIdx <= frame.stepIdx ? 'is-past' : 'is-future'));
+      }
+      for (let i = backEvents.length; i < totalBack; i++) {
+        backRowTiles.push(yamaCell(-1, 'is-unknown'));
       }
     }
-    const unseenItems: string[] = [];
-    for (let t = 0; t < 34; t++) {
-      const rem = Math.max(0, 4 - used[t]);
-      if (rem > 0) {
-        unseenItems.push(
-          `<span class="wall-tile-chip">${renderTileSvg(t, 'sm')}<b>${rem}</b></span>`,
-        );
-      }
-    }
+
     return `
-      <div class="rv-wall-overlay">
-        <div class="rv-wall-head">
-          <strong>패산 잔여패 분포 · 전 좌석 손패 공개 중</strong>
-          <span>잔여 ${frame.state.wallRemaining}매</span>
+      <div class="rv-yama-backdrop" id="rv-wall-modal" role="dialog" aria-modal="true" aria-label="패산">
+        <div class="rv-yama-box">
+          <div class="rv-yama-scroll">
+            ${dealtRowTiles.length ? `<div class="rv-yama-grid">${dealtRowTiles.join('')}</div><div class="rv-yama-sep"></div>` : ''}
+            <div class="rv-yama-grid">${liveRowTiles.join('')}</div>
+            <div class="rv-yama-sep"></div>
+            <div class="rv-yama-grid">${backRowTiles.join('')}</div>
+          </div>
         </div>
-        <div class="rv-wall-grid">${unseenItems.join('')}</div>
       </div>
     `;
   }
@@ -567,6 +641,7 @@ export class PaipuViewerController {
                 )
                 .join('')}
             </select>
+            <button class="mp-btn mp-btn-sm rv-head-pill-btn is-wall-btn ${this.showWallOpen ? 'is-active' : ''}" id="rv-wall-head-btn" title="남은 패산 · 향후 쯔모 · 뒷패산 보기">패산</button>
             <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="rv-mode-btn">${is3d ? '3D 탁자' : '2D 탁자'}</button>
             <button class="mp-btn mp-btn-sm ${this.showReviewDrawer ? 'is-on' : ''}" id="rv-ai-drawer-btn">AI 복기 패널</button>
             <button class="mp-btn mp-btn-sm" id="rv-feedback-btn" title="복기 중 버그 제보 · 건의 (Discord 전달)">피드백</button>
@@ -583,7 +658,7 @@ export class PaipuViewerController {
                   outerStyleAttr: stageLook.outerStyleAttr,
                 })
           }
-          ${this.renderWallDrawerHtml(frame)}
+          ${this.renderWallDrawerHtml(frame, viewerSeat)}
           ${replayToolbarHtml}
           ${diamondToggleHtml}
         </div>
@@ -701,10 +776,18 @@ export class PaipuViewerController {
       this.render();
     });
 
-    // Screenshot replay toolbar buttons
-    this.container.querySelector('#rv-wall-btn')?.addEventListener('click', () => {
+    // Screenshot replay toolbar & header wall buttons + backdrop click close
+    const toggleWall = () => {
       this.showWallOpen = !this.showWallOpen;
       this.render();
+    };
+    this.container.querySelector('#rv-wall-btn')?.addEventListener('click', toggleWall);
+    this.container.querySelector('#rv-wall-head-btn')?.addEventListener('click', toggleWall);
+    this.container.querySelector('#rv-wall-modal')?.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement)?.id === 'rv-wall-modal') {
+        this.showWallOpen = false;
+        this.render();
+      }
     });
     this.container.querySelector('#rv-prev-round')?.addEventListener('click', () => {
       this.stopAutoPlay();

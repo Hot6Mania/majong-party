@@ -184,6 +184,8 @@ export interface McrRoundHistoryRecord {
   seatToPlayer: [number, number, number, number];
   settlement: McrRoundSettlement;
   events: BotzoneStepEvent[];
+  /** Exact 144-tile wall order for this round (0..51 dealt, 52.. front draws, 143..down back draws) */
+  initialWall?: number[];
 }
 
 export interface McrGameOptions {
@@ -1005,6 +1007,7 @@ export class McrGameEngine {
       seatToPlayer: [...this.seatToPlayer] as [number, number, number, number],
       settlement: this.settlement,
       events: [...this.roundEvents],
+      initialWall: [...this.wall],
     });
 
     this.pendingActions.clear();
@@ -1047,6 +1050,7 @@ export class McrGameEngine {
       seatToPlayer: [...this.seatToPlayer] as [number, number, number, number],
       settlement: this.settlement,
       events: [...this.roundEvents],
+      initialWall: [...this.wall],
     });
 
     this.pendingActions.clear();

@@ -37,6 +37,8 @@ export interface ReplayBoardState {
   roundWind: number;
   roundNumber: number;
   wallRemaining: number;
+  frontDrawsDone: number;
+  backDrawsDone: number;
   currentSeat: number;
   lastDiscarder: number | null;
   lastDiscardedTile: number | null;
@@ -56,6 +58,8 @@ function cloneState(s: ReplayBoardState): ReplayBoardState {
     roundWind: s.roundWind,
     roundNumber: s.roundNumber,
     wallRemaining: s.wallRemaining,
+    frontDrawsDone: s.frontDrawsDone,
+    backDrawsDone: s.backDrawsDone,
     currentSeat: s.currentSeat,
     lastDiscarder: s.lastDiscarder,
     lastDiscardedTile: s.lastDiscardedTile,
@@ -219,6 +223,8 @@ export function buildRoundReplayFrames(round: McrRoundHistoryRecord): ReplayStep
     roundWind: round.roundWind,
     roundNumber: round.roundNumber,
     wallRemaining: 144 - 52,
+    frontDrawsDone: 0,
+    backDrawsDone: 0,
     currentSeat: 0,
     lastDiscarder: null,
     lastDiscardedTile: null,
@@ -235,6 +241,7 @@ export function buildRoundReplayFrames(round: McrRoundHistoryRecord): ReplayStep
   let discardCount = 0;
   let afterMeld = false;
   let dealSeen = false;
+  let expectBackDraw = false;
   const eventsSoFar: BotzoneStepEvent[] = [];
 
   for (const ev of round.events) {
@@ -265,9 +272,20 @@ export function buildRoundReplayFrames(round: McrRoundHistoryRecord): ReplayStep
       state.flowers[ev.seat].push(ev.tile);
       state.wallRemaining = Math.max(0, state.wallRemaining - 1);
       state.lastActionLabel = { seat: ev.seat, kind: 'flower', tile: ev.tile };
+      const isInitPhase = dealSeen && frames.length === 1 && state.drawnTiles[0] === null;
+      if (isInitPhase) {
+        // Initial flower replaced from back wall
+        state.backDrawsDone++;
+      } else {
+        // Mid-round flower was drawn from front (normal turn) or back (after kong/flower),
+        // and its upcoming replacement draw comes from the back wall.
+        if (expectBackDraw) state.backDrawsDone++;
+        else state.frontDrawsDone++;
+        expectBackDraw = true;
+      }
       eventsSoFar.push(ev);
       // Fold initial flowers into the deal frame if before first draw; show mid-round flowers as steps
-      if (dealSeen && frames.length === 1 && state.drawnTiles[0] === null) {
+      if (isInitPhase) {
         frames[0].state = cloneState(state);
       } else {
         frames.push({
@@ -288,6 +306,12 @@ export function buildRoundReplayFrames(round: McrRoundHistoryRecord): ReplayStep
       state.hands[ev.seat].push(ev.tile);
       state.drawnTiles[ev.seat] = ev.tile;
       state.wallRemaining = Math.max(0, state.wallRemaining - 1);
+      if (expectBackDraw) {
+        state.backDrawsDone++;
+        expectBackDraw = false;
+      } else {
+        state.frontDrawsDone++;
+      }
       state.lastActionLabel = null;
       afterMeld = false;
       eventsSoFar.push(ev);
@@ -382,6 +406,7 @@ export function buildRoundReplayFrames(round: McrRoundHistoryRecord): ReplayStep
           calledTile: ev.tile,
         });
         afterMeld = false;
+        expectBackDraw = true;
       } else if (ev.type === 'chi') {
         const [c1, c2] = actualAction.consume!;
         for (const c of [c1, c2]) {
@@ -448,6 +473,7 @@ export function buildRoundReplayFrames(round: McrRoundHistoryRecord): ReplayStep
       state.hands[seat] = sortTileIds(state.hands[seat]);
       state.drawnTiles[seat] = null;
       state.lastActionLabel = { seat, kind: ev.type, tile: ev.tile };
+      expectBackDraw = true;
       eventsSoFar.push(ev);
 
       frames.push({
