@@ -2,6 +2,7 @@
   "name": "mahjong-party",
   "version": "1.0.0",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "description": "작연(雀宴 · Mahjong Party) — Local Chinese Official Mahjong (MCR) AI Match Platform",
   "scripts": {

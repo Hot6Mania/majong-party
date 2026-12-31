@@ -1,0 +1,83 @@
+PROPRIETARY SOURCE-AVAILABLE LICENSE — ALL RIGHTS RESERVED
+작연 (雀宴 · Mahjong Party) 독점 소스 공개 라이선스 (All Rights Reserved)
+
+Copyright (c) 2026-2027 CheeseNabe (Hot6Mania). All Rights Reserved.
+
+================================================================================
+1. NOTICE / 고지
+================================================================================
+This repository is publicly visible solely for transparency, personal inspection,
+and official gameplay distribution. THIS SOFTWARE IS NOT OPEN SOURCE.
+
+본 저장소는 투명성 확보 및 공식 게임 플레이 제공을 위해 소스 코드가 공개되어 있을 뿐,
+오픈소스(MIT, Apache, GPL 등) 라이선스가 아닙니다. 본 저장소에 포함된 모든 독창적
+소스 코드, UI/UX 디자인, 서버 아키텍처, 브랜딩·로고·그래픽·스탬프 에셋 및 문서는
+저작권자(CheeseNabe / Hot6Mania)에게 모든 권리가 귀속됩니다(All Rights Reserved).
+
+================================================================================
+2. LIMITED PERMITTED USE / 제한적 허용 범위
+================================================================================
+Subject to strict compliance with this License, you are granted a limited,
+revocable, non-exclusive, non-transferable, non-sublicensable permission ONLY to:
+
+  (a) View the source code in this repository for personal, non-commercial
+      reading or study;
+  (b) Play the official service (https://mahjong-party.cnabe.stream) and use
+      official builds published by the Copyright Holder solely for personal,
+      non-commercial gameplay;
+  (c) Submit bug reports, feature suggestions, or Pull Requests to the official
+      repository (by submitting a Pull Request, you grant the Copyright Holder
+      a perpetual, irrevocable, worldwide, royalty-free license to use, modify,
+      and distribute your contribution as part of this Software).
+
+================================================================================
+3. STRICT PROHIBITIONS / 엄격한 금지 사항
+================================================================================
+Without the prior explicit written permission of the Copyright Holder, you MAY NOT:
+
+  (a) Copy, reproduce, clone for redistribution, mirror, or redistribute this
+      Software, its server, web frontend, mobile/desktop apps, or any part
+      thereof (whether free or paid, public or private);
+  (b) Deploy, host, operate, or offer this Software or any portion of it as a
+      website, game server, app, or online service (including self-hosted
+      public or community instances);
+  (c) Modify, adapt, translate, rebrand, or create derivative works based on
+      this Software for distribution or public/group use;
+  (d) Use this Software, its code, or its assets for any commercial purpose,
+      monetization, advertisement-supported hosting, or paid service;
+  (e) Extract, reuse, or incorporate proprietary UI/UX components, branding,
+      logos, artwork, game/review/online code, or assets into any other project;
+  (f) Scrape or use original code, artwork, or branding from this repository
+      to train external AI models or create automated clones.
+
+================================================================================
+4. THIRD-PARTY COMPONENTS / 제3자 오픈소스 및 외부 에셋
+================================================================================
+This repository integrates or references certain third-party open-source
+libraries, neural model checkpoints, rule/audio references, and VOICEVOX voices
+listed in README.md (including MIT-licensed checkpoints such as
+SuuTTT/IJCAI-mahjong and third-party packages in package.json / Cargo.toml /
+Gradle). Those third-party components remain subject to their respective
+original licenses and terms of use. Nothing in this License restricts your
+rights under those separate third-party licenses with respect to those
+third-party components alone; however, all original code, modifications,
+compilations, UI/UX, branding, and assets created for 작연 (雀宴 · Mahjong Party)
+remain strictly governed by this All Rights Reserved License.
+
+================================================================================
+5. RESERVATION OF RIGHTS & DISCLAIMER / 권리 유보 및 면책
+================================================================================
+All rights not expressly granted herein are strictly reserved by the Copyright
+Holder. GitHub's Terms of Service apply strictly to GitHub's platform hosting
+features (such as viewing or creating repository forks on GitHub) and do NOT
+grant any right to run, deploy, modify, redistribute, or reuse this Software
+outside the permissions explicitly stated in Section 2.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING
+FROM THE USE OF THIS SOFTWARE.
+
+For licensing or permission inquiries, contact the Copyright Holder via the
+official repository: https://github.com/Hot6Mania/majong-party

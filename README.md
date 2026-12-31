@@ -6,6 +6,7 @@
 - 웹 앱: https://mahjong-party.cnabe.stream
 - 데스크톱(Windows) · Android 설치 파일: https://github.com/Hot6Mania/majong-party/releases/latest
 - 저장소: https://github.com/Hot6Mania/majong-party
+- 라이선스: **All Rights Reserved · 열람 전용 소스 공개 (비오픈소스)** — 자세한 내용은 [LICENSE](./LICENSE) 참고
 
 ---
 
@@ -150,3 +151,20 @@ python3 tools/botzone-bridge/server.py --port 8765
   - `KDens3` 앙상블(`kdens_s0~s2`), `Aug-BC 40B`(`aug_s0`), `FieldClone`, 8점 론 방총률 예측기 `DealIn-PC-V2` 체크포인트와 `38×4×9` 특징 인코더를 ONNX 변환·포팅해 사용합니다.
 - **[Mars-Dingdang/Botzone-Chinese-Standard-Mahjong](https://github.com/Mars-Dingdang/Botzone-Chinese-Standard-Mahjong)**
   - `TokenTransformer V2` (BC / PPO 7-헤드 멀티출력) 체크포인트와 공개 이벤트 시퀀스 토큰 인코더를 ONNX 변환·포팅해 사용합니다.
+
+---
+
+## 라이선스 및 저작권 (All Rights Reserved)
+
+**Copyright (c) 2026-2027 CheeseNabe (Hot6Mania). All Rights Reserved.**
+
+본 저장소는 **오픈소스 라이선스(MIT·Apache·GPL 등)가 아닌 열람 전용 소스 공개(Proprietary Source-Available)** 프로젝트입니다.
+
+- **허용되는 범위**: 공식 서비스(`https://mahjong-party.cnabe.stream`) 및 공식 배포 앱을 통한 비상업적 개인 게임 플레이, 저장소 코드의 개인적 열람, 버그 제보·기여(PR)
+- **엄격히 금지되는 행위 (사전 서면 허가 없이 불가)**:
+  - 소스 코드·빌드 결과물·서버의 무단 복제, 재배포, 미러링, 자체 호스팅·재서비스 운영
+  - 수정본·2차 저작물 제작 및 배포, 리브랜딩
+  - 상업적 이용, 광고·유료 서비스 연동
+  - 독자 UI/UX, 로고·브랜딩·스탬프 에셋, 대국·복기·온라인 엔진 코드의 타 프로젝트 무단 도용 및 외부 AI 학습용 수집
+
+자세한 조항 및 제3자 오픈소스 라이브러리·체크포인트 귀속 안내는 [LICENSE](./LICENSE) 전문을 확인해 주세요.
