@@ -69,6 +69,37 @@ describe('Paipu Replay & On-Device MCR AI Review', () => {
     );
     expect(snapOpen.seats[1].hand).not.toBeNull();
 
+    // Verify pre-decision state captures the exact hand BEFORE discarding so review bars match the chosen tile
+    const firstPlayDecision = frames.find((f) => f.event.type === 'play' && f.decisionCtx !== null);
+    expect(firstPlayDecision?.preState).toBeDefined();
+    if (firstPlayDecision) {
+      const s = firstPlayDecision.actorSeat;
+      const preSnap = replayFrameToTableSnapshot(
+        firstPlayDecision,
+        round,
+        game.players,
+        'one_round',
+        1,
+        [0, 0, 0, 0],
+        s,
+        false,
+        true,
+      );
+      const postSnap = replayFrameToTableSnapshot(
+        firstPlayDecision,
+        round,
+        game.players,
+        'one_round',
+        1,
+        [0, 0, 0, 0],
+        s,
+        false,
+        false,
+      );
+      expect(preSnap.seats[s].hand!.length).toBe(postSnap.seats[s].hand!.length + 1);
+      expect(preSnap.seats[s].hand).toContain(firstPlayDecision.event.tile);
+    }
+
     const savedMatch: SavedMatchRecord = {
       id: 'test-match-1',
       savedAt: Date.now(),

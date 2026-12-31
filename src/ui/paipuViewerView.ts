@@ -73,6 +73,26 @@ function esc(s: unknown): string {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function koRoParticle(label: string): string {
+  const s = String(label || '').trim().replace(/[\s)\]}'".,!?·-]+$/, '');
+  if (!s) return '로';
+  const lastCh = s[s.length - 1];
+  const code = lastCh.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    const jong = (code - 0xac00) % 28;
+    return jong === 0 || jong === 8 ? '로' : '으로';
+  }
+  if (/[0-9]/.test(lastCh)) {
+    return lastCh === '0' || lastCh === '3' || lastCh === '6' ? '으로' : '로';
+  }
+  const wordMatch = s.match(/[A-Za-z]+$/);
+  if (wordMatch) {
+    const low = wordMatch[0].toLowerCase();
+    if (/(?:ng|ck|[mnkpb])$/.test(low)) return '으로';
+  }
+  return '로';
+}
+
 const SEVERITY_LABEL: Record<ReviewedDecision['severity'], string> = {
   match: '일치',
   good: '양호',
@@ -122,6 +142,7 @@ export class PaipuViewerController {
   private downloadingReviewModel = false;
   private reviewProgressText = '';
   private uiMode: 'detail' | 'minimal' = 'detail';
+  private blunderFilter: 'bad' | 'critical' | 'mismatch' = 'bad';
   private compareCache = new Map<
     string,
     Array<{ id: string; name: string; shortName: string; color: string; output: AiDecisionOutput }>
@@ -153,14 +174,22 @@ export class PaipuViewerController {
       this.showNicknames = localStorage.getItem('mahjong_party_paipu_nicks_v1') !== '0';
       this.dockExpanded = localStorage.getItem('mahjong_party_paipu_dock_exp_v1') === '1';
       const savedMode = localStorage.getItem('mahjong_party_paipu_ui_mode_v2');
-      this.uiMode = savedMode === 'minimal' ? 'minimal' : 'detail';
+      if (savedMode === 'minimal' || savedMode === 'detail') {
+        this.uiMode = savedMode;
+      } else {
+        const isMobile =
+          typeof window !== 'undefined' &&
+          (window.innerWidth <= 760 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches));
+        this.uiMode = isMobile ? 'minimal' : 'detail';
+      }
     } catch {
       this.fxEnabled = false;
       this.showAllHands = false;
       this.showDealInTiles = false;
       this.showNicknames = true;
       this.dockExpanded = false;
-      this.uiMode = 'detail';
+      this.uiMode =
+        typeof window !== 'undefined' && window.innerWidth <= 760 ? 'minimal' : 'detail';
     }
     const human = match.players.find((p) => p.isHuman);
     this.focusPlayerIdx = human ? human.playerIdx : 0;
@@ -506,11 +535,42 @@ export class PaipuViewerController {
     }
   }
 
+  private getFilteredBlunders(): ReviewedDecision[] {
+    if (!this.reviewResult) return [];
+    const decs = this.reviewResult.decisions;
+    if (this.blunderFilter === 'critical') {
+      return decs.filter((d) => d.severity === 'critical');
+    }
+    if (this.blunderFilter === 'mismatch') {
+      return decs.filter((d) => d.severity !== 'match');
+    }
+    return decs.filter((d) => d.severity === 'bad' || d.severity === 'critical');
+  }
+
+  private getBlunderFilterMeta(): { cls: string; lbl: string; cnt: number } {
+    const cnt = this.getFilteredBlunders().length;
+    if (this.blunderFilter === 'critical') {
+      return { cls: 'is-major', lbl: '대악수', cnt };
+    }
+    if (this.blunderFilter === 'mismatch') {
+      return { cls: 'is-mismatch', lbl: '불일치', cnt };
+    }
+    return { cls: '', lbl: '악수', cnt };
+  }
+
+  private cycleBlunderFilter(): void {
+    this.blunderFilter =
+      this.blunderFilter === 'bad'
+        ? 'critical'
+        : this.blunderFilter === 'critical'
+          ? 'mismatch'
+          : 'bad';
+    this.render();
+  }
+
   private jumpBlunder(dir: 1 | -1): void {
     if (!this.reviewResult) return;
-    const blunders = this.reviewResult.decisions.filter(
-      (d) => d.severity === 'bad' || d.severity === 'critical',
-    );
+    const blunders = this.getFilteredBlunders();
     if (blunders.length === 0) return;
 
     const curKey = this.roundIdx * 10000 + this.stepIdx;
@@ -524,6 +584,64 @@ export class PaipuViewerController {
     if (target) {
       this.roundIdx = target.roundIndex;
       this.stepIdx = target.stepIdx;
+      this.render();
+    }
+  }
+
+  private async cycleActiveModel(targetModelId?: string): Promise<void> {
+    if (this.availableModels.length < 2 || this.comparingModels) return;
+    const round = this.match.rounds[this.roundIdx];
+    const frame = this.curFrame;
+    if (!round || !frame) return;
+    const viewerSeat = Math.max(0, round.seatToPlayer.indexOf(this.focusPlayerIdx));
+    const cmpKey = this.getCompareCacheKey(viewerSeat);
+    const cmpList = this.compareCache.get(cmpKey) ?? [];
+
+    const curId =
+      this.activeCompareModelId ?? this.reviewResult?.modelId ?? this.reviewModelId ?? this.availableModels[0]?.id;
+    const curIdx = Math.max(0, this.availableModels.findIndex((m) => m.id === curId));
+    const nextModel =
+      (targetModelId ? this.availableModels.find((m) => m.id === targetModelId) : null) ??
+      this.availableModels[(curIdx + 1) % this.availableModels.length];
+    if (!nextModel) return;
+
+    this.reviewModelId = nextModel.id;
+    this.activeCompareModelId = nextModel.id;
+
+    // If this model is already cached for the current step, switch instantaneously!
+    if (cmpList.some((x) => x.id === nextModel.id)) {
+      this.render();
+      return;
+    }
+
+    // Otherwise run quick single-step inference for the newly selected model so Simple UI updates right away
+    const ctx = this.buildDecisionCtxForCurrentView(frame, viewerSeat);
+    if (!ctx) {
+      this.render();
+      return;
+    }
+    this.comparingModels = true;
+    this.render();
+    try {
+      const out = this.aiProvider.evaluateForAssist
+        ? (await this.aiProvider.evaluateForAssist(nextModel.id, ctx, true)) ??
+          (await this.aiProvider.chooseAction(nextModel.id, ctx))
+        : await this.aiProvider.chooseAction(nextModel.id, ctx);
+      const nextList = [
+        ...cmpList.filter((x) => x.id !== nextModel.id),
+        {
+          id: nextModel.id,
+          name: nextModel.name,
+          shortName: nextModel.shortName,
+          color: nextModel.color,
+          output: out,
+        },
+      ];
+      this.compareCache.set(cmpKey, nextList);
+    } catch {
+      // keep previous state silently
+    } finally {
+      this.comparingModels = false;
       this.render();
     }
   }
@@ -587,10 +705,15 @@ export class PaipuViewerController {
    *      - Undrawn live tiles: bright `.is-future` (every remaining tile is playable!)
    *      - Tail replacement draws for Flower/Kong (`92 - backDrawsDone .. 91`): highlighted `.is-back-used`
    */
+  private getDisplayState(frame: ReplayStepFrame, viewerSeat: number) {
+    return frame.preState && frame.actorSeat === viewerSeat ? frame.preState : frame.state;
+  }
+
   private renderWallDrawerHtml(frame: ReplayStepFrame, viewerSeat: number): string {
     if (!this.showWallOpen) return '';
     const round = this.match.rounds[this.roundIdx];
     const frames = this.curFrames;
+    const dState = this.getDisplayState(frame, viewerSeat);
 
     const dealtRowTiles: string[] = [];
     const liveRowTiles: string[] = [];
@@ -616,8 +739,8 @@ export class PaipuViewerController {
       // 2) Continuous 92-tile live wall (wall[52..143]) — NO dead wall (왕패 없음)!
       // Front draws advance from index 0 upward; flower/kong replacements draw from index 91 downward.
       const totalLive = 92;
-      const frontDone = Math.min(totalLive, frame.state.frontDrawsDone);
-      const backDone = Math.min(totalLive - frontDone, frame.state.backDrawsDone);
+      const frontDone = Math.min(totalLive, dState.frontDrawsDone);
+      const backDone = Math.min(totalLive - frontDone, dState.backDrawsDone);
       const backStartIdx = totalLive - backDone;
 
       for (let i = 0; i < totalLive; i++) {
@@ -677,7 +800,7 @@ export class PaipuViewerController {
         <div class="rv-yama-box">
           <div class="rv-yama-meta">
             <span><b>국표 패산</b> · 왕패 없음 (144매 전량 사용)</span>
-            <span>앞 쯔모 <b>${frame.state.frontDrawsDone}</b> · 끝단 보충(화/깡) <b>${frame.state.backDrawsDone}</b> · 잔여 <b>${frame.state.wallRemaining}</b>장</span>
+            <span>앞 쯔모 <b>${dState.frontDrawsDone}</b> · 끝단 보충(화/깡) <b>${dState.backDrawsDone}</b> · 잔여 <b>${dState.wallRemaining}</b>장</span>
           </div>
           <div class="rv-yama-scroll">
             ${dealtRowTiles.length ? `<div class="rv-yama-grid">${dealtRowTiles.join('')}</div><div class="rv-yama-sep"></div>` : ''}
@@ -694,14 +817,15 @@ export class PaipuViewerController {
     roundWind: number,
   ): Map<number, Array<{ seat: number; fan: number }>> {
     const map = new Map<number, Array<{ seat: number; fan: number }>>();
-    if (!this.showDealInTiles || frame.state.isEnd) return map;
+    const dState = this.getDisplayState(frame, viewerSeat);
+    if (!this.showDealInTiles || dState.isEnd) return map;
 
     const vis = new Array<number>(34).fill(0);
     for (let s = 0; s < 4; s++) {
-      for (const rv of frame.state.rivers[s]) {
+      for (const rv of dState.rivers[s]) {
         if (!rv.claimed && rv.tile >= 0 && rv.tile < 34) vis[rv.tile]++;
       }
-      for (const m of frame.state.melds[s]) {
+      for (const m of dState.melds[s]) {
         for (const t of m.tiles) {
           if (t >= 0 && t < 34) vis[t]++;
         }
@@ -710,8 +834,8 @@ export class PaipuViewerController {
 
     for (let s = 0; s < 4; s++) {
       if (s === viewerSeat) continue;
-      const conc = frame.state.hands[s];
-      const melds = frame.state.melds[s];
+      const conc = dState.hands[s];
+      const melds = dState.melds[s];
       // Waiting opponent has 13 - 3 * melds.length concealed tiles
       if (conc.length + melds.length * 3 !== 13) continue;
       const scoreHand = buildScoreHand(conc, melds);
@@ -829,17 +953,18 @@ export class PaipuViewerController {
     const snap = this.lastRenderedSnap;
     if (!frame || !round || !snap) return;
     const viewerSeat = Math.max(0, round.seatToPlayer.indexOf(this.focusPlayerIdx));
+    const dState = this.getDisplayState(frame, viewerSeat);
     const seed: ScenarioStudioSeed = {
       roundWind: round.roundWind,
       roundNumber: round.roundNumber,
       viewerSeat,
       turnNumber: frame.turnNumber,
-      wallRemaining: frame.state.wallRemaining,
-      hand: [...(frame.state.hands[viewerSeat] ?? [])],
-      drawnTile: frame.state.drawnTiles[viewerSeat],
-      melds: frame.state.melds,
-      flowers: frame.state.flowers,
-      rivers: frame.state.rivers,
+      wallRemaining: dState.wallRemaining,
+      hand: [...(dState.hands[viewerSeat] ?? [])],
+      drawnTile: dState.drawnTiles[viewerSeat],
+      melds: dState.melds,
+      flowers: dState.flowers,
+      rivers: dState.rivers,
       scores: [snap.seats[0].score, snap.seats[1].score, snap.seats[2].score, snap.seats[3].score],
       seatNames: [snap.seats[0].name, snap.seats[1].name, snap.seats[2].name, snap.seats[3].name],
       roundEvents: round.events.slice(0, frame.stepIdx + 1),
@@ -903,11 +1028,12 @@ export class PaipuViewerController {
       });
     }
 
+    const dState = this.getDisplayState(frame, viewerSeat);
     const nkSnap: McrNanikiruSnapshot = {
       roundWind: round.roundWind,
       roundNumber: round.roundNumber,
       turnNumber: frame.turnNumber,
-      wallRemaining: frame.state.wallRemaining,
+      wallRemaining: dState.wallRemaining,
       viewerSeat,
       seatNames: [snap.seats[0].name, snap.seats[1].name, snap.seats[2].name, snap.seats[3].name],
       scores: [snap.seats[0].score, snap.seats[1].score, snap.seats[2].score, snap.seats[3].score],
@@ -917,9 +1043,9 @@ export class PaipuViewerController {
         snap.seats[2].flowers.length,
         snap.seats[3].flowers.length,
       ],
-      rivers: frame.state.rivers,
-      melds: frame.state.melds,
-      hand: [...(frame.state.hands[viewerSeat] ?? [])],
+      rivers: dState.rivers,
+      melds: dState.melds,
+      hand: [...(dState.hands[viewerSeat] ?? [])],
       hasDrawn: snap.seats[viewerSeat].hasDrawn,
       actualLabel: curDec?.actualLabel,
       models,
@@ -960,20 +1086,33 @@ export class PaipuViewerController {
   }
 
   private renderActionTokenHtml(action: McrLegalAction, label: string, size: 'sm' | 'xs' = 'sm'): string {
+    const xsCls = size === 'xs' ? 'is-xs' : '';
+    // Chi: show the 2 consumed hand tiles + highlighted called tile as a clear 3-tile sequence meld!
+    if (action.type === 'chi') {
+      const c = action.consume;
+      const called = action.tile;
+      if (c && c.length === 2 && called !== undefined && called >= 0 && called < 34) {
+        const seq = [c[0], c[1], called].sort((a, b) => a - b);
+        const tilesHtml = seq
+          .map((t) =>
+            renderTileSvg(
+              t,
+              'sm',
+              [xsCls, t === called ? 'is-called-chi' : ''].filter(Boolean).join(' '),
+              `title="${esc(tileNameKo(t))}${t === called ? ' (치 대상패)' : ' (손패 소모)'}"`,
+            ),
+          )
+          .join('');
+        const text = `치 ${tileNameKo(c[0])}·${tileNameKo(c[1])}`;
+        return `<span class="rv-act-tok is-chi"><span class="rv-act-seq">${tilesHtml}</span><span class="rv-act-tok-lbl">${esc(text)}</span></span>`;
+      }
+    }
     if (action.tile !== undefined && action.tile >= 0 && action.tile < 34) {
-      const prefix =
+      const text =
         action.type === 'discard'
-          ? ''
-          : action.type === 'chi'
-            ? '치'
-            : action.type === 'pon'
-              ? '퐁'
-              : action.type === 'daiminkan' || action.type === 'shominkan' || action.type === 'ankan'
-                ? '깡'
-                : action.type === 'hu'
-                  ? '화료'
-                  : '';
-      return `<span class="rv-act-tok">${renderTileSvg(action.tile, 'sm', size === 'xs' ? 'is-xs' : '')}<span class="rv-act-tok-lbl">${esc(prefix ? `${prefix} ${tileNameKo(action.tile)}` : tileNameKo(action.tile))}</span></span>`;
+          ? tileNameKo(action.tile)
+          : label || tileNameKo(action.tile);
+      return `<span class="rv-act-tok">${renderTileSvg(action.tile, 'sm', xsCls)}<span class="rv-act-tok-lbl">${esc(text)}</span></span>`;
     }
     return `<span class="rv-act-tok is-verb"><span class="rv-act-tok-lbl">${esc(label)}</span></span>`;
   }
@@ -990,17 +1129,18 @@ export class PaipuViewerController {
    * Compact paipu-review-style MCR Assist strip (Shanten + 8-fan Target Routes + Tenpai waits).
    */
   private renderMcrAssistStripHtml(frame: ReplayStepFrame, viewerSeat: number): string {
-    if (frame.state.isEnd) return '';
-    const hand = (frame.state.hands[viewerSeat] ?? []).filter((t) => t >= 0 && t < 34);
-    const melds = frame.state.melds[viewerSeat] ?? [];
+    const dState = this.getDisplayState(frame, viewerSeat);
+    if (dState.isEnd) return '';
+    const hand = (dState.hands[viewerSeat] ?? []).filter((t) => t >= 0 && t < 34);
+    const melds = dState.melds[viewerSeat] ?? [];
     if (hand.length === 0) return '';
 
     const pot = analyzeHandYakuPotential(
       hand,
       melds,
-      frame.state.roundWind,
+      dState.roundWind,
       viewerSeat,
-      frame.state.visibleCounts,
+      dState.visibleCounts,
     );
     const expected13 = 13 - melds.length * 3;
     const expected14 = 14 - melds.length * 3;
@@ -1011,9 +1151,9 @@ export class PaipuViewerController {
       const opts = evaluateDiscardTenpaiOptions(
         hand,
         sh.callBlocks,
-        frame.state.visibleCounts,
+        dState.visibleCounts,
         TileId.E + viewerSeat,
-        TileId.E + frame.state.roundWind,
+        TileId.E + dState.roundWind,
       );
       if (opts.size > 0) {
         const sorted = Array.from(opts.values()).sort(
@@ -1045,9 +1185,9 @@ export class PaipuViewerController {
       const sh = buildScoreHand(hand, melds);
       const waits = evaluateTenpaiWaits(
         sh,
-        frame.state.visibleCounts,
+        dState.visibleCounts,
         TileId.E + viewerSeat,
-        TileId.E + frame.state.roundWind,
+        TileId.E + dState.roundWind,
       );
       if (waits.length > 0) {
         const totRem = waits.reduce((s, w) => s + w.remaining, 0);
@@ -1122,7 +1262,45 @@ export class PaipuViewerController {
   }
 
   /**
-   * paipu-review Simple UI (`uiMode === 'minimal'`) compact bottom deck directly beneath self hand!
+   * Compact tile/verb action renderer tailored for `paipu-review` Simple UI `.rv-min-vs` boxes.
+   */
+  private renderMinimalActionHtml(action: McrLegalAction, label: string): string {
+    if (action.type === 'discard' && action.tile !== undefined && action.tile >= 0 && action.tile < 34) {
+      return renderTileSvg(action.tile, 'sm', 'rv-min-tile', `title="${esc(tileNameKo(action.tile))}"`);
+    }
+    if (action.type === 'chi') {
+      const c = action.consume;
+      const called = action.tile;
+      if (c && c.length === 2 && called !== undefined && called >= 0 && called < 34) {
+        const seq = [c[0], c[1], called].sort((a, b) => a - b);
+        const tilesHtml = seq
+          .map((t) =>
+            renderTileSvg(
+              t,
+              'sm',
+              ['rv-min-chi-tile', t === called ? 'is-called-chi' : ''].filter(Boolean).join(' '),
+              `title="${esc(tileNameKo(t))}"`,
+            ),
+          )
+          .join('');
+        return `<span class="rv-min-vs-call"><span class="rv-act-seq">${tilesHtml}</span><span class="rv-min-vs-subverb">치</span></span>`;
+      }
+    }
+    if (action.tile !== undefined && action.tile >= 0 && action.tile < 34) {
+      const verb =
+        action.type === 'pon'
+          ? '퐁'
+          : action.type === 'daiminkan' || action.type === 'ankan' || action.type === 'shominkan'
+            ? '깡'
+            : label;
+      return `<span class="rv-min-vs-call">${renderTileSvg(action.tile, 'sm', 'rv-min-tile')}<span class="rv-min-vs-subverb">${esc(verb)}</span></span>`;
+    }
+    return `<span class="rv-min-vs-verb">${esc(label || (action.type === 'skip' ? '패스' : action.type === 'hu' ? '후' : ''))}</span>`;
+  }
+
+  /**
+   * paipu-review Simple UI (`uiMode === 'minimal'`) compact 2-column bottom deck
+   * (Left: 2×4 thumb nav grid, Right: glanceable VS box + 2-row filter/AI-cycle/tools).
    */
   private renderMinimalDeckHtml(
     frame: ReplayStepFrame,
@@ -1136,25 +1314,47 @@ export class PaipuViewerController {
       cmpList.length > 0
         ? (cmpList.find((x) => x.id === this.activeCompareModelId) ?? cmpList[0])
         : null;
+
+    const curModelId =
+      activeCmp?.id ?? rev?.modelId ?? this.reviewModelId ?? this.availableModels[0]?.id ?? '';
+    const curIdx = this.availableModels.findIndex((m) => m.id === curModelId);
     const curModelInfo = activeCmp
       ? { id: activeCmp.id, name: activeCmp.shortName, color: activeCmp.color }
-      : rev
+      : rev && (!this.activeCompareModelId || this.activeCompareModelId === rev.modelId)
         ? {
             id: rev.modelId,
             name: MCR_MODEL_MAP.get(rev.modelId)?.shortName ?? rev.modelName,
             color: getModelAccentColor(rev.modelId),
           }
-        : this.availableModels[0]
+        : this.availableModels[curIdx >= 0 ? curIdx : 0]
           ? {
-              id: this.availableModels[0].id,
-              name: this.availableModels[0].shortName,
-              color: this.availableModels[0].color,
+              id: this.availableModels[curIdx >= 0 ? curIdx : 0].id,
+              name: this.availableModels[curIdx >= 0 ? curIdx : 0].shortName,
+              color: this.availableModels[curIdx >= 0 ? curIdx : 0].color,
             }
           : null;
 
-    const blunderCnt = rev?.blunderCount ?? 0;
+    const hasMultiModels = this.availableModels.length >= 2;
+    const safeIdx = curIdx >= 0 ? curIdx : 0;
+    const nextModel = hasMultiModels
+      ? this.availableModels[(safeIdx + 1) % this.availableModels.length]
+      : null;
+    const prevModel = hasMultiModels
+      ? this.availableModels[(safeIdx - 1 + this.availableModels.length) % this.availableModels.length]
+      : null;
+
+    const filterMeta = this.getBlunderFilterMeta();
     const bestCand = activeCmp?.output.candidates[0] ?? dec?.candidates[0] ?? null;
-    const isMatch = dec ? dec.severity === 'match' : false;
+    const actualProbForActive =
+      dec && activeCmp
+        ? activeCmp.output.candidates.find(
+            (c) => this.actionKey(c.action) === this.actionKey(dec.actualAction),
+          )?.prob ?? 0
+        : dec?.actualProb ?? 0;
+    const isMatch =
+      dec && bestCand
+        ? this.actionKey(bestCand.action) === this.actionKey(dec.actualAction)
+        : false;
 
     const vsHtml =
       dec && bestCand
@@ -1162,32 +1362,55 @@ export class PaipuViewerController {
           <div class="rv-min-vs is-sev-${dec.severity}">
             <div class="rv-min-vs-item is-ai">
               <span class="rv-min-vs-lbl">AI <b>${Math.round(bestCand.prob * 100)}%</b></span>
-              <div class="rv-min-vs-body">${this.renderActionTokenHtml(bestCand.action, bestCand.label, 'sm')}</div>
+              <div class="rv-min-vs-body">${this.renderMinimalActionHtml(bestCand.action, bestCand.label)}</div>
             </div>
             <span class="rv-min-vs-eq ${isMatch ? 'is-eq' : 'is-neq'}">${isMatch ? '=' : '&gt;'}</span>
             <div class="rv-min-vs-item is-me ${isMatch ? 'is-match' : ''}">
-              <span class="rv-min-vs-lbl">내 선택 <b>${Math.round(dec.actualProb * 100)}%</b></span>
-              <div class="rv-min-vs-body">${this.renderActionTokenHtml(dec.actualAction, dec.actualLabel, 'sm')}</div>
+              <span class="rv-min-vs-lbl">내 선택 <b>${Math.round(actualProbForActive * 100)}%</b></span>
+              <div class="rv-min-vs-body">${this.renderMinimalActionHtml(dec.actualAction, dec.actualLabel)}</div>
             </div>
           </div>
         `
         : bestCand
           ? `
             <div class="rv-min-vs">
-              <div class="rv-min-vs-item is-ai" style="grid-column:1 / -1">
+              <div class="rv-min-vs-item is-ai" style="flex:1">
                 <span class="rv-min-vs-lbl">AI 추천 <b>${Math.round(bestCand.prob * 100)}%</b></span>
-                <div class="rv-min-vs-body">${this.renderActionTokenHtml(bestCand.action, bestCand.label, 'sm')}</div>
+                <div class="rv-min-vs-body">${this.renderMinimalActionHtml(bestCand.action, bestCand.label)}</div>
               </div>
             </div>
           `
           : `<div class="rv-min-idle">${
               rev
-                ? `${esc(roundLabelKo)} · ${frame.turnNumber}순 (타패·후로 국면으로 이동해 보세요)`
+                ? `${esc(roundLabelKo)} · ${frame.turnNumber}순`
                 : `<button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing || this.availableModels.length === 0 ? 'disabled' : ''}>${this.reviewing ? 'AI 복기 중…' : 'AI 복기 실행'}</button>`
             }</div>`;
 
     const tlHtml = this.renderTimelineHtml();
     const canCompareNow = this.buildDecisionCtxForCurrentView(frame, viewerSeat) !== null;
+    const swapSvg = `<svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
+    const filterSvg = `<svg class="rv-min-flt-ico" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>`;
+
+    const modelBadgeHtml = curModelInfo
+      ? nextModel
+        ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-cycle-model="${esc(nextModel.id)}" title="${esc(nextModel.shortName)}${koRoParticle(nextModel.shortName)} 전환"><i class="rv-leg-swatch" style="background:${esc(curModelInfo.color)}"></i><span>${esc(curModelInfo.name)}</span>${swapSvg}</button>`
+        : `<span class="rv-min-model-tag"><i class="rv-leg-swatch" style="background:${esc(curModelInfo.color)}"></i><span>${esc(curModelInfo.name)}</span></span>`
+      : '';
+
+    const aiCycleBtnHtml = nextModel
+      ? `<button type="button" class="rv-min-tool is-ai-cycle" data-rv-cycle-model="${esc(nextModel.id)}" ${this.comparingModels ? 'disabled' : ''} style="--prev-ai-c:${esc(prevModel?.color ?? curModelInfo?.color ?? '#6366f1')};--cur-ai-c:${esc(curModelInfo?.color ?? '#6366f1')};--next-ai-c:${esc(nextModel.color)};" title="${esc(nextModel.shortName)}${koRoParticle(nextModel.shortName)} 전환">
+          <span class="rv-ai-peek is-prev" aria-hidden="true"></span>
+          <span class="rv-ai-cycle-stack">
+            <span class="rv-ai-cycle-top"><i class="rv-leg-swatch" style="background:${esc(nextModel.color)}"></i><span class="rv-ai-cycle-lbl">${esc(nextModel.shortName)}</span></span>
+            <span class="rv-ai-cycle-sub">${this.comparingModels ? '추론 중…' : `${koRoParticle(nextModel.shortName)} 전환`}</span>
+          </span>
+          <span class="rv-ai-peek is-next" aria-hidden="true"></span>
+        </button>`
+      : `<span class="rv-min-tool is-ai-cycle is-single" style="--cur-ai-c:${esc(curModelInfo?.color ?? '#6366f1')};"><i class="rv-leg-swatch" style="background:${esc(curModelInfo?.color ?? '#6366f1')}"></i><span class="rv-ai-cycle-lbl">${esc(curModelInfo?.name ?? 'AI')}</span></span>`;
+
+    const row1LeftHtml = rev
+      ? `<button type="button" class="rv-min-tool is-filter ${filterMeta.cls}" id="rv-min-filter" title="악수 / 대악수 / 불일치 필터 전환">${filterSvg}<span class="rv-min-flt-txt">${filterMeta.lbl}</span><span class="rv-min-flt-cnt">${filterMeta.cnt}</span>${swapSvg}</button>`
+      : `<button type="button" class="rv-min-tool is-run-ai" id="rv-run-ai" ${this.reviewing || this.availableModels.length === 0 ? 'disabled' : ''}>${this.reviewing ? '복기 중…' : 'AI 복기'}</button>`;
 
     return `
       <div class="rv-min-deck" id="rv-min-deck">
@@ -1195,10 +1418,10 @@ export class PaipuViewerController {
         <div class="rv-min-nav-grid">
           <button type="button" class="rv-min-btn" id="rv-prev-round" title="이전 국 ([)">‹ 이전 국</button>
           <button type="button" class="rv-min-btn" id="rv-next-round" title="다음 국 (])">다음 국 ›</button>
-          <button type="button" class="rv-min-btn is-sub" id="rv-prev-step" title="이전 스텝 (←)">‹ 이전 타패</button>
-          <button type="button" class="rv-min-btn is-sub" id="rv-next-step" title="다음 스텝 (→)">다음 타패 ›</button>
-          <button type="button" class="rv-min-btn is-bad" id="rv-prev-blunder" ${blunderCnt === 0 ? 'disabled' : ''} title="이전 악수 (Shift+↑)">‹ 이전 악수</button>
-          <button type="button" class="rv-min-btn is-bad" id="rv-next-blunder" ${blunderCnt === 0 ? 'disabled' : ''} title="다음 악수 (Shift+↓)">다음 악수 ›</button>
+          <button type="button" class="rv-min-btn is-sub" id="rv-prev-step" title="이전 타패 (←)">‹ 이전 타패</button>
+          <button type="button" class="rv-min-btn is-sub" id="rv-next-step" title="다음 타패 (→)">다음 타패 ›</button>
+          <button type="button" class="rv-min-btn is-bad ${filterMeta.cls}" id="rv-prev-blunder" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="이전 ${filterMeta.lbl} (Shift+↑)">‹ 이전 ${filterMeta.lbl}</button>
+          <button type="button" class="rv-min-btn is-bad ${filterMeta.cls}" id="rv-next-blunder" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="다음 ${filterMeta.lbl} (Shift+↓)">다음 ${filterMeta.lbl} ›</button>
           <button type="button" class="rv-min-btn" id="rv-prev-turn" title="이전 순 (↑)">‹ 이전 순</button>
           <button type="button" class="rv-min-btn" id="rv-next-turn" title="다음 순 (↓)">다음 순 ›</button>
         </div>
@@ -1206,19 +1429,21 @@ export class PaipuViewerController {
           <div class="rv-min-glance-box">
             <div class="rv-min-glance-hd">
               <span class="rv-min-rnd">${esc(roundLabelKo)} · ${frame.turnNumber}순</span>
-              ${
-                curModelInfo
-                  ? `<span class="rv-min-model-tag"><i class="rv-leg-swatch" style="background:${esc(curModelInfo.color)}"></i><span>${esc(curModelInfo.name)}</span></span>`
-                  : ''
-              }
+              ${modelBadgeHtml}
             </div>
             ${vsHtml}
           </div>
           <div class="rv-min-foot-btns">
-            <button type="button" class="rv-min-tool" id="rv-run-compare-btn" ${this.comparingModels || !canCompareNow || this.availableModels.length === 0 ? 'disabled' : ''}>${this.comparingModels ? '비교 중…' : `모델 비교${cmpList.length ? ` (${cmpList.length})` : ''}`}</button>
-            <button type="button" class="rv-min-tool" id="rv-open-studio-btn">국면 편집</button>
-            <button type="button" class="rv-min-tool" id="rv-open-nanikiru-btn">이미지</button>
-            <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+            <div class="rv-min-foot-row1">
+              ${row1LeftHtml}
+              ${aiCycleBtnHtml}
+            </div>
+            <div class="rv-min-foot-row2">
+              <button type="button" class="rv-min-tool" id="rv-open-studio-btn" title="현재 국면 자유 편집 · 이어치기">편집</button>
+              <button type="button" class="rv-min-tool" id="rv-open-nanikiru-btn" title="나니키루 PNG 이미지 생성">이미지</button>
+              <button type="button" class="rv-min-tool" id="rv-run-compare-btn" ${this.comparingModels || !canCompareNow || this.availableModels.length === 0 ? 'disabled' : ''} title="설치된 모든 AI 모델 동시 비교">${this.comparingModels ? '비교…' : '비교'}</button>
+              <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+            </div>
           </div>
         </div>
       </div>
@@ -1525,23 +1750,32 @@ export class PaipuViewerController {
         `;
       }
 
-      // Responsive SVG EV / Match Trend Chart (never overflows!)
+      // Responsive SVG Expected Value (EV) / Policy Agreement Trend Chart (never overflows!)
       const roundDecs = rev ? rev.decisions.filter((d) => d.roundIndex === this.roundIdx) : [];
       let chartHtml = '';
       if (roundDecs.length >= 2) {
         const W = 320;
         const H = 44;
-        const vals = roundDecs.map((d) => d.stateEval?.valueEv ?? d.bestEv ?? (d.actualProb * 20 - 10));
-        const minV = Math.min(-8, ...vals);
-        const maxV = Math.max(8, ...vals);
+        const hasEvData = roundDecs.some(
+          (d) => d.stateEval?.valueEv !== undefined || d.bestEv !== undefined,
+        );
+        const vals = roundDecs.map((d) =>
+          hasEvData
+            ? (d.stateEval?.valueEv ?? d.bestEv ?? 0)
+            : Math.round(d.actualProb * 100),
+        );
+        const minV = hasEvData ? Math.min(-8, ...vals) : 0;
+        const maxV = hasEvData ? Math.max(8, ...vals) : 100;
         const span = Math.max(1, maxV - minV);
         const pts = roundDecs.map((d, idx) => {
           const x = 10 + (idx / Math.max(1, roundDecs.length - 1)) * (W - 20);
           const y = H - 6 - ((vals[idx] - minV) / span) * (H - 12);
-          return { x, y, d };
+          return { x, y, d, val: vals[idx] };
         });
         const poly = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-        const zeroY = H - 6 - ((0 - minV) / span) * (H - 12);
+        const refVal = hasEvData ? 0 : 50;
+        const refY = H - 6 - ((refVal - minV) / span) * (H - 12);
+        const chartLabel = hasEvData ? '기대 EV 추이' : 'AI 일치 확률 추이';
         const dots = pts
           .map((p) => {
             const isCur = p.d.stepIdx === this.stepIdx;
@@ -1554,14 +1788,17 @@ export class PaipuViewerController {
                     ? '#facc15'
                     : '#4ade80';
             const r = isCur ? 4.4 : p.d.severity === 'bad' || p.d.severity === 'critical' ? 3.2 : 2.0;
-            return `<circle class="rv-chart-dot" data-jump-step="${p.d.stepIdx}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r}" fill="${col}" stroke="${isCur ? '#ffffff' : 'none'}" stroke-width="1.4"><title>${p.d.turnNumber}순 · ${esc(p.d.actualLabel)} (${SEVERITY_LABEL[p.d.severity]})</title></circle>`;
+            const valStr = hasEvData
+              ? `기대 EV ${p.val >= 0 ? `+${p.val.toFixed(1)}` : p.val.toFixed(1)}점`
+              : `추천율 ${Math.round(p.val)}%`;
+            return `<circle class="rv-chart-dot" data-jump-step="${p.d.stepIdx}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r}" fill="${col}" stroke="${isCur ? '#ffffff' : 'none'}" stroke-width="1.4"><title>${p.d.turnNumber}순 · ${esc(p.d.actualLabel)} · ${valStr} (${SEVERITY_LABEL[p.d.severity]})</title></circle>`;
           })
           .join('');
         chartHtml = `
           <div class="rv-ev-chart" title="클릭해 해당 순으로 이동">
-            <span class="rv-ev-lbl">국면 추이</span>
+            <span class="rv-ev-lbl">${chartLabel}</span>
             <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-              <line x1="8" y1="${zeroY.toFixed(1)}" x2="${W - 8}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.28)" stroke-dasharray="3 3" />
+              <line x1="8" y1="${refY.toFixed(1)}" x2="${W - 8}" y2="${refY.toFixed(1)}" stroke="rgba(148,163,184,0.28)" stroke-dasharray="3 3" />
               <polyline fill="none" stroke="#818cf8" stroke-width="1.8" points="${poly}" />
               ${dots}
             </svg>
@@ -1618,7 +1855,7 @@ export class PaipuViewerController {
                     <div class="rv-ctrl-stat"><span>일치율</span><strong>${rev.top1Rate.toFixed(1)}%</strong></div>
                     ${
                       rev.avgEvLoss !== undefined
-                        ? `<div class="rv-ctrl-stat"><span>EV손실</span><strong>-${rev.avgEvLoss.toFixed(2)}</strong></div>`
+                        ? `<div class="rv-ctrl-stat"><span>평균 EV 손실</span><strong>-${rev.avgEvLoss.toFixed(2)}점</strong></div>`
                         : `<div class="rv-ctrl-stat"><span>악수</span><strong class="${blunderCnt > 0 ? 'is-warn' : ''}">${blunderCnt}</strong></div>`
                     }
                   </div>`
@@ -1687,6 +1924,7 @@ export class PaipuViewerController {
     }
 
     const viewerSeat = Math.max(0, round.seatToPlayer.indexOf(this.focusPlayerIdx));
+    const usePreDecision = Boolean(frame.preState && frame.actorSeat === viewerSeat);
     const snap = replayFrameToTableSnapshot(
       frame,
       round,
@@ -1696,6 +1934,7 @@ export class PaipuViewerController {
       this.scoresBeforeRound[this.roundIdx],
       viewerSeat,
       this.showAllHands,
+      usePreDecision,
     );
     this.lastRenderedSnap = snap;
 
@@ -1820,13 +2059,13 @@ export class PaipuViewerController {
                 })
                 .join('')}
             </select>
-            <button class="mp-btn mp-btn-sm rv-head-pill-btn is-wall-btn ${this.showWallOpen ? 'is-active' : ''}" id="rv-wall-head-btn" title="남은 패산 · 향후 쯔모 · 끝단 보충 보기">패산</button>
-            <button class="mp-btn mp-btn-sm" id="rv-studio-head-btn" title="현재 국면 자유 편집 · 이어치기 (What-If)">국면 편집</button>
-            <button class="mp-btn mp-btn-sm" id="rv-nanikiru-head-btn" title="현재 국면 나니키루 PNG 이미지 생성">나니키루</button>
+            <button class="mp-btn mp-btn-sm rv-head-pill-btn rv-hud-desk-only is-wall-btn ${this.showWallOpen ? 'is-active' : ''}" id="rv-wall-head-btn" title="남은 패산 · 향후 쯔모 · 끝단 보충 보기">패산</button>
+            <button class="mp-btn mp-btn-sm rv-hud-desk-only" id="rv-studio-head-btn" title="현재 국면 자유 편집 · 이어치기 (What-If)">국면 편집</button>
+            <button class="mp-btn mp-btn-sm rv-hud-desk-only" id="rv-nanikiru-head-btn" title="현재 국면 나니키루 PNG 이미지 생성">나니키루</button>
             <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="rv-mode-btn">${is3d ? '3D 탁자' : '2D 탁자'}</button>
             <button class="mp-btn mp-btn-sm rv-ui-mode-head-btn ${this.uiMode === 'minimal' ? 'is-on' : ''}" data-rv-uimode="${this.uiMode === 'minimal' ? 'detail' : 'minimal'}" title="${this.uiMode === 'minimal' ? '상세 UI로 전환 (우측 분석·모델 비교 패널)' : '단순 UI로 전환 (탁자 전체 + 하단 컴팩트 조작)'}">${this.uiMode === 'minimal' ? '상세 UI' : '단순 UI'}</button>
-            ${!isStandalonePwa() ? `<button class="mp-btn mp-btn-sm ${isFullscreenActive() ? 'is-on' : ''}" id="rv-fullscreen-btn" title="전체화면 전환 (모바일 주소창 숨김)">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
-            <button class="mp-btn mp-btn-sm" id="rv-feedback-btn" title="복기 중 버그 제보 · 건의 (Discord 전달)">피드백</button>
+            ${!isStandalonePwa() ? `<button class="mp-btn mp-btn-sm rv-hud-desk-only ${isFullscreenActive() ? 'is-on' : ''}" id="rv-fullscreen-btn" title="전체화면 전환 (모바일 주소창 숨김)">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
+            <button class="mp-btn mp-btn-sm rv-hud-desk-only" id="rv-feedback-btn" title="복기 중 버그 제보 · 건의 (Discord 전달)">피드백</button>
           </div>
         </div>
 
@@ -1976,7 +2215,14 @@ export class PaipuViewerController {
                 }
               </div>
             </div>
-            ${this.uiMode === 'minimal' ? this.renderMinimalDeckHtml(frame, viewerSeat, roundLabelKo) : ''}
+            ${(() => {
+              if (this.uiMode !== 'minimal') return '';
+              const mobTl = this.renderTimelineHtml();
+              const mobTlHtml = mobTl
+                ? `<div class="rv-mob-tl-strip"><div class="rv-timeline" aria-label="순목 타임라인">${mobTl}</div></div>`
+                : '';
+              return `${mobTlHtml}${this.renderMinimalDeckHtml(frame, viewerSeat, roundLabelKo)}`;
+            })()}
           </div>
 
           ${this.renderSidePanelHtml(frame, viewerSeat, roundLabelKo)}
@@ -2239,6 +2485,17 @@ export class PaipuViewerController {
           }
           this.render();
         }
+      });
+    });
+
+    // Simple UI blunder filter cycle & AI model cycle buttons
+    this.container.querySelector('#rv-min-filter')?.addEventListener('click', () => {
+      this.cycleBlunderFilter();
+    });
+    this.container.querySelectorAll<HTMLElement>('[data-rv-cycle-model]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const targetId = el.dataset.rvCycleModel;
+        void this.cycleActiveModel(targetId);
       });
     });
 

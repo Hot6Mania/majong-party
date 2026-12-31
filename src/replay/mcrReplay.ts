@@ -28,6 +28,8 @@ export interface ReplayStepFrame {
   /** Non-null when this step represents a human/AI decision that can be evaluated by AI Review */
   decisionCtx: AiDecisionContext | null;
   actualAction: McrLegalAction | null;
+  /** Board state right BEFORE executing this decision (so review shows the exact pre-action hand & river!) */
+  preState?: ReplayBoardState;
   /** Snapshot builder with configurable viewerSeat & revealAllHands (패산/공개 모드) */
   state: ReplayBoardState;
 }
@@ -331,6 +333,7 @@ export function buildRoundReplayFrames(round: McrRoundHistoryRecord): ReplayStep
       const seat = ev.seat;
       const legal = computeLegalTurnActionsForReplay(state, seat, afterMeld);
       const decisionCtx = legal.length > 1 ? makeDecisionCtx(state, seat, 'turn', legal, eventsSoFar) : null;
+      const preState = decisionCtx ? cloneState(state) : undefined;
       const actualAction: McrLegalAction = { type: 'discard', tile: ev.tile };
 
       const tsumogiri = state.drawnTiles[seat] === ev.tile;
@@ -354,6 +357,7 @@ export function buildRoundReplayFrames(round: McrRoundHistoryRecord): ReplayStep
         actorSeat: seat,
         decisionCtx,
         actualAction,
+        preState,
         state: cloneState(state),
       });
       continue;
@@ -373,6 +377,7 @@ export function buildRoundReplayFrames(round: McrRoundHistoryRecord): ReplayStep
         actualAction = { type: ev.type, tile: ev.tile };
       }
       const decisionCtx = legal.length > 1 ? makeDecisionCtx(state, seat, 'claim', legal, eventsSoFar) : null;
+      const preState = decisionCtx ? cloneState(state) : undefined;
 
       // Mark river tile claimed
       const rv = state.rivers[discarder];
@@ -437,6 +442,7 @@ export function buildRoundReplayFrames(round: McrRoundHistoryRecord): ReplayStep
         actorSeat: seat,
         decisionCtx,
         actualAction,
+        preState,
         state: cloneState(state),
       });
       continue;
@@ -447,6 +453,7 @@ export function buildRoundReplayFrames(round: McrRoundHistoryRecord): ReplayStep
       const legal = computeLegalTurnActionsForReplay(state, seat, false);
       const actualAction: McrLegalAction = { type: ev.type, tile: ev.tile };
       const decisionCtx = legal.length > 1 ? makeDecisionCtx(state, seat, 'turn', legal, eventsSoFar) : null;
+      const preState = decisionCtx ? cloneState(state) : undefined;
 
       if (ev.type === 'ankan') {
         for (let k = 0; k < 4; k++) {
@@ -483,6 +490,7 @@ export function buildRoundReplayFrames(round: McrRoundHistoryRecord): ReplayStep
         actorSeat: seat,
         decisionCtx,
         actualAction,
+        preState,
         state: cloneState(state),
       });
       continue;
@@ -521,8 +529,9 @@ export function replayFrameToTableSnapshot(
   scoresBeforeRound: readonly [number, number, number, number],
   viewerSeat: number,
   revealAllHands: boolean,
+  usePreDecisionState = false,
 ): McrTableSnapshot {
-  const s = frame.state;
+  const s = usePreDecisionState && frame.preState ? frame.preState : frame.state;
   const scoresNow = s.isEnd ? round.settlement.scoresAfter : scoresBeforeRound;
 
   const seats = [0, 1, 2, 3].map((absSeat) => {
