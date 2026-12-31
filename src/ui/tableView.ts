@@ -722,6 +722,7 @@ export class McrTableViewController {
           )
           .join('')}
         ${pot.specialAlert ? `<span class="yr-chip is-alert">${esc(pot.specialAlert)}</span>` : ''}
+        <button type="button" class="yr-hide-btn" id="yr-hide-btn" title="목표 역 어시스트 끄기 (상단 '목표 역' 버튼으로 다시 켤 수 있어요)" aria-label="목표 역 끄기">×</button>
       </div>
     `;
   }
@@ -747,6 +748,9 @@ export class McrTableViewController {
         </button>
         <button type="button" class="dock-btn ${this.lobbyPrefs.showTenpaiAssist ? 'is-on' : ''}" id="dock-assist" title="바닥 동일패 · 대기패 점수 안내">
           <span class="dk-k">텐</span><span class="dk-l">텐파이 안내</span>
+        </button>
+        <button type="button" class="dock-btn ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="dock-roadmap" title="목표 역 어시스트 ON/OFF">
+          <span class="dk-k">역</span><span class="dk-l">목표 역</span>
         </button>
         <button type="button" class="dock-btn ${aiMode !== 'off' ? 'is-on' : ''} ${aiMode === 'after' ? 'is-after' : ''}" id="dock-ai-mode" title="실시간 AI 전환 (단축키 A: OFF → 직후 → 항상)">
           <span class="dk-k">AI</span><span class="dk-l">${aiFull}</span>
@@ -1064,6 +1068,7 @@ export class McrTableViewController {
             <button class="mp-btn mp-btn-sm" id="tb-theme-btn">탁자 · 옵션</button>
             <button class="mp-btn mp-btn-sm ${aiMode !== 'off' ? 'is-on' : ''}" id="tb-ai-mode" title="단축키 A">${aiHudLabel}</button>
             <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showDealInBar ? 'is-on' : ''}" id="tb-dealin">방총률</button>
+            <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="tb-roadmap" title="목표 역 어시스트 ON/OFF">목표 역</button>
             <button class="mp-btn mp-btn-sm mp-btn-yaku" id="tb-yaku-guide" title="단축키 Y">역 도감</button>
             <button class="mp-btn mp-btn-sm" id="tb-feedback" title="대국 중 버그 제보 · 기능 건의 (Discord 전달)">피드백</button>
             <button class="mp-btn mp-btn-sm" id="tb-mute" title="마스터 음소거 전환">${playAudio.isAllMuted() ? '음소거' : '소리 켜짐'}</button>
@@ -1267,6 +1272,14 @@ export class McrTableViewController {
       this.session.setOptions({ showDealIn: this.lobbyPrefs.showDealInBar });
       this.render();
     });
+    const toggleYakuRoadmap = () => {
+      this.lobbyPrefs.showYakuRoadmap = !this.lobbyPrefs.showYakuRoadmap;
+      saveLobbyPrefs(this.lobbyPrefs);
+      this.render();
+    };
+    this.container.querySelector('#tb-roadmap')?.addEventListener('click', toggleYakuRoadmap);
+    this.container.querySelector('#dock-roadmap')?.addEventListener('click', toggleYakuRoadmap);
+    this.container.querySelector('#yr-hide-btn')?.addEventListener('click', toggleYakuRoadmap);
     this.container.querySelector('#tb-yaku-guide')?.addEventListener('click', () => openYakuGuideModal());
     this.container.querySelector('#tb-feedback')?.addEventListener('click', () => {
       openFeedbackModal({
