@@ -14,7 +14,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 
 use base64::Engine as _;
 use ort::execution_providers::CPUExecutionProvider;
@@ -133,7 +133,34 @@ pub fn combine_ensemble_logits(all_logits: &[[f32; 235]], mask: &[f32]) -> [f32;
     ens
 }
 
+fn ensure_ort_dylib_path() {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        if std::env::var_os("ORT_DYLIB_PATH").is_some() {
+            return;
+        }
+        let dylib_name = if cfg!(target_os = "windows") {
+            "onnxruntime.dll"
+        } else if cfg!(target_os = "macos") {
+            "libonnxruntime.dylib"
+        } else {
+            "libonnxruntime.so"
+        };
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                for candidate in [dir.join(dylib_name), dir.join("resources").join(dylib_name)] {
+                    if candidate.is_file() {
+                        std::env::set_var("ORT_DYLIB_PATH", &candidate);
+                        return;
+                    }
+                }
+            }
+        }
+    });
+}
+
 fn create_session_from_file(path: &Path) -> Result<LoadedSlot, String> {
+    ensure_ort_dylib_path();
     let threads = std::thread::available_parallelism()
         .map(|n| (n.get() / 2).clamp(1, 8))
         .unwrap_or(4);

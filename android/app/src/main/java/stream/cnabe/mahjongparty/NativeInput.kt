@@ -26,7 +26,8 @@ internal object NativeInput {
     private val modelFileName = Regex("[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}")
     private val callback = Regex("(?:onnx|mdl|upd|inst)_[0-9]{1,16}")
     private val filePath = Regex("/[A-Za-z0-9_./-]+")
-    private val routes = setOf("", "/index.html")
+    private val routes = setOf("", "/index.html", "/play", "/models", "/history", "/paipu", "/viewer", "/yaku")
+    private val paipuRoute = Regex("/paipu/[A-Za-z0-9._-]{1,128}")
 
     fun validCallback(id: String): Boolean = callback.matches(id)
     fun validFileName(name: String): Boolean = modelFileName.matches(name) && !name.contains("..") && !name.startsWith('.')
@@ -38,7 +39,10 @@ internal object NativeInput {
     // Accept only unescaped ASCII paths emitted by Vite. Never decode a path twice.
     fun assetPath(path: String, mainFrame: Boolean): String? {
         if (path.length > 1024 || !path.startsWith('/') || path.contains("//")) return null
-        if (mainFrame) return if (path.removeSuffix("/") in routes) "/index.html" else null
+        if (mainFrame) {
+            val trimmed = path.removeSuffix("/")
+            return if (trimmed in routes || paipuRoute.matches(trimmed)) "/index.html" else null
+        }
         if (
             !filePath.matches(path) ||
             path.endsWith('/') ||

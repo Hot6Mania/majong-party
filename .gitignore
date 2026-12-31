@@ -26,3 +26,4 @@ android/local.properties
 *.aab
 *.jks
 *.keystore
+desktop/src-tauri/resources/*.dll

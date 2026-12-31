@@ -10,7 +10,7 @@ function esc(s: string): string {
 
 const POINT_GROUPS = [88, 64, 48, 32, 24, 16, 12, 8, 6, 4, 2, 1];
 
-export function openYakuGuideModal(): void {
+export function openYakuGuideModal(opts?: { onClose?: () => void }): void {
   const existing = document.getElementById('mcr-yaku-modal');
   if (existing) existing.remove();
 
@@ -81,9 +81,17 @@ export function openYakuGuideModal(): void {
     </div>
   `;
 
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    overlay.remove();
+    opts?.onClose?.();
+  };
+
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay || (e.target as HTMLElement).id === 'yk-close') {
-      overlay.remove();
+      close();
     }
   });
   overlay.querySelector('#yk-search')?.addEventListener('input', (e) => {

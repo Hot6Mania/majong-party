@@ -14,8 +14,15 @@ import {
   markActiveMatchInTable,
   saveActiveMatchCheckpoint,
 } from '../storage/activeMatchCheckpoint.ts';
-import { type SavedMatchRecord, saveMatchRecord } from '../storage/matchHistory.ts';
+import { type SavedMatchRecord, listMatchRecords, saveMatchRecord } from '../storage/matchHistory.ts';
 import { DEFAULT_COACH_MODEL_ID, isCoachAndReviewAllowedModelId } from '../storage/mcrModelCatalog.ts';
+import {
+  type AppRouteTab,
+  pathForRoute,
+  resolveRouteFromPath,
+  syncBrowserUrl,
+  syncDocumentTitle,
+} from './router.ts';
 import {
   checkNativeUpdate,
   getNativeAppInfo,
@@ -50,7 +57,7 @@ import { PaipuViewerController } from './paipuViewerView.ts';
 import { McrTableViewController } from './tableView.ts';
 import { openYakuGuideModal } from './yakuGuideModal.ts';
 
-type AppTab = 'play' | 'models' | 'history' | 'paipu';
+type AppTab = AppRouteTab;
 
 const SVG_MOON = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
 const SVG_SUN = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`;
@@ -81,20 +88,29 @@ export class MahjongPartyApp {
       this.darkTheme = true;
     }
     document.documentElement.dataset.theme = this.darkTheme ? 'dark' : 'light';
-    // Support PWA manifest shortcut URLs (`/?tab=history`, `/?tab=models`)
-    try {
-      const urlTab = new URLSearchParams(window.location.search).get('tab');
-      if (urlTab === 'models' || urlTab === 'history' || urlTab === 'play') {
-        this.activeTab = urlTab;
+    // Resolve initial tab from clean URL path (`/play`, `/models`, `/history`, `/paipu/<id>`, `/yaku`)
+    const initRoute = resolveRouteFromPath(window.location.pathname, window.location.search);
+    this.activeTab = initRoute.tab === 'paipu' ? 'history' : initRoute.tab;
+
+    // Auto-resume an in-progress match ONLY when landing on `/` or `/play`
+    if (initRoute.tab === 'play' && !initRoute.openYakuModal) {
+      const savedCp = loadActiveMatchCheckpoint();
+      if (savedCp?.inTable) {
+        this.restoreFromCheckpoint(savedCp, false);
       }
-    } catch {
-      // ignore
     }
-    // Auto-resume an in-progress match if the user reloaded or returned to the tabletop
-    const savedCp = loadActiveMatchCheckpoint();
-    if (savedCp?.inTable) {
-      this.restoreFromCheckpoint(savedCp, false);
-    }
+
+    syncBrowserUrl(
+      initRoute.openYakuModal
+        ? '/yaku'
+        : pathForRoute(initRoute.tab === 'paipu' ? 'paipu' : this.activeTab, initRoute.matchId),
+      'replace',
+    );
+    syncDocumentTitle(initRoute.openYakuModal ? 'yaku' : this.activeTab);
+
+    window.addEventListener('popstate', () => {
+      void this.handlePopState();
+    });
     onPwaStateChange(() => {
       const inFullStage =
         (this.activeTab === 'play' && this.activeSession !== null) || this.activeTab === 'paipu';
@@ -115,6 +131,60 @@ export class MahjongPartyApp {
     }
     this.renderShell();
     void this.renderActiveTab();
+
+    // Handle direct deep-link to `/paipu/<matchId>` or `/yaku`
+    if (initRoute.tab === 'paipu') {
+      void this.openPaipuFromDeepLink(initRoute.matchId);
+    } else if (initRoute.openYakuModal) {
+      this.openYakuModalWithRoute('replace');
+    }
+  }
+
+  private openYakuModalWithRoute(mode: 'push' | 'replace' = 'push'): void {
+    const returnPath = pathForRoute(this.activeTab, this.viewedPaipuRecord?.id);
+    const returnTab = this.activeTab;
+    syncBrowserUrl('/yaku', mode);
+    syncDocumentTitle('yaku');
+    openYakuGuideModal({
+      onClose: () => {
+        if (window.location.pathname.replace(/\/+$/, '').toLowerCase() === '/yaku') {
+          syncBrowserUrl(returnPath, 'replace');
+        }
+        syncDocumentTitle(returnTab);
+      },
+    });
+  }
+
+  private async openPaipuFromDeepLink(matchId?: string): Promise<void> {
+    const records = await listMatchRecords();
+    const target = matchId ? records.find((r) => r.id === matchId) : records[0];
+    if (target) {
+      this.openPaipuViewer(target, 'history', { skipHistoryPush: true });
+      syncBrowserUrl(pathForRoute('paipu', target.id), 'replace');
+    } else {
+      this.switchTab('history', { historyMode: 'replace' });
+    }
+  }
+
+  private async handlePopState(): Promise<void> {
+    const route = resolveRouteFromPath(window.location.pathname, window.location.search);
+    document.getElementById('mcr-yaku-modal')?.remove();
+    if (route.openYakuModal) {
+      this.openYakuModalWithRoute('replace');
+      return;
+    }
+    if (route.tab === 'paipu') {
+      if (this.viewedPaipuRecord && (!route.matchId || this.viewedPaipuRecord.id === route.matchId)) {
+        this.activeTab = 'paipu';
+        syncDocumentTitle('paipu');
+        this.renderShell();
+        void this.renderActiveTab();
+      } else {
+        await this.openPaipuFromDeepLink(route.matchId);
+      }
+      return;
+    }
+    this.switchTab(route.tab, { historyMode: 'none' });
   }
 
   private handleAndroidBack(): 'handled' | 'root' {
@@ -291,7 +361,7 @@ export class MahjongPartyApp {
       b.addEventListener('click', () => this.switchTab(b.dataset.tab as AppTab));
     });
     this.root.querySelector('#nav-yaku-btn')?.addEventListener('click', () => {
-      openYakuGuideModal();
+      this.openYakuModalWithRoute('push');
     });
     const handleFeedback = () => {
       openFeedbackModal({ currentView: this.activeTab });
@@ -317,15 +387,20 @@ export class MahjongPartyApp {
     });
   }
 
-  private switchTab(tab: AppTab): void {
+  private switchTab(tab: AppTab, opts?: { historyMode?: 'push' | 'replace' | 'none' }): void {
     this.activeTab = tab;
     if (tab !== 'play' && this.activeTableCtrl) {
-      this.closeActiveMatch();
+      this.closeActiveMatch({ keepCheckpoint: true });
     }
     if (tab !== 'paipu' && this.activePaipuCtrl) {
       this.activePaipuCtrl.dispose();
       this.activePaipuCtrl = null;
     }
+    const mode = opts?.historyMode ?? 'push';
+    if (mode !== 'none') {
+      syncBrowserUrl(pathForRoute(tab), mode);
+    }
+    syncDocumentTitle(tab);
     this.renderShell();
     void this.renderActiveTab();
   }
@@ -467,7 +542,12 @@ export class MahjongPartyApp {
   private openPaipuViewer(
     record: SavedMatchRecord,
     returnTab: AppTab,
-    options?: { preserveActiveMatch?: boolean; backLabel?: string; initialRoundIdx?: number },
+    options?: {
+      preserveActiveMatch?: boolean;
+      backLabel?: string;
+      initialRoundIdx?: number;
+      skipHistoryPush?: boolean;
+    },
   ): void {
     if (options?.preserveActiveMatch) {
       // Keep activeSession & activePayload intact so returning resumes the exact in-progress match!
@@ -483,6 +563,10 @@ export class MahjongPartyApp {
     this.paipuBackLabel = options?.backLabel ?? '← 돌아가기';
     this.paipuInitialRoundIdx = options?.initialRoundIdx;
     this.activeTab = 'paipu';
+    if (!options?.skipHistoryPush) {
+      syncBrowserUrl(pathForRoute('paipu', record.id), 'push');
+    }
+    syncDocumentTitle('paipu');
     this.renderShell();
     void this.renderActiveTab();
   }
@@ -508,6 +592,8 @@ export class MahjongPartyApp {
             };
             this.resumingActiveMatch = true;
           }
+          syncBrowserUrl(pathForRoute(this.activeTab), 'push');
+          syncDocumentTitle(this.activeTab);
           this.renderShell();
           void this.renderActiveTab();
         },

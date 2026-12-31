@@ -14,6 +14,11 @@ class NativeInputTest {
     fun assetPathAllowsValidAssetsAndBlocksTraversal() {
         assertEquals("/index.html", NativeInput.assetPath("/", true))
         assertEquals("/index.html", NativeInput.assetPath("/index.html", true))
+        assertEquals("/index.html", NativeInput.assetPath("/play", true))
+        assertEquals("/index.html", NativeInput.assetPath("/models", true))
+        assertEquals("/index.html", NativeInput.assetPath("/history", true))
+        assertEquals("/index.html", NativeInput.assetPath("/paipu/1700000000", true))
+        assertEquals("/index.html", NativeInput.assetPath("/yaku", true))
         assertNull(NativeInput.assetPath("/other", true))
         assertEquals("/assets/index-abc.js", NativeInput.assetPath("/assets/index-abc.js", false))
         assertNull(NativeInput.assetPath("/assets/../secret.txt", false))

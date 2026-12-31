@@ -33,6 +33,10 @@
       "icons/icon.ico",
       "icons/icon.png"
     ],
+    "resources": {
+      "resources/onnxruntime.dll": "onnxruntime.dll",
+      "resources/DirectML.dll": "DirectML.dll"
+    },
     "macOS": {
       "minimumSystemVersion": "13.0"
     },

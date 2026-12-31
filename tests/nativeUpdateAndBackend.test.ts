@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { base64ToFloat32, float32ToBase64 } from '../src/ai/backends/nativeOnnxBackend.ts';
 import { resolveDesktopExternalUrl } from '../src/native/desktopBridge.ts';
+import { pathForRoute, resolveRouteFromPath } from '../src/ui/router.ts';
 import {
   buildPrioritizedUpdateNotes,
   cleanReleaseNoteLines,
@@ -65,5 +66,28 @@ describe('native tensor wire encoding & desktop external URL guard', () => {
     expect(resolveDesktopExternalUrl('/models', 'http://tauri.localhost/')).toBeNull();
     expect(resolveDesktopExternalUrl('#top', 'http://tauri.localhost/')).toBeNull();
     expect(resolveDesktopExternalUrl('javascript:alert(1)', 'http://tauri.localhost/')).toBeNull();
+  });
+});
+
+describe('clean per-tab SPA URL routing (paipu-review style)', () => {
+  it('resolves each tab path and deep-link paipu matchId cleanly', () => {
+    expect(resolveRouteFromPath('/')).toEqual({ tab: 'play', isExplicitPath: false });
+    expect(resolveRouteFromPath('/play')).toEqual({ tab: 'play', isExplicitPath: true });
+    expect(resolveRouteFromPath('/models/')).toEqual({ tab: 'models', isExplicitPath: true });
+    expect(resolveRouteFromPath('/history')).toEqual({ tab: 'history', isExplicitPath: true });
+    expect(resolveRouteFromPath('/yaku')).toEqual({ tab: 'play', openYakuModal: true, isExplicitPath: true });
+    expect(resolveRouteFromPath('/paipu/1700000000')).toEqual({
+      tab: 'paipu',
+      matchId: '1700000000',
+      isExplicitPath: true,
+    });
+    expect(resolveRouteFromPath('/', '?tab=models')).toEqual({ tab: 'models', isExplicitPath: true });
+  });
+
+  it('builds canonical tab paths cleanly', () => {
+    expect(pathForRoute('play')).toBe('/play');
+    expect(pathForRoute('models')).toBe('/models');
+    expect(pathForRoute('history')).toBe('/history');
+    expect(pathForRoute('paipu', '12345')).toBe('/paipu/12345');
   });
 });

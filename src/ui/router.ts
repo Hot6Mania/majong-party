@@ -1,0 +1,91 @@
+/**
+ * Clean History API SPA Router for 작연 (雀宴 · Mahjong Party)
+ * (matching paipu-review's per-tab `/play`, `/models`, `/history`, `/paipu`, `/yaku` URL convention).
+ */
+
+export type AppRouteTab = 'play' | 'models' | 'history' | 'paipu';
+
+export interface ParsedAppRoute {
+  tab: AppRouteTab;
+  matchId?: string;
+  openYakuModal?: boolean;
+  isExplicitPath: boolean;
+}
+
+export const ROUTE_TITLES: Record<AppRouteTab | 'yaku', string> = {
+  play: '작연 · 국표마작 AI 대국',
+  models: '모델 보관함 · 작연',
+  history: '대국 기록 · 작연',
+  paipu: '패보 복기 · 작연',
+  yaku: '역 도감 · 작연',
+};
+
+export function pathForRoute(tab: AppRouteTab, matchId?: string): string {
+  if (tab === 'models') return '/models';
+  if (tab === 'history') return '/history';
+  if (tab === 'paipu') {
+    const safeId = matchId ? encodeURIComponent(matchId.trim()) : '';
+    return safeId ? `/paipu/${safeId}` : '/paipu';
+  }
+  return '/play';
+}
+
+export function resolveRouteFromPath(pathname: string, search = ''): ParsedAppRoute {
+  const norm = String(pathname || '/')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+
+  // Legacy query-param shortcuts (`/?tab=models`, `/?tab=history`, `/?tab=play`)
+  if (!norm || norm === '/index.html') {
+    try {
+      const urlTab = new URLSearchParams(search).get('tab');
+      if (urlTab === 'models' || urlTab === 'history' || urlTab === 'play') {
+        return { tab: urlTab, isExplicitPath: true };
+      }
+    } catch {
+      // ignore
+    }
+    return { tab: 'play', isExplicitPath: false };
+  }
+
+  if (norm === '/play') return { tab: 'play', isExplicitPath: true };
+  if (norm === '/models') return { tab: 'models', isExplicitPath: true };
+  if (norm === '/history') return { tab: 'history', isExplicitPath: true };
+  if (norm === '/yaku') return { tab: 'play', openYakuModal: true, isExplicitPath: true };
+  if (norm === '/paipu' || norm === '/viewer') {
+    return { tab: 'paipu', isExplicitPath: true };
+  }
+  if (norm.startsWith('/paipu/')) {
+    const rawId = pathname.replace(/\/+$/, '').slice('/paipu/'.length);
+    let matchId = rawId;
+    try {
+      matchId = decodeURIComponent(rawId);
+    } catch {
+      // keep raw
+    }
+    return { tab: 'paipu', matchId: matchId || undefined, isExplicitPath: true };
+  }
+
+  return { tab: 'play', isExplicitPath: false };
+}
+
+export function syncBrowserUrl(targetPath: string, mode: 'push' | 'replace' = 'push'): void {
+  if (typeof window === 'undefined' || !window.history) return;
+  try {
+    const current = window.location.pathname.replace(/\/+$/, '') || '/';
+    const normalizedTarget = targetPath.replace(/\/+$/, '') || '/';
+    if (current === normalizedTarget && !window.location.search) return;
+    if (mode === 'replace') {
+      window.history.replaceState(null, '', normalizedTarget);
+    } else {
+      window.history.pushState(null, '', normalizedTarget);
+    }
+  } catch {
+    // ignore restricted origins
+  }
+}
+
+export function syncDocumentTitle(key: AppRouteTab | 'yaku'): void {
+  if (typeof document === 'undefined') return;
+  document.title = ROUTE_TITLES[key] || ROUTE_TITLES.play;
+}

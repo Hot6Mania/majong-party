@@ -36,19 +36,19 @@
     {
       "name": "AI 대국 시작",
       "short_name": "AI 대국",
-      "url": "/?tab=play",
+      "url": "/play",
       "icons": [{ "src": "/icons/icon-192.png?v=2", "sizes": "192x192" }]
     },
     {
       "name": "대국 기록 · 패보 복기",
       "short_name": "대국 기록",
-      "url": "/?tab=history",
+      "url": "/history",
       "icons": [{ "src": "/icons/icon-192.png?v=2", "sizes": "192x192" }]
     },
     {
       "name": "AI 모델 보관함",
       "short_name": "모델",
-      "url": "/?tab=models",
+      "url": "/models",
       "icons": [{ "src": "/icons/icon-192.png?v=2", "sizes": "192x192" }]
     }
   ]

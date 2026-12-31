@@ -96,6 +96,26 @@ jobs:
           npm test
           npm run build
 
+      - name: Fetch official Microsoft ONNX Runtime DirectML DLLs (v1.21.0)
+        shell: pwsh
+        run: |
+          $resDir = "desktop/src-tauri/resources"
+          New-Item -ItemType Directory -Force -Path $resDir | Out-Null
+          $tmpDir = Join-Path $env:RUNNER_TEMP "ort-dml"
+          New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+
+          $ortPkg = Join-Path $tmpDir "ort-dml.zip"
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.21.0/microsoft.ml.onnxruntime.directml.1.21.0.nupkg" -OutFile $ortPkg
+          Expand-Archive -Path $ortPkg -DestinationPath (Join-Path $tmpDir "ort") -Force
+          Copy-Item -Path (Join-Path $tmpDir "ort/runtimes/win-x64/native/onnxruntime.dll") -Destination (Join-Path $resDir "onnxruntime.dll") -Force
+
+          $dmlPkg = Join-Path $tmpDir "directml.zip"
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg" -OutFile $dmlPkg
+          Expand-Archive -Path $dmlPkg -DestinationPath (Join-Path $tmpDir "dml") -Force
+          Copy-Item -Path (Join-Path $tmpDir "dml/bin/x64-win/DirectML.dll") -Destination (Join-Path $resDir "DirectML.dll") -Force
+
+          Get-ChildItem $resDir
+
       - name: Run Rust native unit tests (updater, proxy, ONNX math)
         working-directory: desktop/src-tauri
         shell: pwsh
