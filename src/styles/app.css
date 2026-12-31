@@ -10127,6 +10127,328 @@ html[data-theme='light'] .rv-min-tool.is-detail {
 }
 
 /* Mobile & Tablet Paipu Review Responsive Tuning (`<= 900px` / `<= 760px`) */
+/* Detailed AI Model Guide Modal & Trigger Buttons (Lobby / Vault / Paipu Review) */
+.sli-detail-btn {
+  margin-left: auto;
+  appearance: none;
+  border: 1px solid color-mix(in srgb, var(--info-col, var(--accent)) 45%, var(--border));
+  background: color-mix(in srgb, var(--info-col, var(--accent)) 14%, var(--bg-card));
+  color: var(--text);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.sli-detail-btn:hover {
+  border-color: var(--info-col, var(--accent));
+  background: color-mix(in srgb, var(--info-col, var(--accent)) 24%, var(--bg-card));
+}
+
+.mc-foot-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rv-model-info-ico {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-sub);
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.rv-model-info-ico:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.mp-model-detail-backdrop {
+  z-index: 160;
+}
+
+.mp-model-detail-dialog {
+  width: min(640px, 94vw);
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 3px solid var(--mdm-col, var(--accent));
+  overflow: hidden;
+}
+
+.mdm-head {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mdm-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mdm-title-wrap h3 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 900;
+}
+
+.mdm-tier {
+  font-size: 10.5px;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mdm-col, var(--accent)) 20%, transparent);
+  color: var(--mdm-col, var(--accent));
+  border: 1px solid color-mix(in srgb, var(--mdm-col, var(--accent)) 48%, transparent);
+}
+
+.mdm-size {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-sub);
+}
+
+.mdm-switcher {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+  flex-shrink: 0;
+}
+
+.mdm-tab {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-sub);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mdm-tab .mdm-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mdm-col, var(--accent));
+}
+
+.mdm-tab.is-active {
+  color: var(--text);
+  border-color: var(--mdm-col, var(--accent));
+  background: color-mix(in srgb, var(--mdm-col, var(--accent)) 18%, var(--bg-card));
+  font-weight: 800;
+}
+
+.mdm-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 2px;
+}
+
+.mdm-hero {
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--mdm-col, var(--accent)) 10%, var(--bg-elev));
+  border: 1px solid color-mix(in srgb, var(--mdm-col, var(--accent)) 32%, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mdm-style-tag {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--mdm-col, var(--accent));
+}
+
+.mdm-friendly {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.mdm-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.mdm-chip {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-sub);
+}
+
+.mdm-chip.is-ok {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.4);
+}
+
+.mdm-chip.is-warn {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.4);
+}
+
+.mdm-chip.is-accent {
+  color: #c4b5fd;
+  border-color: rgba(167, 139, 250, 0.45);
+}
+
+html[data-theme='light'] .mdm-chip.is-ok { color: #047857; }
+html[data-theme='light'] .mdm-chip.is-warn { color: #b45309; }
+html[data-theme='light'] .mdm-chip.is-accent { color: #6d28d9; }
+
+.mdm-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+@media (max-width: 560px) {
+  .mdm-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.mdm-section {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mdm-section h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--text);
+}
+
+.mdm-section p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-sub);
+}
+
+.mdm-list {
+  margin: 0;
+  padding-left: 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.mdm-tech-line {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-sub);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mdm-tech-line b {
+  color: var(--text);
+  font-weight: 800;
+}
+
+.mdm-repo-line {
+  font-size: 11px;
+  color: var(--text-sub);
+}
+
+.mdm-caveat {
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text);
+  display: flex;
+  gap: 7px;
+  align-items: baseline;
+}
+
+.mdm-caveat strong {
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+html[data-theme='light'] .mdm-caveat strong {
+  color: #b45309;
+}
+
+.mdm-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+/* Desktop vs Mobile Dock Toggle Icon */
+.rv-dk-mob-ico {
+  display: none;
+}
+
+.rv-desk-lbl {
+  font-style: normal;
+}
+
+/* Mobile & Tablet Paipu Review Responsive Tuning (`<= 900px` / `<= 760px`) */
 @media (max-width: 900px) {
   .rv-mob-tl-strip {
     display: block;
@@ -10138,8 +10460,9 @@ html[data-theme='light'] .rv-min-tool.is-detail {
 }
 
 @media (max-width: 760px) {
-  /* Slim 1-row mobile review header */
+  /* Slim 1-row mobile review header — guaranteed fit inside 320px~375px with ZERO clipping! */
   .rv-viewer-shell .rv-hud-desk-only,
+  .rv-viewer-shell .rv-desk-lbl,
   .rv-viewer-shell .rv-diamond-toggle,
   .rv-viewer-shell .rv-end-chip {
     display: none !important;
@@ -10147,14 +10470,28 @@ html[data-theme='light'] .rv-min-tool.is-detail {
 
   .rv-viewer-shell .mcr-hud-bar {
     padding: 4px 6px;
-    gap: 5px;
+    gap: 4px;
     min-height: 36px;
+    justify-content: space-between;
+    overflow: hidden;
+  }
+
+  .rv-viewer-shell .hud-left-grp,
+  .rv-viewer-shell .hud-right-grp {
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .rv-viewer-shell #rv-back-btn {
+    padding: 4px 8px;
+    min-width: 30px;
+    font-weight: 900;
   }
 
   .rv-viewer-shell .hud-round-pill {
-    padding: 2px 7px;
-    font-size: 11px;
-    gap: 4px;
+    padding: 2px 6px;
+    font-size: 10.5px;
+    gap: 3px;
   }
 
   .rv-viewer-shell .hud-round-pill b {
@@ -10162,9 +10499,9 @@ html[data-theme='light'] .rv-min-tool.is-detail {
   }
 
   .rv-viewer-shell .rv-seat-sel {
-    max-width: 94px;
+    max-width: 76px;
     font-size: 11px;
-    padding: 3px 5px;
+    padding: 3px 4px;
   }
 
   .rv-viewer-shell .mcr-hud-bar .mp-btn-sm {
@@ -10172,27 +10509,123 @@ html[data-theme='light'] .rv-min-tool.is-detail {
     font-size: 11px;
   }
 
-  /* Compact left display dock on mobile so it never obscures the left player's river */
-  .rv-viewer-shell .rv-left-dock {
-    left: 4px;
-    gap: 3px;
+  /* Left display/assist dock on mobile (both Paipu Review & Live Table): tiny top-left `⚙ 옵션/편의` pill when closed, clean 2-col popover when opened! */
+  .mcr-play-shell .mcr-3d-left-dock {
+    top: 6px;
+    left: 6px;
+    bottom: auto;
+    width: auto;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(15, 23, 42, 0.84);
+    backdrop-filter: blur(8px);
+    overflow: visible;
+    gap: 0;
   }
 
-  .rv-viewer-shell .rv-left-dock .dock-btn {
-    min-width: 28px;
-    height: 28px;
-    padding: 0 5px;
+  .mcr-play-shell .mcr-3d-left-dock .rv-dk-desk-ico,
+  .mcr-play-shell .mcr-3d-left-dock .dk-ai-mini {
+    display: none;
+  }
+
+  .mcr-play-shell .mcr-3d-left-dock .rv-dk-mob-ico {
+    display: inline;
+  }
+
+  .mcr-play-shell .mcr-3d-left-dock:not(.is-expanded) .dock-btn {
+    display: none;
+  }
+
+  .mcr-play-shell .mcr-3d-left-dock:not(.is-expanded) .dock-toggle {
+    margin: 0;
+    padding: 4px 9px;
+    font-size: 11px;
+    font-weight: 800;
+    color: #e2e8f0;
+    background: transparent;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .mcr-play-shell .mcr-3d-left-dock.is-expanded {
+    width: 204px;
+    padding: 7px;
+    border-radius: 11px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  }
+
+  .mcr-play-shell .mcr-3d-left-dock.is-expanded .dock-btn {
+    padding: 5px 6px;
+    font-size: 11px;
+    gap: 4px;
+    justify-content: flex-start;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  .mcr-play-shell .mcr-3d-left-dock.is-expanded .dock-btn.is-on {
+    background: rgba(99, 102, 241, 0.36);
+  }
+
+  .mcr-play-shell .mcr-3d-left-dock.is-expanded .dk-k {
+    width: 15px;
     font-size: 10.5px;
   }
 
-  .rv-viewer-shell .rv-left-dock .dock-toggle {
-    width: 28px;
-    height: 22px;
-    font-size: 10px;
+  .mcr-play-shell .mcr-3d-left-dock.is-expanded .dock-toggle {
+    grid-column: 1 / -1;
+    margin-top: 2px;
+    padding: 4px 6px;
+    font-size: 11px;
+    font-weight: 800;
+    color: #cbd5e1;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.1);
   }
 
-  /* Compact self dock & hand probability bars so tabletop stays maximally tall */
-  .rv-viewer-body.is-ui-minimal .mcr-self-dock {
+  /* Edge-to-edge tight paipu-review 2D board geometry on mobile portrait (+44% bigger, 2× area!) */
+  .mcr-stage.is-2d {
+    padding: 0;
+  }
+
+  .mcr-stage.is-2d .rv-board-outer {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    box-shadow: none;
+  }
+
+  .mcr-stage.is-2d .rv-board {
+    width: 612px;
+    height: 576px;
+  }
+
+  .mcr-stage.is-2d .rv-seat-group,
+  .mcr-stage.is-2d .rv-center-box {
+    left: 306px;
+    top: 300px;
+  }
+
+  .mcr-stage.is-2d .rv-opp-hand-row {
+    top: 244px;
+  }
+
+  .rv-viewer-body.is-ui-minimal .pr-play-plate.is-bottom {
+    display: none;
+  }
+
+  .mcr-stage.is-2d .pr-play-plate {
+    padding: 2px 6px;
+    font-size: 10.5px;
+    gap: 3px;
+  }
+
+  /* Clean mobile self hand & AI probability bars (locked width, uniform spacing, zero overflow!) */
+  .rv-viewer-shell .mcr-self-dock {
     padding: 2px 4px 4px;
     gap: 2px;
   }
@@ -10201,17 +10634,51 @@ html[data-theme='light'] .rv-min-tool.is-detail {
     display: none;
   }
 
-  .rv-viewer-shell .rv-hand-prob-col {
-    height: 34px;
+  .rv-viewer-shell .self-hand-strip {
+    --rv-mob-tile-w: clamp(20px, calc((100vw - 18px) / 14.35), 34px);
     gap: 1px;
+    padding: 0 2px;
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+  .rv-viewer-shell .self-hand-strip .mj-tile.hd {
+    width: var(--rv-mob-tile-w);
+    height: calc(var(--rv-mob-tile-w) * 1.34);
+  }
+
+  .rv-viewer-shell .rv-hand-tile-wrap {
+    width: var(--rv-mob-tile-w);
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+
+  .rv-viewer-shell .rv-hand-tile-wrap.is-drawn-gap {
+    margin-left: 4px;
+  }
+
+  .rv-viewer-shell .rv-hand-prob-col {
+    width: 100%;
+    height: 32px;
+    margin-bottom: 2px;
+    gap: 1px;
+    overflow: visible;
+  }
+
+  .rv-viewer-shell .rv-hand-prob-col.is-empty {
+    height: 32px;
   }
 
   .rv-viewer-shell .rv-hp-pct {
-    font-size: 8.5px;
+    font-size: 8px;
+    letter-spacing: -0.04em;
+    margin-bottom: 1px;
+    white-space: nowrap;
   }
 
   .rv-viewer-shell .rv-hp-bar {
-    max-height: 22px;
+    width: 10px;
+    max-height: 18px;
   }
 
   /* Exact paipu-review 2-column mobile deck geometry (NEVER stacked vertically!) */
@@ -10328,25 +10795,55 @@ html[data-theme='light'] .rv-min-tool.is-detail {
     font-size: 8px;
   }
 
-  /* Detail UI on mobile: tidy proportions so tabletop + analysis + dock stay usable */
+  /* Mobile Detail UI (`has-side`): full-scroll layout so `.rv-dcard` NEVER crushes to 1 line! */
+  .rv-viewer-body.has-side {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .rv-viewer-body.has-side .rv-viewer-main {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .rv-viewer-body.has-side .mcr-stage.is-2d {
+    flex: 0 0 auto;
+    height: min(350px, 53dvh);
+  }
+
+  .rv-viewer-body.has-side .mcr-stage.is-3d {
+    flex: 0 0 auto;
+    height: min(310px, 47dvh);
+  }
+
   .rv-viewer-body.has-side .rv-side-col {
-    max-height: 46dvh;
-    padding: 6px;
-    gap: 6px;
+    flex: 0 0 auto;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    padding: 7px 8px max(12px, env(safe-area-inset-bottom));
+    gap: 8px;
+    border-left: none;
+    border-top: 1px solid var(--border);
   }
 
   .rv-viewer-body.has-side .rv-dcard {
+    flex: 0 0 auto;
+    overflow: visible;
+    padding: 9px 10px;
+    gap: 7px;
+  }
+
+  .rv-viewer-body.has-side .rv-controls-dock {
     padding: 8px 9px;
     gap: 6px;
   }
 
-  .rv-viewer-body.has-side .rv-controls-dock {
-    padding: 7px 8px;
-    gap: 5px;
-  }
-
   .rv-viewer-body.has-side .rv-nav-btn {
-    padding: 5px 2px;
-    font-size: 10.5px;
+    padding: 6px 2px;
+    font-size: 11px;
   }
 }

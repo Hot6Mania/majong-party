@@ -1432,7 +1432,10 @@ export class McrTableViewController {
         <button type="button" class="dock-btn ${aiMode !== 'off' ? 'is-on' : ''} ${aiMode === 'after' ? 'is-after' : ''}" id="dock-ai-mode" title="실시간 AI 전환 (단축키 A: OFF → 직후 → 항상)">
           <span class="dk-k">AI</span><span class="dk-l">${aiFull}</span>
         </button>
-        <button type="button" class="dock-toggle" id="dock-toggle" title="${this.dockExpanded ? '접기' : '펼치기'}">${this.dockExpanded ? '◀' : '▶'}</button>
+        <button type="button" class="dock-toggle" id="dock-toggle" title="${this.dockExpanded ? '접기' : '편의 옵션 펼치기'}">
+          <span class="rv-dk-desk-ico">${this.dockExpanded ? '◀' : '▶'}</span>
+          <span class="rv-dk-mob-ico">${this.dockExpanded ? '✕ 닫기' : '⚙ 편의'}</span>
+        </button>
         <span class="dk-ai-mini" aria-hidden="true">${aiShort}</span>
       </div>
     `;

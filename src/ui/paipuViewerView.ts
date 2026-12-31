@@ -57,6 +57,7 @@ import {
 } from '../storage/tableAppearance.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import { isFullscreenActive, isStandalonePwa, toggleAppFullscreen } from './mobileViewport.ts';
+import { openModelDetailModal } from './modelDetailModal.ts';
 import { inspectAllModelStatuses } from './modelsView.ts';
 import {
   type McrNanikiruModelRec,
@@ -172,7 +173,8 @@ export class PaipuViewerController {
       this.showAllHands = localStorage.getItem('mahjong_party_paipu_hands_v1') === '1';
       this.showDealInTiles = localStorage.getItem('mahjong_party_paipu_dealin_v1') === '1';
       this.showNicknames = localStorage.getItem('mahjong_party_paipu_nicks_v1') !== '0';
-      this.dockExpanded = localStorage.getItem('mahjong_party_paipu_dock_exp_v1') === '1';
+      const isMobInit = typeof window !== 'undefined' && window.innerWidth <= 760;
+      this.dockExpanded = isMobInit ? false : localStorage.getItem('mahjong_party_paipu_dock_exp_v1') === '1';
       const savedMode = localStorage.getItem('mahjong_party_paipu_ui_mode_v2');
       if (savedMode === 'minimal' || savedMode === 'detail') {
         this.uiMode = savedMode;
@@ -1080,7 +1082,10 @@ export class PaipuViewerController {
         <button type="button" class="dock-btn" id="rv-dock-nanikiru" title="현재 국면 나니키루 PNG 이미지 생성">
           <span class="dk-k">짤</span><span class="dk-l">나니키루</span>
         </button>
-        <button type="button" class="dock-toggle" id="rv-dock-toggle" title="${this.dockExpanded ? '접기' : '펼치기'}">${this.dockExpanded ? '◀' : '▶'}</button>
+        <button type="button" class="dock-toggle" id="rv-dock-toggle" title="${this.dockExpanded ? '접기' : '표시 옵션 펼치기'}">
+          <span class="rv-dk-desk-ico">${this.dockExpanded ? '◀' : '▶'}</span>
+          <span class="rv-dk-mob-ico">${this.dockExpanded ? '✕ 닫기' : '⚙ 옵션'}</span>
+        </button>
       </div>
     `;
   }
@@ -1702,6 +1707,11 @@ export class PaipuViewerController {
               <div class="rv-other-head-l">
                 <i class="rv-leg-swatch" style="background:${esc(primaryModelColor)}"></i>
                 <span class="rv-matrix-title">${esc(primaryModelName)} 후보 추천</span>
+                ${
+                  MCR_MODEL_MAP.has(activeCmp?.id ?? rev?.modelId ?? this.reviewModelId)
+                    ? `<button type="button" class="rv-model-info-ico" data-open-model-detail="${esc(activeCmp?.id ?? rev?.modelId ?? this.reviewModelId)}" title="${esc(primaryModelName)} 모델 상세 설명 보기">ⓘ</button>`
+                    : ''
+                }
               </div>
               <div class="rv-other-head-r">
                 ${
@@ -2042,10 +2052,14 @@ export class PaipuViewerController {
       <div class="mcr-play-shell rv-viewer-shell">
         <div class="mcr-hud-bar">
           <div class="hud-left-grp">
-            <button class="mp-btn mp-btn-sm" id="rv-back-btn">${esc(this.backLabel)}</button>
+            <button class="mp-btn mp-btn-sm" id="rv-back-btn" title="${esc(this.backLabel)}">${
+              this.backLabel.startsWith('←')
+                ? `←<span class="rv-desk-lbl">${esc(this.backLabel.slice(1))}</span>`
+                : esc(this.backLabel)
+            }</button>
             <div class="hud-round-pill">
               <b>패보 복기</b>
-              <span>${roundLabelKo} · ${this.stepIdx + 1}/${this.curFrames.length}수</span>
+              <span>${roundLabelKo} · ${this.stepIdx + 1}/${this.curFrames.length}<em class="rv-desk-lbl">수</em></span>
             </div>
             ${endBannerHtml}
           </div>
@@ -2055,15 +2069,15 @@ export class PaipuViewerController {
                 .map((p) => {
                   const sIdx = Math.max(0, round.seatToPlayer.indexOf(p.playerIdx));
                   const label = this.showNicknames ? p.name : `${WIND_NAMES_KO[sIdx]}가`;
-                  return `<option value="${p.playerIdx}" ${p.playerIdx === this.focusPlayerIdx ? 'selected' : ''}>시점: ${esc(label)}</option>`;
+                  return `<option value="${p.playerIdx}" ${p.playerIdx === this.focusPlayerIdx ? 'selected' : ''}>${esc(label)}</option>`;
                 })
                 .join('')}
             </select>
             <button class="mp-btn mp-btn-sm rv-head-pill-btn rv-hud-desk-only is-wall-btn ${this.showWallOpen ? 'is-active' : ''}" id="rv-wall-head-btn" title="남은 패산 · 향후 쯔모 · 끝단 보충 보기">패산</button>
             <button class="mp-btn mp-btn-sm rv-hud-desk-only" id="rv-studio-head-btn" title="현재 국면 자유 편집 · 이어치기 (What-If)">국면 편집</button>
             <button class="mp-btn mp-btn-sm rv-hud-desk-only" id="rv-nanikiru-head-btn" title="현재 국면 나니키루 PNG 이미지 생성">나니키루</button>
-            <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="rv-mode-btn">${is3d ? '3D 탁자' : '2D 탁자'}</button>
-            <button class="mp-btn mp-btn-sm rv-ui-mode-head-btn ${this.uiMode === 'minimal' ? 'is-on' : ''}" data-rv-uimode="${this.uiMode === 'minimal' ? 'detail' : 'minimal'}" title="${this.uiMode === 'minimal' ? '상세 UI로 전환 (우측 분석·모델 비교 패널)' : '단순 UI로 전환 (탁자 전체 + 하단 컴팩트 조작)'}">${this.uiMode === 'minimal' ? '상세 UI' : '단순 UI'}</button>
+            <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="rv-mode-btn">${is3d ? '3D' : '2D'}<span class="rv-desk-lbl"> 탁자</span></button>
+            <button class="mp-btn mp-btn-sm rv-ui-mode-head-btn ${this.uiMode === 'minimal' ? 'is-on' : ''}" data-rv-uimode="${this.uiMode === 'minimal' ? 'detail' : 'minimal'}" title="${this.uiMode === 'minimal' ? '상세 UI로 전환 (우측 분석·모델 비교 패널)' : '단순 UI로 전환 (탁자 전체 + 하단 컴팩트 조작)'}">${this.uiMode === 'minimal' ? '상세' : '단순'}<span class="rv-desk-lbl"> UI</span></button>
             ${!isStandalonePwa() ? `<button class="mp-btn mp-btn-sm rv-hud-desk-only ${isFullscreenActive() ? 'is-on' : ''}" id="rv-fullscreen-btn" title="전체화면 전환 (모바일 주소창 숨김)">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
             <button class="mp-btn mp-btn-sm rv-hud-desk-only" id="rv-feedback-btn" title="복기 중 버그 제보 · 건의 (Discord 전달)">피드백</button>
           </div>
@@ -2496,6 +2510,14 @@ export class PaipuViewerController {
       el.addEventListener('click', () => {
         const targetId = el.dataset.rvCycleModel;
         void this.cycleActiveModel(targetId);
+      });
+    });
+
+    // Model detail info modal button (`ⓘ`)
+    this.container.querySelectorAll<HTMLButtonElement>('[data-open-model-detail]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mid = btn.dataset.openModelDetail;
+        if (mid) openModelDetailModal(mid);
       });
     });
 

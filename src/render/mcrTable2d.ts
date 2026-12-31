@@ -556,17 +556,17 @@ export function attachBoard2DScaler(root: ParentNode): () => void {
   const stage = outer.parentElement;
 
   const update = () => {
+    const isMobilePortrait = window.innerWidth <= 760 && window.innerHeight >= window.innerWidth;
     if (stage) {
-      const sw = Math.max(240, stage.clientWidth - 20);
-      const sh = Math.max(180, stage.clientHeight - 16);
-      const isMobilePortrait = sw < sh && (window.innerWidth <= 768 || sw < 560);
       if (isMobilePortrait) {
-        // Mobile portrait: fit comfortably to full mobile width & vertical stage without squishing
-        const targetW = sw;
-        const targetH = Math.min(sh, Math.max(Math.round(sw * 0.84), Math.round(sh * 0.96)));
-        outer.style.width = `${targetW}px`;
-        outer.style.height = `${targetH}px`;
+        // Mobile portrait: edge-to-edge full width & tight paipu-review crop (612×580) for maximum tile legibility!
+        const sw = Math.max(240, stage.clientWidth);
+        const sh = Math.max(180, stage.clientHeight);
+        outer.style.width = `${sw}px`;
+        outer.style.height = `${sh}px`;
       } else {
+        const sw = Math.max(240, stage.clientWidth - 20);
+        const sh = Math.max(180, stage.clientHeight - 16);
         // Desktop / tablet landscape: enforce genuine wide landscape proportion (never 1x1 / portrait!)
         const minRatio = 1.28; // 820 / 640
         const maxRatio = 1.54;
@@ -584,7 +584,10 @@ export function attachBoard2DScaler(root: ParentNode): () => void {
     const w = outer.clientWidth;
     const h = outer.clientHeight;
     if (w > 0 && h > 0) {
-      const scale = Math.min((w - 6) / 820, (h - 6) / 640, 1.42);
+      const bw = board.offsetWidth || (isMobilePortrait ? 612 : 820);
+      const bh = board.offsetHeight || (isMobilePortrait ? 580 : 640);
+      const pad = isMobilePortrait ? 2 : 6;
+      const scale = Math.min((w - pad) / bw, (h - pad) / bh, 1.42);
       board.style.setProperty('--rv-scale', Math.max(0.24, scale).toFixed(4));
     }
   };

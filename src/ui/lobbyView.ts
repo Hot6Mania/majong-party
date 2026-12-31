@@ -32,6 +32,7 @@ import {
   renderAppearanceControlsHtml,
 } from '../storage/tableAppearance.ts';
 import { bindAudioMixerEvents, renderAudioMixerHtml } from './audioMixerUi.ts';
+import { openModelDetailModal } from './modelDetailModal.ts';
 import { type ModelStatusInfo, inspectAllModelStatuses } from './modelsView.ts';
 
 const LOBBY_PREF_KEY = 'mahjong_party_lobby_prefs_v2';
@@ -316,6 +317,7 @@ export async function renderLobbyView(
       : !m.ready && !m.isHeur
         ? `<span class="sli-warn">다운로드 필요 · ${esc(m.sizeLabel)}</span>`
         : '';
+    const canDetail = Boolean(MCR_MODEL_MAP.has(id));
     return `
       <div class="sli-top">
         <span class="sli-dot" style="background:${m.color}"></span>
@@ -324,6 +326,7 @@ export async function renderLobbyView(
         <span class="sli-style">${esc(m.styleTag)}</span>
         ${statusChip}
         ${isPreview ? '<span class="sli-preview-tag">미리보기</span>' : ''}
+        ${canDetail ? `<button type="button" class="sli-detail-btn" data-open-model-detail="${esc(m.id)}" title="${esc(m.name)} 상세 설명 보기">상세 설명</button>` : ''}
       </div>
       <div class="sli-desc">${esc(m.desc)}</div>
     `;
@@ -1216,6 +1219,17 @@ export async function renderLobbyView(
         container.querySelector(`[data-seat-groups="${sIdx}"]`),
         container.querySelector<HTMLElement>(`#seat-live-info-${sIdx}`),
       );
+    });
+
+    // Delegated click for "상세 설명" buttons inside live seat/coach info cards
+    container.querySelectorAll<HTMLElement>('.seat-live-info').forEach((box) => {
+      box.addEventListener('click', (ev) => {
+        const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-open-model-detail]');
+        if (!btn) return;
+        ev.stopPropagation();
+        const mid = btn.dataset.openModelDetail;
+        if (mid) openModelDetailModal(mid);
+      });
     });
 
     container.querySelectorAll<HTMLButtonElement>('[data-coach-pill]').forEach((btn) => {

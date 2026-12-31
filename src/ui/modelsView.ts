@@ -19,6 +19,7 @@ import {
   listVaultModels,
   saveModelBytesToVault,
 } from '../storage/mcrModelVault.ts';
+import { openModelDetailModal } from './modelDetailModal.ts';
 
 const SVG_UPLOAD = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
 
@@ -204,13 +205,16 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
               ${!ready && entry.installHint ? `<div class="mc-install-note">${esc(entry.installHint)}</div>` : ''}
               <div class="mc-foot">
                 <span class="mc-repo">${esc(entry.sourceRepo)}</span>
-                ${
-                  canDownload
-                    ? `<button class="mp-btn mp-btn-primary mp-btn-sm mc-dl-btn" data-id="${esc(entry.id)}">바로 다운로드</button>`
-                    : ready
-                      ? `<span class="mc-ready-tag">${entry.engine === 'heuristic' ? '연습 대국 전용' : entry.engine === 'botzone_bridge' ? '외부 서버 필요' : '✓ 바로 대국 가능'}</span>`
-                      : `<button class="mp-btn mp-btn-sm mc-jump-upload">파일 직접 등록</button>`
-                }
+                <div class="mc-foot-acts">
+                  <button type="button" class="mp-btn mp-btn-sm mc-detail-btn" data-detail-id="${esc(entry.id)}">상세 설명</button>
+                  ${
+                    canDownload
+                      ? `<button class="mp-btn mp-btn-primary mp-btn-sm mc-dl-btn" data-id="${esc(entry.id)}">바로 다운로드</button>`
+                      : ready
+                        ? `<span class="mc-ready-tag">${entry.engine === 'heuristic' ? '연습 대국 전용' : entry.engine === 'botzone_bridge' ? '외부 서버 필요' : '✓ 바로 대국 가능'}</span>`
+                        : `<button class="mp-btn mp-btn-sm mc-jump-upload">파일 직접 등록</button>`
+                  }
+                </div>
               </div>
               <div class="mc-progress" data-prog="${esc(entry.id)}" hidden></div>
             </div>`;
@@ -311,6 +315,11 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
     }
   };
 
+  container.querySelectorAll<HTMLButtonElement>('.mc-detail-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.detailId) openModelDetailModal(btn.dataset.detailId);
+    });
+  });
   container.querySelectorAll<HTMLButtonElement>('.mc-dl-btn').forEach((btn) => {
     btn.addEventListener('click', () => void triggerDownload(btn.dataset.id!, btn));
   });
