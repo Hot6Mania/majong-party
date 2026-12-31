@@ -80,7 +80,7 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
               description: message,
               color: CAT_COLORS[category] ?? 0x6366f1,
               fields,
-              footer: { text: 'majong-party.cnabe.stream' },
+              footer: { text: 'mahjong-party.cnabe.stream' },
               timestamp: new Date().toISOString(),
             },
           ],
@@ -96,12 +96,12 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     const relayUrl = context.env?.FEEDBACK_RELAY_URL?.trim() || 'https://paipu-api.cnabe.stream/api/feedback';
     const relayPayload = {
       category,
-      message: `[작연 · majong-party]\n${message}`,
+      message: `[작연 · mahjong-party]\n${message}`,
       contact,
       website: '',
       meta: {
         ...meta,
-        view: `majong-party:${meta.view || 'lobby'}`,
+        view: `mahjong-party:${meta.view || 'lobby'}`,
       },
     };
     const relayRes = await fetch(relayUrl, {

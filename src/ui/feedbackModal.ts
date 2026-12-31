@@ -29,7 +29,7 @@ function collectDeviceMeta(currentView: string, extra?: Record<string, string>):
   const viewport =
     typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : 'unknown';
   return {
-    app: '작연 (majong-party)',
+    app: '작연 (mahjong-party)',
     platform: 'Web',
     view: currentView || 'lobby',
     viewport,
@@ -234,7 +234,7 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
       message,
       contact: (contactEl?.value || '').trim().slice(0, 120),
       website: (hpEl?.value || '').trim(),
-      meta: metaEl?.checked ? collectDeviceMeta(opts.currentView, opts.extraMeta) : { app: '작연 (majong-party)' },
+      meta: metaEl?.checked ? collectDeviceMeta(opts.currentView, opts.extraMeta) : { app: '작연 (mahjong-party)' },
     };
 
     const sendTo = async (url: string): Promise<void> => {

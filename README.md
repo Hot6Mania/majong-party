@@ -2,7 +2,7 @@
 
 **브라우저 안에서 100% 로컬로 실행되는 국표마작(MCR · 중국공식마작) AI 대국 · 실시간 어시스트 · 패보 복기 플랫폼**
 
-- 🌐 **라이브 사이트**: [https://majong-party.cnabe.stream](https://majong-party.cnabe.stream)
+- 🌐 **라이브 사이트**: [https://mahjong-party.cnabe.stream](https://mahjong-party.cnabe.stream)
 - 📦 **GitHub**: [https://github.com/Hot6Mania/majong-party](https://github.com/Hot6Mania/majong-party)
 
 ---
