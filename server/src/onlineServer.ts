@@ -1,0 +1,1086 @@
+/**
+ * Complete Authoritative Online Multiplayer Server (`OnlinePartyServer`) for 작연(雀宴).
+ *
+ * Integrates:
+ *  - REST API (Auth, Profile, Leaderboard, Friends, Friend Rooms, Spectate, Tournaments, Paipu, Reports)
+ *  - WebSocket Gateway (`/ws`) with 15s heartbeat, 5s auth timeout, token-bucket rate limiting,
+ *    automatic ⚡ 번개맨 disconnect detection, instant reconnect (`match_resume`),
+ *    single-pool rating matchmaker (2-min consent AI fill), and 10-minute delayed spectating
+ *  - Season 0 (`S0 · 프리시즌`) rating/stats atomic settlement & gzipped paipu persistence
+ */
+
+import { randomInt } from 'node:crypto';
+import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
+import type { MatchLength } from '../../src/mcr/mcrGame.ts';
+import type {
+  ClientWsMessage,
+  OnlineUserProfile,
+  PresenceStatus,
+  ServerWsMessage,
+} from '../../src/online/protocol.ts';
+import { CURRENT_SEASON, INITIAL_RATING, INITIAL_TIER_CODE } from '../../src/online/tierMeta.ts';
+import type { OnlineMatchMode } from '../../src/session/types.ts';
+import { AuthService } from './auth/authService.ts';
+import { OnlineDatabase } from './db/database.ts';
+import { OnlineMatchmaker, type MatchmakerConfig } from './game/matchmaker.ts';
+import {
+  OnlineMatchRoom,
+  type OnlineMatchFinalizedPayload,
+  type OnlineRoomPlayerMeta,
+  type OnlineRoomTimingConfig,
+  computeAbandonCooldownMs,
+} from './game/onlineMatchRoom.ts';
+import { SpectatorRelay } from './game/spectatorRelay.ts';
+import { ReportService } from './moderation/reportService.ts';
+import { FriendRoomManager } from './rooms/friendRoomManager.ts';
+import { SocialService } from './social/socialService.ts';
+import { TournamentService } from './tournaments/tournamentService.ts';
+import { attachWebSocketUpgrade, type ManagedWsSocket } from './ws/rfc6455.ts';
+
+const DEFAULT_ALLOWED_ORIGINS = new Set([
+  'https://mahjong-party.cnabe.stream',
+  'https://majong-party.pages.dev',
+  'https://appassets.androidplatform.net',
+  'tauri://localhost',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+  'http://localhost:5178',
+  'http://127.0.0.1:5178',
+  'http://localhost:4178',
+]);
+
+const AI_VOICES = ['zundamon', 'kasukabe_tsumugi', 'shikoku_metan', 'meimei_himari'];
+
+class TokenBucketLimiter {
+  private buckets = new Map<string, { tokens: number; lastRefill: number }>();
+  private readonly capacity: number;
+  private readonly refillPerSec: number;
+
+  constructor(capacity: number, refillPerSec: number) {
+    this.capacity = capacity;
+    this.refillPerSec = refillPerSec;
+  }
+
+  consume(key: string, cost = 1): boolean {
+    const now = Date.now();
+    const cur = this.buckets.get(key) ?? { tokens: this.capacity, lastRefill: now };
+    const elapsedSec = Math.max(0, (now - cur.lastRefill) / 1000);
+    cur.tokens = Math.min(this.capacity, cur.tokens + elapsedSec * this.refillPerSec);
+    cur.lastRefill = now;
+    if (cur.tokens < cost) {
+      this.buckets.set(key, cur);
+      return false;
+    }
+    cur.tokens -= cost;
+    this.buckets.set(key, cur);
+    return true;
+  }
+}
+
+export interface OnlineServerOptions {
+  dbPath?: string;
+  adminApiKey?: string;
+  discordReportWebhookUrl?: string;
+  matchmakerConfig?: Partial<MatchmakerConfig>;
+  roomTimingOverride?: Partial<OnlineRoomTimingConfig>;
+  allowedOrigins?: string[];
+  heartbeatIntervalMs?: number;
+}
+
+interface AuthedSocketState {
+  ws: ManagedWsSocket;
+  userId: string | null;
+  authTimer: ReturnType<typeof setTimeout> | null;
+}
+
+export class OnlinePartyServer {
+  readonly db: OnlineDatabase;
+  readonly auth: AuthService;
+  readonly social: SocialService;
+  readonly tournaments: TournamentService;
+  readonly reports: ReportService;
+  readonly matchmaker: OnlineMatchmaker;
+  readonly friendRooms: FriendRoomManager;
+  readonly spectators: SpectatorRelay;
+  readonly httpServer: HttpServer;
+
+  private readonly allowedOrigins: Set<string>;
+  private readonly adminApiKey: string;
+  private readonly roomTimingOverride?: Partial<OnlineRoomTimingConfig>;
+
+  private socketsById = new Map<string, AuthedSocketState>();
+  private userToSocket = new Map<string, ManagedWsSocket>();
+  private activeMatches = new Map<string, OnlineMatchRoom>();
+  private userToActiveMatch = new Map<string, string>();
+  private startedAt = Date.now();
+
+  private httpLimiter = new TokenBucketLimiter(90, 2);
+  private wsMsgLimiter = new TokenBucketLimiter(24, 10);
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private statsTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(opts: OnlineServerOptions = {}) {
+    this.allowedOrigins = new Set([...DEFAULT_ALLOWED_ORIGINS, ...(opts.allowedOrigins ?? [])]);
+    this.adminApiKey = (opts.adminApiKey ?? process.env.ADMIN_API_KEY ?? '').trim();
+    this.roomTimingOverride = opts.roomTimingOverride;
+
+    this.db = new OnlineDatabase(opts.dbPath ?? ':memory:');
+    this.auth = new AuthService(this.db, {
+      getActiveMatchIdForUser: (uid) => this.userToActiveMatch.get(uid) ?? null,
+    });
+    this.social = new SocialService(this.db, {
+      getPresence: (uid) => this.getUserPresence(uid),
+    });
+    this.tournaments = new TournamentService(this.db);
+    this.reports = new ReportService(this.db, {
+      discordWebhookUrl: opts.discordReportWebhookUrl,
+    });
+
+    this.spectators = new SpectatorRelay((uid, msg) => this.sendToUser(uid, msg));
+    this.matchmaker = new OnlineMatchmaker(
+      {
+        sendToUser: (uid, msg) => this.sendToUser(uid, msg),
+        onStartMatch: (req) => {
+          this.launchMatchedGame({
+            mode: req.mode,
+            tournamentId: req.tournamentId,
+            matchLength: req.matchLength,
+            humans: req.humans,
+            aiCount: req.aiCount,
+            timeBaseSec: 5,
+            timeBankSec: 20,
+            spectateDelaySec: 600, // Strict 10-minute delay for Ranked & Tournament!
+          });
+        },
+        isUserInActiveMatch: (uid) => this.userToActiveMatch.has(uid),
+      },
+      opts.matchmakerConfig,
+    );
+    this.tournaments.setQueueCounter((tid) => this.matchmaker.getTournamentQueueCount(tid));
+
+    this.friendRooms = new FriendRoomManager({
+      sendToUser: (uid, msg) => this.sendToUser(uid, msg),
+      onStartRoomMatch: ({ room, humanUsersBySlot }) => {
+        const humans: OnlineUserProfile[] = [];
+        const seatOrder = [0, 1, 2, 3];
+        if (room.shuffleSeats) {
+          for (let i = seatOrder.length - 1; i > 0; i--) {
+            const j = randomInt(0, i + 1);
+            [seatOrder[i], seatOrder[j]] = [seatOrder[j], seatOrder[i]];
+          }
+        }
+        const players: OnlineRoomPlayerMeta[] = seatOrder.map((origSlot, playerIdx) => {
+          const s = room.seats[origSlot];
+          if (s.kind === 'human' && s.userId) {
+            const u = humanUsersBySlot.get(origSlot)!;
+            humans.push(u);
+            return {
+              playerIdx,
+              userId: u.id,
+              friendCode: u.friendCode,
+              name: u.nickname,
+              voiceId: u.avatarVoiceId,
+              isHuman: true,
+              rating: u.rating,
+              tierCode: u.tierCode,
+              rankedGames: u.rankedGames,
+            };
+          }
+          return {
+            playerIdx,
+            name: s.nickname || `AI ${playerIdx + 1}`,
+            voiceId: s.voiceId || AI_VOICES[playerIdx % 4],
+            isHuman: false,
+            aiModelId: s.aiModelId || 'builtin-tactical',
+            rating: INITIAL_RATING,
+            tierCode: INITIAL_TIER_CODE,
+            rankedGames: 0,
+          };
+        });
+        return this.launchCustomRoom({
+          mode: 'friend',
+          tournamentId: null,
+          matchLength: room.matchLength,
+          players: players as [
+            OnlineRoomPlayerMeta,
+            OnlineRoomPlayerMeta,
+            OnlineRoomPlayerMeta,
+            OnlineRoomPlayerMeta,
+          ],
+          timeBaseSec: room.timeBaseSec,
+          timeBankSec: room.timeBankSec,
+          spectateDelaySec: room.allowSpectators ? room.spectateDelaySec : -1,
+        });
+      },
+    });
+
+    this.httpServer = createServer((req, res) => {
+      void this.handleHttpRequest(req, res);
+    });
+
+    attachWebSocketUpgrade(this.httpServer, {
+      path: '/ws',
+      isOriginAllowed: (origin) => this.isOriginAllowed(origin),
+      onConnection: (ws) => this.handleWsConnection(ws),
+    });
+
+    // Heartbeat sweep every 15s (terminates silent zombies -> triggers ⚡ 번개맨!)
+    const hbMs = opts.heartbeatIntervalMs ?? 15_000;
+    this.heartbeatTimer = setInterval(() => {
+      for (const st of this.socketsById.values()) {
+        if (!st.ws.isAlive) {
+          st.ws.terminate();
+          continue;
+        }
+        st.ws.isAlive = false;
+        st.ws.ping();
+      }
+    }, hbMs);
+
+    // Lobby live stats broadcast every 5s
+    this.statsTimer = setInterval(() => this.broadcastLobbyStats(), 5_000);
+  }
+
+  private isOriginAllowed(origin: string): boolean {
+    if (!origin) return true;
+    if (this.allowedOrigins.has(origin)) return true;
+    if (/^https?:\/\/localhost(:\d+)?$/i.test(origin)) return true;
+    if (/^https?:\/\/127\.0\.0\.1(:\d+)?$/i.test(origin)) return true;
+    return false;
+  }
+
+  getUserPresence(userId: string): {
+    status: PresenceStatus;
+    activeMatchId?: string | null;
+    friendRoomCode?: string | null;
+  } {
+    const activeMatchId = this.userToActiveMatch.get(userId) ?? null;
+    if (activeMatchId) return { status: 'in_match', activeMatchId };
+    if (!this.userToSocket.has(userId)) return { status: 'offline' };
+    if (this.matchmaker.isUserQueued(userId)) return { status: 'queue' };
+    const roomCode = this.friendRooms.getRoomCodeForUser(userId);
+    if (roomCode) return { status: 'friend_room', friendRoomCode: roomCode };
+    return { status: 'lobby' };
+  }
+
+  private notifyFriendsPresence(userId: string): void {
+    const pres = this.getUserPresence(userId);
+    const friendIds = this.social.getAcceptedFriendIds(userId);
+    for (const fid of friendIds) {
+      this.sendToUser(fid, {
+        type: 'friend_presence',
+        userId,
+        presence: pres.status,
+        activeMatchId: pres.activeMatchId ?? null,
+      });
+    }
+  }
+
+  sendToUser(userId: string, msg: ServerWsMessage): void {
+    const ws = this.userToSocket.get(userId);
+    if (!ws) return;
+    ws.send(JSON.stringify(msg));
+  }
+
+  private broadcastLobbyStats(): void {
+    const payload: ServerWsMessage = {
+      type: 'lobby_stats',
+      onlineCount: this.userToSocket.size,
+      playingCount: this.userToActiveMatch.size,
+      queueCounts: this.matchmaker.getQueueCounts(),
+    };
+    const serialized = JSON.stringify(payload);
+    for (const [uid, ws] of this.userToSocket.entries()) {
+      if (!this.userToActiveMatch.has(uid)) {
+        ws.send(serialized);
+      }
+    }
+  }
+
+  private generateMatchId(mode: OnlineMatchMode): string {
+    const prefix = mode === 'ranked' ? 'R' : mode === 'tournament' ? 'T' : 'F';
+    const d = new Date();
+    const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    const rand = randomInt(100000, 999999);
+    return `${prefix}${ymd}-${rand}`;
+  }
+
+  private launchMatchedGame(params: {
+    mode: OnlineMatchMode;
+    tournamentId: string | null;
+    matchLength: MatchLength;
+    humans: OnlineUserProfile[];
+    aiCount: number;
+    timeBaseSec: number;
+    timeBankSec: number;
+    spectateDelaySec: number;
+  }): string {
+    // Shuffle 4 seats so initial East wind is completely fair
+    const avgRating =
+      params.humans.length > 0
+        ? Math.round(params.humans.reduce((s, h) => s + h.rating, 0) / params.humans.length)
+        : INITIAL_RATING;
+
+    const rawSlots: Array<{ isHuman: boolean; user?: OnlineUserProfile; aiIdx?: number }> = [
+      ...params.humans.map((u) => ({ isHuman: true, user: u })),
+      ...Array.from({ length: params.aiCount }, (_, idx) => ({ isHuman: false, aiIdx: idx })),
+    ];
+    for (let i = rawSlots.length - 1; i > 0; i--) {
+      const j = randomInt(0, i + 1);
+      [rawSlots[i], rawSlots[j]] = [rawSlots[j], rawSlots[i]];
+    }
+
+    const players = rawSlots.map((slot, playerIdx): OnlineRoomPlayerMeta => {
+      if (slot.isHuman && slot.user) {
+        return {
+          playerIdx,
+          userId: slot.user.id,
+          friendCode: slot.user.friendCode,
+          name: slot.user.nickname,
+          voiceId: slot.user.avatarVoiceId,
+          isHuman: true,
+          rating: slot.user.rating,
+          tierCode: slot.user.tierCode,
+          rankedGames: slot.user.rankedGames,
+        };
+      }
+      const aiIdx = slot.aiIdx ?? 0;
+      return {
+        playerIdx,
+        name: `작연 AI ${aiIdx + 1}`,
+        voiceId: AI_VOICES[(playerIdx + 1) % 4],
+        isHuman: false,
+        aiModelId: 'builtin-tactical',
+        rating: avgRating,
+        tierCode: INITIAL_TIER_CODE,
+        rankedGames: 0,
+      };
+    }) as [OnlineRoomPlayerMeta, OnlineRoomPlayerMeta, OnlineRoomPlayerMeta, OnlineRoomPlayerMeta];
+
+    return this.launchCustomRoom({
+      mode: params.mode,
+      tournamentId: params.tournamentId,
+      matchLength: params.matchLength,
+      players,
+      timeBaseSec: params.timeBaseSec,
+      timeBankSec: params.timeBankSec,
+      spectateDelaySec: params.spectateDelaySec,
+    });
+  }
+
+  private launchCustomRoom(params: {
+    mode: OnlineMatchMode;
+    tournamentId: string | null;
+    matchLength: MatchLength;
+    players: [
+      OnlineRoomPlayerMeta,
+      OnlineRoomPlayerMeta,
+      OnlineRoomPlayerMeta,
+      OnlineRoomPlayerMeta,
+    ];
+    timeBaseSec: number;
+    timeBankSec: number;
+    spectateDelaySec: number;
+  }): string {
+    const matchId = this.generateMatchId(params.mode);
+    const humanCount = params.players.filter((p) => p.isHuman).length;
+    const allowSpectate = params.spectateDelaySec >= 0;
+    const spectateDelaySec = allowSpectate ? params.spectateDelaySec : 600;
+
+    this.db.createMatchRecord({
+      matchId,
+      mode: params.mode,
+      tournamentId: params.tournamentId,
+      matchLength: params.matchLength,
+      timeBaseSec: params.timeBaseSec,
+      timeBankSec: params.timeBankSec,
+      humanCount,
+      spectateDelaySec,
+      startedAt: Date.now(),
+      players: params.players.map((p) => ({
+        playerIdx: p.playerIdx,
+        userId: p.userId ?? null,
+        displayName: p.name,
+        voiceId: p.voiceId,
+        isAi: !p.isHuman,
+        aiModelId: p.aiModelId ?? null,
+        ratingBefore: p.rating,
+      })),
+    });
+
+    const room = new OnlineMatchRoom({
+      matchId,
+      mode: params.mode,
+      tournamentId: params.tournamentId,
+      matchLength: params.matchLength,
+      spectateDelaySec,
+      players: params.players,
+      timing: {
+        timeBaseSec: params.timeBaseSec,
+        timeBankSec: params.timeBankSec,
+        ...this.roomTimingOverride,
+      },
+      callbacks: {
+        sendToUser: (uid, msg) => this.sendToUser(uid, msg),
+        onCheckpoint: (mid, stateJson) => this.db.saveActiveCheckpoint(mid, stateJson),
+        getSpectatorCount: (mid) => this.spectators.getSpectatorCount(mid),
+        onMatchFinished: (payload) => this.handleMatchFinalized(payload),
+      },
+    });
+
+    this.activeMatches.set(matchId, room);
+    if (allowSpectate) {
+      this.spectators.registerMatch(room);
+    }
+
+    for (const p of params.players) {
+      if (p.isHuman && p.userId) {
+        this.userToActiveMatch.set(p.userId, matchId);
+        this.sendToUser(p.userId, {
+          type: 'match_found',
+          matchId,
+          mode: params.mode,
+          matchLength: params.matchLength,
+        });
+        // If user happens to be disconnected right at launch, immediately mark disconnected
+        if (!this.userToSocket.has(p.userId)) {
+          void room.handlePlayerConnectionChange(p.userId, false);
+        }
+        this.notifyFriendsPresence(p.userId);
+      }
+    }
+
+    room.start();
+    return matchId;
+  }
+
+  private handleMatchFinalized(payload: OnlineMatchFinalizedPayload): void {
+    const now = Date.now();
+    this.db.transaction(() => {
+      // Update user ratings, tiers, placements & abandonment cooldowns
+      for (const rc of payload.ratingChanges) {
+        if (rc.isAi || !rc.userId) continue;
+        const placement = payload.placements[rc.playerIdx] ?? 4;
+        const rankCol =
+          placement === 1
+            ? 'rank1_count'
+            : placement === 2
+              ? 'rank2_count'
+              : placement === 3
+                ? 'rank3_count'
+                : 'rank4_count';
+
+        if (payload.mode === 'ranked') {
+          const cur = this.db.db
+            .prepare('SELECT peak_rating, abandon_count FROM users WHERE id = ?')
+            .get(rc.userId) as { peak_rating: number; abandon_count: number } | undefined;
+          const nextPeak = Math.max(cur?.peak_rating ?? rc.after, rc.after);
+          const nextAbandon = (cur?.abandon_count ?? 0) + (rc.abandoned ? 1 : 0);
+          const banDelta = rc.abandoned ? computeAbandonCooldownMs(nextAbandon) : 0;
+          const nextBanUntil = banDelta > 0 ? now + banDelta : 0;
+
+          this.db.db
+            .prepare(`
+              UPDATE users
+              SET rating = ?, peak_rating = ?, tier_code = ?,
+                  ranked_games = ranked_games + 1,
+                  full_games = full_games + ?,
+                  ${rankCol} = ${rankCol} + 1,
+                  abandon_count = ?,
+                  match_ban_until = MAX(match_ban_until, ?)
+              WHERE id = ?
+            `)
+            .run(
+              rc.after,
+              nextPeak,
+              rc.tierAfter,
+              payload.matchLength === 'full' ? 1 : 0,
+              nextAbandon,
+              nextBanUntil,
+              rc.userId,
+            );
+        } else if (rc.abandoned) {
+          this.db.db
+            .prepare('UPDATE users SET abandon_count = abandon_count + 1 WHERE id = ?')
+            .run(rc.userId);
+        }
+      }
+    });
+
+    this.db.finalizeMatchRecord({
+      matchId: payload.matchId,
+      status: 'finished',
+      finishedAt: payload.finishedAt,
+      rounds: payload.rounds,
+      botzoneJsonl: payload.botzoneJsonl,
+      finalScores: payload.finalScores,
+      placements: payload.placements,
+      ratingChanges: payload.ratingChanges,
+      telemetryByPlayerIdx: payload.telemetryByPlayerIdx,
+    });
+
+    if (payload.mode === 'tournament' && payload.tournamentId) {
+      const results = payload.players
+        .filter((p) => p.isHuman && p.userId)
+        .map((p) => ({ userId: p.userId!, score: payload.finalScores[p.playerIdx] }));
+      this.tournaments.recordTournamentMatchScores(payload.tournamentId, results);
+    }
+
+    this.spectators.markMatchFinished(payload.matchId);
+    for (const p of payload.players) {
+      if (p.isHuman && p.userId) {
+        if (this.userToActiveMatch.get(p.userId) === payload.matchId) {
+          this.userToActiveMatch.delete(p.userId);
+        }
+        this.notifyFriendsPresence(p.userId);
+      }
+    }
+    // Keep finished room in activeMatches briefly for late-reconnecting result reads, then clean up
+    setTimeout(() => {
+      const r = this.activeMatches.get(payload.matchId);
+      if (r && r.isFinished()) {
+        r.dispose();
+        this.activeMatches.delete(payload.matchId);
+      }
+    }, 60_000);
+  }
+
+  private handleWsConnection(ws: ManagedWsSocket): void {
+    const state: AuthedSocketState = {
+      ws,
+      userId: null,
+      authTimer: setTimeout(() => {
+        if (!state.userId) {
+          ws.send(JSON.stringify({ type: 'auth_error', error: '인증 시간 초과' } satisfies ServerWsMessage));
+          ws.close(4001, 'Auth timeout');
+        }
+      }, 5_000),
+    };
+    this.socketsById.set(ws.id, state);
+
+    ws.onMessage((text) => {
+      if (!this.wsMsgLimiter.consume(state.userId ?? ws.remoteIp, 1)) {
+        ws.send(JSON.stringify({ type: 'error', code: 'RATE_LIMIT', message: '요청이 너무 빨라요.' } satisfies ServerWsMessage));
+        return;
+      }
+      let msg: ClientWsMessage;
+      try {
+        msg = JSON.parse(text) as ClientWsMessage;
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg.type !== 'string') return;
+
+      if (msg.type === 'ping') {
+        ws.isAlive = true;
+        ws.send(JSON.stringify({ type: 'pong', clientTs: msg.clientTs, serverNow: Date.now() } satisfies ServerWsMessage));
+        return;
+      }
+
+      if (msg.type === 'auth') {
+        const res = this.auth.authenticateToken(msg.token);
+        if (!res.ok) {
+          ws.send(JSON.stringify({ type: 'auth_error', error: res.error } satisfies ServerWsMessage));
+          ws.close(4003, 'Unauthorized');
+          return;
+        }
+        if (state.authTimer) {
+          clearTimeout(state.authTimer);
+          state.authTimer = null;
+        }
+        // Replace any older socket for the same account cleanly
+        const prevWs = this.userToSocket.get(res.user.id);
+        if (prevWs && prevWs.id !== ws.id) {
+          prevWs.close(4009, 'Replaced by newer session');
+        }
+        state.userId = res.user.id;
+        this.userToSocket.set(res.user.id, ws);
+        ws.send(
+          JSON.stringify({
+            type: 'auth_ok',
+            user: res.user,
+            serverNow: Date.now(),
+            onlineCount: this.userToSocket.size,
+            playingCount: this.userToActiveMatch.size,
+          } satisfies ServerWsMessage),
+        );
+
+        // If user has an active match, immediately resume connection & send reload_data!
+        const activeMid = this.userToActiveMatch.get(res.user.id);
+        if (activeMid) {
+          const room = this.activeMatches.get(activeMid);
+          if (room) void room.handlePlayerConnectionChange(res.user.id, true);
+        }
+        this.notifyFriendsPresence(res.user.id);
+        return;
+      }
+
+      if (!state.userId) {
+        ws.send(JSON.stringify({ type: 'auth_error', error: '먼저 인증이 필요해요.' } satisfies ServerWsMessage));
+        return;
+      }
+
+      this.handleAuthedWsMessage(state.userId, msg);
+    });
+
+    ws.onClose(() => {
+      if (state.authTimer) clearTimeout(state.authTimer);
+      this.socketsById.delete(ws.id);
+      if (!state.userId) return;
+      const currentWs = this.userToSocket.get(state.userId);
+      if (currentWs?.id !== ws.id) return;
+
+      this.userToSocket.delete(state.userId);
+      this.matchmaker.dequeue(state.userId);
+      this.spectators.unsubscribe(state.userId);
+
+      // Trigger ⚡ 번개맨 grace -> disconnect transition if in active match!
+      const activeMid = this.userToActiveMatch.get(state.userId);
+      if (activeMid) {
+        const room = this.activeMatches.get(activeMid);
+        if (room) void room.handlePlayerConnectionChange(state.userId, false);
+      }
+      this.notifyFriendsPresence(state.userId);
+    });
+  }
+
+  private handleAuthedWsMessage(userId: string, msg: ClientWsMessage): void {
+    switch (msg.type) {
+      case 'queue_join': {
+        const user = this.auth.getProfileById(userId);
+        if (!user) return;
+        let lengths = msg.lengths;
+        if (msg.tournamentId) {
+          const t = this.tournaments.getTournamentSummary(msg.tournamentId, userId);
+          if (!t || !t.joined || t.status !== 'open') {
+            this.sendToUser(userId, { type: 'error', code: 'TOURNAMENT_INVALID', message: '참가 신청된 진행 중 대회가 아니에요.' });
+            return;
+          }
+          lengths = [t.matchLength];
+        }
+        const res = this.matchmaker.enqueue(user, lengths, msg.tournamentId ?? null);
+        if (!res.ok) {
+          this.sendToUser(userId, { type: 'error', code: 'QUEUE_ERROR', message: res.error });
+        } else {
+          this.notifyFriendsPresence(userId);
+        }
+        return;
+      }
+      case 'queue_leave': {
+        this.matchmaker.dequeue(userId);
+        this.notifyFriendsPresence(userId);
+        return;
+      }
+      case 'ready_check_reply':
+      case 'ai_fill_reply': {
+        this.matchmaker.handleProposalReply(userId, msg.proposalId, Boolean(msg.accept));
+        return;
+      }
+      case 'match_resume': {
+        const room = this.activeMatches.get(msg.matchId);
+        if (!room) {
+          this.sendToUser(userId, { type: 'error', code: 'MATCH_NOT_FOUND', message: '해당 대국이 이미 종료되었어요.' });
+          return;
+        }
+        void room.handlePlayerConnectionChange(userId, true);
+        return;
+      }
+      case 'match_action': {
+        const room = this.activeMatches.get(msg.matchId);
+        if (!room) return;
+        void room.handlePlayerAction(userId, msg.roundIndex, msg.actionSeq, msg.action);
+        return;
+      }
+      case 'match_next_round': {
+        const room = this.activeMatches.get(msg.matchId);
+        if (!room) return;
+        void room.handlePlayerNextRound(userId, msg.roundIndex);
+        return;
+      }
+      case 'match_stamp': {
+        const room = this.activeMatches.get(msg.matchId);
+        if (!room) return;
+        void room.handleSendStamp(userId, msg.stampId);
+        return;
+      }
+      case 'match_cancel_afk': {
+        const room = this.activeMatches.get(msg.matchId);
+        if (!room) return;
+        void room.handleCancelAfk(userId);
+        return;
+      }
+      case 'friend_room_subscribe': {
+        this.friendRooms.subscribe(userId, msg.roomCode);
+        return;
+      }
+      case 'friend_room_unsubscribe': {
+        this.friendRooms.unsubscribe(userId, msg.roomCode);
+        return;
+      }
+      case 'spectate_subscribe': {
+        const res = this.spectators.subscribe(userId, msg.matchId);
+        if (!res.ok) {
+          this.sendToUser(userId, { type: 'error', code: 'SPECTATE_ERROR', message: res.error });
+        }
+        return;
+      }
+      case 'spectate_unsubscribe': {
+        this.spectators.unsubscribe(userId);
+        return;
+      }
+    }
+  }
+
+  private async readJsonBody(req: IncomingMessage): Promise<any> {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const ch of req) {
+      const buf = Buffer.isBuffer(ch) ? ch : Buffer.from(ch);
+      total += buf.length;
+      if (total > 64 * 1024) throw new Error('Payload too large');
+      chunks.push(buf);
+    }
+    if (chunks.length === 0) return {};
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  }
+
+  private sendJson(req: IncomingMessage, res: ServerResponse, status: number, body: unknown): void {
+    const origin = String(req.headers.origin || '');
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    };
+    if (origin && this.isOriginAllowed(origin)) {
+      headers['Access-Control-Allow-Origin'] = origin;
+      headers['Access-Control-Allow-Methods'] = 'GET, POST, PATCH, DELETE, OPTIONS';
+      headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Admin-Key';
+      headers['Vary'] = 'Origin';
+    }
+    res.writeHead(status, headers);
+    res.end(JSON.stringify(body));
+  }
+
+  private requireAuth(req: IncomingMessage): OnlineUserProfile | null {
+    const authHdr = String(req.headers.authorization || '');
+    const token = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : '';
+    const res = this.auth.authenticateToken(token);
+    return res.ok ? res.user : null;
+  }
+
+  private async handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url || '/', 'http://localhost');
+    const method = (req.method || 'GET').toUpperCase();
+    const ip = String(req.headers['x-real-ip'] || req.socket.remoteAddress || 'unknown');
+
+    if (method === 'OPTIONS') {
+      this.sendJson(req, res, 204, {});
+      return;
+    }
+
+    if (!this.httpLimiter.consume(ip, 1)) {
+      this.sendJson(req, res, 429, { ok: false, error: '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.' });
+      return;
+    }
+
+    try {
+      // Health check
+      if (method === 'GET' && url.pathname === '/api/health') {
+        this.sendJson(req, res, 200, {
+          ok: true,
+          service: 'mahjong-party-online',
+          season: CURRENT_SEASON,
+          onlineCount: this.userToSocket.size,
+          activeMatchCount: this.activeMatches.size,
+          queueCounts: this.matchmaker.getQueueCounts(),
+          uptimeSec: Math.floor((Date.now() - this.startedAt) / 1000),
+        });
+        return;
+      }
+
+      // Auth routes
+      if (method === 'POST' && url.pathname === '/api/auth/guest') {
+        const body = await this.readJsonBody(req);
+        const r = this.auth.createGuestAccount({
+          nickname: body.nickname,
+          avatarVoiceId: body.avatarVoiceId,
+          deviceLabel: body.deviceLabel,
+        });
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+
+      if (method === 'POST' && url.pathname === '/api/auth/login') {
+        const body = await this.readJsonBody(req);
+        const r = this.auth.loginWithEmail({
+          email: body.email,
+          password: body.password,
+          deviceLabel: body.deviceLabel,
+        });
+        this.sendJson(req, res, r.ok ? 200 : 401, r);
+        return;
+      }
+
+      // Public leaderboard & spectate list & paipu share detail
+      if (method === 'GET' && url.pathname === '/api/leaderboard') {
+        const mode = url.searchParams.get('mode') === 'full_only' ? 'full_only' : 'overall';
+        const limit = Number(url.searchParams.get('limit')) || 50;
+        this.sendJson(req, res, 200, { ok: true, ...this.social.getLeaderboard({ mode, limit }) });
+        return;
+      }
+
+      if (method === 'GET' && url.pathname === '/api/spectate') {
+        this.sendJson(req, res, 200, { ok: true, matches: this.spectators.listSpectatableMatches() });
+        return;
+      }
+
+      if (method === 'GET' && url.pathname.startsWith('/api/paipu/') && url.pathname.length > '/api/paipu/'.length) {
+        const matchId = decodeURIComponent(url.pathname.slice('/api/paipu/'.length));
+        const detail = this.db.getPaipuDetail(matchId);
+        if (!detail) {
+          this.sendJson(req, res, 404, { ok: false, error: '패보를 찾을 수 없어요.' });
+          return;
+        }
+        this.sendJson(req, res, 200, { ok: true, paipu: detail });
+        return;
+      }
+
+      // Admin moderation routes
+      if (url.pathname.startsWith('/api/admin/')) {
+        const key = String(req.headers['x-admin-key'] || '');
+        if (!this.adminApiKey || key !== this.adminApiKey) {
+          this.sendJson(req, res, 403, { ok: false, error: 'Admin key required' });
+          return;
+        }
+        if (method === 'GET' && url.pathname === '/api/admin/reports') {
+          this.sendJson(req, res, 200, { ok: true, reports: this.reports.listOpenReports() });
+          return;
+        }
+        if (method === 'POST' && url.pathname === '/api/admin/sanctions') {
+          const body = await this.readJsonBody(req);
+          const r = this.reports.applyAdminSanction(body);
+          this.sendJson(req, res, r.ok ? 200 : 400, r);
+          return;
+        }
+      }
+
+      // Authenticated routes below
+      const user = this.requireAuth(req);
+      if (!user) {
+        this.sendJson(req, res, 401, { ok: false, error: '로그인이 필요해요.' });
+        return;
+      }
+
+      if (method === 'GET' && url.pathname === '/api/auth/me') {
+        this.sendJson(req, res, 200, { ok: true, user });
+        return;
+      }
+
+      if (method === 'POST' && url.pathname === '/api/auth/link/email') {
+        const body = await this.readJsonBody(req);
+        const r = this.auth.linkEmailPassword({ userId: user.id, email: body.email, password: body.password });
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+
+      if (method === 'PATCH' && url.pathname === '/api/profile') {
+        const body = await this.readJsonBody(req);
+        const r = this.auth.updateProfile({
+          userId: user.id,
+          nickname: body.nickname,
+          avatarVoiceId: body.avatarVoiceId,
+          titleId: body.titleId,
+        });
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+
+      // My online paipu list
+      if (method === 'GET' && url.pathname === '/api/paipu') {
+        this.sendJson(req, res, 200, { ok: true, items: this.db.listPaipuForUser(user.id, 40) });
+        return;
+      }
+
+      // Friends & User search
+      if (method === 'GET' && url.pathname === '/api/users/search') {
+        const q = url.searchParams.get('q') || '';
+        this.sendJson(req, res, 200, { ok: true, users: this.social.searchUsers(q, user.id) });
+        return;
+      }
+      if (method === 'GET' && url.pathname === '/api/friends') {
+        this.sendJson(req, res, 200, { ok: true, friends: this.social.listFriends(user.id) });
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/api/friends/request') {
+        const body = await this.readJsonBody(req);
+        const r = this.social.sendFriendRequest(user.id, body.target);
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/api/friends/respond') {
+        const body = await this.readJsonBody(req);
+        const r = this.social.respondFriendRequest(user.id, body.peerId, Boolean(body.accept));
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+      if (method === 'DELETE' && url.pathname.startsWith('/api/friends/')) {
+        const peerId = decodeURIComponent(url.pathname.slice('/api/friends/'.length));
+        this.social.removeFriend(user.id, peerId);
+        this.sendJson(req, res, 200, { ok: true });
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/api/friends/block') {
+        const body = await this.readJsonBody(req);
+        this.social.blockUser(user.id, body.peerId);
+        this.sendJson(req, res, 200, { ok: true });
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/api/friends/invite') {
+        const body = await this.readJsonBody(req);
+        const room = this.friendRooms.getRoom(body.roomCode);
+        if (!room) {
+          this.sendJson(req, res, 404, { ok: false, error: '우인전 방을 찾을 수 없어요.' });
+          return;
+        }
+        this.sendToUser(String(body.peerId), {
+          type: 'friend_invite',
+          fromUser: { id: user.id, nickname: user.nickname, tierCode: user.tierCode },
+          roomCode: room.roomCode,
+          title: room.title,
+        });
+        this.sendJson(req, res, 200, { ok: true });
+        return;
+      }
+
+      // Friend rooms (`우인전`)
+      if (method === 'GET' && url.pathname === '/api/friend-rooms') {
+        this.sendJson(req, res, 200, { ok: true, rooms: this.friendRooms.listPublicRooms() });
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/api/friend-rooms') {
+        const body = await this.readJsonBody(req);
+        const r = this.friendRooms.createRoom(user, body);
+        if (r.ok) this.notifyFriendsPresence(user.id);
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/api/friend-rooms/leave') {
+        this.friendRooms.leaveRoom(user.id);
+        this.notifyFriendsPresence(user.id);
+        this.sendJson(req, res, 200, { ok: true });
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/api/friend-rooms/ready') {
+        const body = await this.readJsonBody(req);
+        const r = this.friendRooms.toggleReady(user.id, body.ready);
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/api/friend-rooms/ai') {
+        const body = await this.readJsonBody(req);
+        const r = this.friendRooms.setSlotAi(user.id, Number(body.slot), body.aiModelId ?? null);
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/api/friend-rooms/kick') {
+        const body = await this.readJsonBody(req);
+        const r = this.friendRooms.kickSlot(user.id, Number(body.slot));
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/api/friend-rooms/start') {
+        const r = this.friendRooms.startMatch(user.id);
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+      if (method === 'POST' && url.pathname.startsWith('/api/friend-rooms/') && url.pathname.endsWith('/join')) {
+        const code = url.pathname.slice('/api/friend-rooms/'.length, -'/join'.length);
+        const r = this.friendRooms.joinRoom(user, code);
+        if (r.ok) this.notifyFriendsPresence(user.id);
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+
+      // Tournaments (`대회전`)
+      if (method === 'GET' && url.pathname === '/api/tournaments') {
+        this.sendJson(req, res, 200, { ok: true, tournaments: this.tournaments.listTournaments(user.id) });
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/api/tournaments') {
+        const body = await this.readJsonBody(req);
+        const r = this.tournaments.createTournament(user.id, body);
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/api/tournaments/join') {
+        const body = await this.readJsonBody(req);
+        const r = this.tournaments.joinByCode(user.id, body.joinCode);
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+      if (method === 'GET' && url.pathname.startsWith('/api/tournaments/') && url.pathname.endsWith('/standings')) {
+        const tid = url.pathname.slice('/api/tournaments/'.length, -'/standings'.length);
+        this.sendJson(req, res, 200, { ok: true, standings: this.tournaments.getStandings(tid) });
+        return;
+      }
+
+      // Reports (`신고`)
+      if (method === 'POST' && url.pathname === '/api/reports') {
+        const body = await this.readJsonBody(req);
+        let liveTelemetry: Record<string, unknown> = {};
+        if (body.matchId && this.activeMatches.has(body.matchId)) {
+          const room = this.activeMatches.get(body.matchId)!;
+          const pIdx = room.getPlayerIdxByUserId(String(body.targetUserId || ''));
+          if (pIdx >= 0) {
+            liveTelemetry = { liveMatchTelemetry: room.getTelemetry()[pIdx] };
+          }
+        }
+        const r = await this.reports.submitReport({
+          reporterId: user.id,
+          targetUserId: String(body.targetUserId || ''),
+          matchId: body.matchId ?? null,
+          roundIndex: typeof body.roundIndex === 'number' ? body.roundIndex : null,
+          category: String(body.category || 'other'),
+          detail: String(body.detail || ''),
+          telemetry: liveTelemetry,
+        });
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+
+      this.sendJson(req, res, 404, { ok: false, error: 'Not Found' });
+    } catch (err) {
+      this.sendJson(req, res, 500, {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Internal server error',
+      });
+    }
+  }
+
+  listen(port = 8780, host = '0.0.0.0'): Promise<number> {
+    return new Promise((resolve, reject) => {
+      this.httpServer.once('error', reject);
+      this.httpServer.listen(port, host, () => {
+        const addr = this.httpServer.address();
+        const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+        resolve(actualPort);
+      });
+    });
+  }
+
+  async close(): Promise<void> {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    if (this.statsTimer) clearInterval(this.statsTimer);
+    this.matchmaker.dispose();
+    this.spectators.dispose();
+    for (const room of this.activeMatches.values()) room.dispose();
+    this.activeMatches.clear();
+    for (const st of this.socketsById.values()) {
+      if (st.authTimer) clearTimeout(st.authTimer);
+      st.ws.terminate();
+    }
+    this.socketsById.clear();
+    this.userToSocket.clear();
+    await new Promise<void>((resolve) => this.httpServer.close(() => resolve()));
+    this.db.close();
+  }
+}

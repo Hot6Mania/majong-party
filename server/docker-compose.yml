@@ -1,0 +1,28 @@
+# Independent Docker Compose for OCI 2호기 (`10.0.0.215`) or OCI 1호기
+# Strictly resource-capped so it NEVER competes with `holo-tracker` / `paipu-api`.
+services:
+  mahjong-party-online:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    container_name: mahjong-party-online
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:${ONLINE_PORT:-8780}:8780"
+    environment:
+      TZ: "Asia/Seoul"
+      HOST: "0.0.0.0"
+      PORT: "8780"
+      DB_PATH: "/app/data/online.sqlite"
+      ADMIN_API_KEY: "${ADMIN_API_KEY:-}"
+      DISCORD_REPORT_WEBHOOK_URL: "${DISCORD_REPORT_WEBHOOK_URL:-}"
+    volumes:
+      - ./data:/app/data
+    cpus: 1.5
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8780/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 8s

@@ -1,0 +1,24 @@
+# Copy this file to OCI 1호기:
+#   /opt/holo-tracker/data/caddy-extra/mahjong-party.caddy
+# Then reload Caddy (zero downtime, preserves holo-tracker & paipu-api):
+#   docker exec holo-tracker-caddy caddy reload --config /etc/caddy/Caddyfile
+#
+# Prerequisite DNS record in Cloudflare:
+#   A  mp-api.cnabe.stream  ->  <OCI 1호기 Public IP>  (DNS Only / Grey Cloud recommended)
+
+mp-api.cnabe.stream {
+	encode zstd gzip
+
+	header {
+		defer
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Strict-Transport-Security "max-age=31536000"
+	}
+
+	# Point to OCI 2호기 internal IP (`10.0.0.215:8780`) — or `127.0.0.1:8780` if hosted on OCI 1호기
+	reverse_proxy 10.0.0.215:8780 {
+		flush_interval -1
+		header_up X-Real-IP {remote_host}
+	}
+}

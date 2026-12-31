@@ -22,6 +22,10 @@ const TAB_META: Record<string, { title: string; description: string }> = {
     title: 'AI 대국 · 작연 (雀宴 · Mahjong Party)',
     description: 'KDens3 · Mars Transformer PPO · Arthals ResNet20 등 최강 국표마작 AI와 실시간 대국',
   },
+  '/online': {
+    title: '온라인 대전 (시즌 0) · 작연 (雀宴 · Mahjong Party)',
+    description: '5+20초 단위전 · 레이팅 매칭 · 대회전 · 우인전 · 10분 딜레이 관전 및 온라인 패보 AI 복기',
+  },
   '/models': {
     title: '모델 보관함 · 작연 (雀宴 · Mahjong Party)',
     description: '국표마작 온디바이스 딥러닝 AI 모델 다운로드 및 커스텀 ONNX 모델 관리',

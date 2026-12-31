@@ -1,0 +1,182 @@
+-- 작연 (雀宴 · Mahjong Party) Online Multiplayer SQLite WAL Schema
+
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  friend_code TEXT UNIQUE NOT NULL,
+  nickname TEXT NOT NULL,
+  nickname_norm TEXT NOT NULL,
+  nickname_tag TEXT NOT NULL,
+  nickname_changed_at INTEGER NOT NULL DEFAULT 0,
+  avatar_voice_id TEXT NOT NULL DEFAULT 'zundamon',
+  title_id TEXT NOT NULL DEFAULT 'novice',
+  is_guest INTEGER NOT NULL DEFAULT 1,
+  rating INTEGER NOT NULL DEFAULT 1500,
+  peak_rating INTEGER NOT NULL DEFAULT 1500,
+  tier_code TEXT NOT NULL DEFAULT 'silver_2',
+  current_season_id TEXT NOT NULL DEFAULT 'S0',
+  ranked_games INTEGER NOT NULL DEFAULT 0,
+  full_games INTEGER NOT NULL DEFAULT 0,
+  rank1_count INTEGER NOT NULL DEFAULT 0,
+  rank2_count INTEGER NOT NULL DEFAULT 0,
+  rank3_count INTEGER NOT NULL DEFAULT 0,
+  rank4_count INTEGER NOT NULL DEFAULT 0,
+  abandon_count INTEGER NOT NULL DEFAULT 0,
+  match_ban_until INTEGER NOT NULL DEFAULT 0,
+  account_status TEXT NOT NULL DEFAULT 'active',
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  UNIQUE(nickname_norm, nickname_tag)
+);
+
+CREATE TABLE IF NOT EXISTS auth_identities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  provider_subject TEXT NOT NULL,
+  password_hash TEXT,
+  created_at INTEGER NOT NULL,
+  UNIQUE(provider, provider_subject)
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  device_label TEXT,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS nickname_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  old_nickname TEXT NOT NULL,
+  new_nickname TEXT NOT NULL,
+  changed_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS friendships (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  peer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, peer_id)
+);
+
+CREATE TABLE IF NOT EXISTS seasons (
+  id TEXT PRIMARY KEY,
+  season_number INTEGER NOT NULL,
+  label_ko TEXT NOT NULL,
+  sub_label_ko TEXT NOT NULL DEFAULT '',
+  starts_at INTEGER NOT NULL,
+  ends_at INTEGER,
+  is_active INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS season_archives (
+  season_id TEXT NOT NULL REFERENCES seasons(id),
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  final_rating INTEGER NOT NULL,
+  peak_rating INTEGER NOT NULL,
+  final_tier_code TEXT NOT NULL,
+  ranked_games INTEGER NOT NULL DEFAULT 0,
+  full_games INTEGER NOT NULL DEFAULT 0,
+  final_rank INTEGER,
+  PRIMARY KEY (season_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS matches (
+  id TEXT PRIMARY KEY,
+  season_id TEXT NOT NULL DEFAULT 'S0',
+  mode TEXT NOT NULL,
+  tournament_id TEXT,
+  match_length TEXT NOT NULL,
+  time_base_sec INTEGER NOT NULL DEFAULT 5,
+  time_bank_sec INTEGER NOT NULL DEFAULT 20,
+  human_count INTEGER NOT NULL,
+  spectate_delay_sec INTEGER NOT NULL DEFAULT 600,
+  status TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS match_players (
+  match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  player_idx INTEGER NOT NULL,
+  user_id TEXT REFERENCES users(id),
+  display_name TEXT NOT NULL,
+  voice_id TEXT NOT NULL,
+  is_ai INTEGER NOT NULL DEFAULT 0,
+  ai_model_id TEXT,
+  final_score INTEGER NOT NULL DEFAULT 0,
+  placement INTEGER,
+  rating_before INTEGER,
+  rating_after INTEGER,
+  rating_delta INTEGER NOT NULL DEFAULT 0,
+  disconnect_turns INTEGER NOT NULL DEFAULT 0,
+  total_turns INTEGER NOT NULL DEFAULT 0,
+  abandoned INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (match_id, player_idx)
+);
+
+CREATE TABLE IF NOT EXISTS match_paipu_blobs (
+  match_id TEXT PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+  rounds_gzip BLOB NOT NULL,
+  botzone_jsonl_gzip BLOB NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS active_match_checkpoints (
+  match_id TEXT PRIMARY KEY,
+  state_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tournaments (
+  id TEXT PRIMARY KEY,
+  join_code TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  host_user_id TEXT NOT NULL REFERENCES users(id),
+  match_length TEXT NOT NULL DEFAULT 'full',
+  time_base_sec INTEGER NOT NULL DEFAULT 5,
+  time_bank_sec INTEGER NOT NULL DEFAULT 20,
+  scoring_rule TEXT NOT NULL DEFAULT 'best_3_consec',
+  starts_at INTEGER NOT NULL,
+  ends_at INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tournament_entries (
+  tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  games_played INTEGER NOT NULL DEFAULT 0,
+  best_score INTEGER NOT NULL DEFAULT 0,
+  total_score INTEGER NOT NULL DEFAULT 0,
+  recent_scores_json TEXT NOT NULL DEFAULT '[]',
+  joined_at INTEGER NOT NULL,
+  PRIMARY KEY (tournament_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY,
+  reporter_id TEXT NOT NULL REFERENCES users(id),
+  target_user_id TEXT NOT NULL REFERENCES users(id),
+  match_id TEXT REFERENCES matches(id),
+  round_index INTEGER,
+  category TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  telemetry_json TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_rating ON users(rating DESC);
+CREATE INDEX IF NOT EXISTS idx_matches_mode_status ON matches(mode, status, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_match_players_user ON match_players(user_id, match_id);
+CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);

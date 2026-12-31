@@ -1,0 +1,611 @@
+/**
+ * Online Social, Profile, Friends, 10-Min Spectate, Online Paipu, Leaderboard & Report Modals
+ * for 작연(雀宴 · Mahjong Party).
+ */
+
+import { MATCH_LENGTH_LABELS } from '../mcr/mcrGame.ts';
+import { onlineClient } from '../online/onlineClient.ts';
+import type { OnlinePaipuDetailResponse, SpectateMatchSummary } from '../online/protocol.ts';
+import { CURRENT_SEASON, computeTierProgress, getTierByCode, renderTierEmblemSvg } from '../online/tierMeta.ts';
+import { CHARACTER_VOICES, playAudio } from '../render/playAudio.ts';
+
+function esc(s: unknown): string {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtDate(ts: number): string {
+  try {
+    return new Date(ts).toLocaleString('ko-KR', {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function mountModal(id: string, html: string): HTMLElement {
+  document.getElementById(id)?.remove();
+  const wrap = document.createElement('div');
+  wrap.id = id;
+  wrap.className = 'mp-modal-overlay';
+  wrap.innerHTML = html;
+  wrap.addEventListener('click', (e) => {
+    if (e.target === wrap) wrap.remove();
+  });
+  document.body.appendChild(wrap);
+  wrap.querySelector('[data-close-modal]')?.addEventListener('click', () => wrap.remove());
+  return wrap;
+}
+
+/** 1. Player Report Modal (`신고하기`) */
+export function openOnlineReportModal(opts: {
+  targetUserId: string;
+  targetName: string;
+  matchId?: string;
+  roundIndex?: number;
+}): void {
+  const modal = mountModal(
+    'mp-online-report-modal',
+    `<div class="mp-modal mp-online-modal">
+      <div class="mp-modal-head">
+        <h3>🚨 플레이어 신고 · ${esc(opts.targetName)}</h3>
+        <button type="button" class="mp-icon-btn" data-close-modal>✕</button>
+      </div>
+      <div class="mp-modal-body">
+        <p class="mp-sub">신고 접수 시 해당 대국의 타임아웃·연결 끊김 텔레메트리와 패보 링크가 자동으로 운영진에게 전달돼요.</p>
+        <div class="mp-form-stack">
+          <label>신고 사유
+            <select id="rep-cat" class="mp-select">
+              <option value="stall">고의 지연 (시간 끌기 / 트롤링)</option>
+              <option value="cheat">부정행위 의심 (고스팅 / 티밍 / AI 대리)</option>
+              <option value="abandon">고의 탈주 / 비매너 이탈</option>
+              <option value="nickname">부적절한 닉네임</option>
+              <option value="other">기타 위반 사항</option>
+            </select>
+          </label>
+          <label>상세 내용 (3~1000자)
+            <textarea id="rep-detail" class="mp-textarea" rows="4" maxlength="1000" placeholder="문제가 발생한 국·상황을 구체적으로 적어 주세요."></textarea>
+          </label>
+          <div class="mp-form-msg" id="rep-msg"></div>
+        </div>
+      </div>
+      <div class="mp-modal-foot">
+        <button type="button" class="mp-btn" data-close-modal>취소</button>
+        <button type="button" class="mp-btn mp-btn-danger" id="rep-submit">신고 제출</button>
+      </div>
+    </div>`,
+  );
+
+  const btn = modal.querySelector<HTMLButtonElement>('#rep-submit')!;
+  const msg = modal.querySelector<HTMLElement>('#rep-msg')!;
+  btn.addEventListener('click', async () => {
+    const category = (modal.querySelector<HTMLSelectElement>('#rep-cat')!.value || 'other') as any;
+    const detail = modal.querySelector<HTMLTextAreaElement>('#rep-detail')!.value.trim();
+    if (detail.length < 3) {
+      msg.textContent = '신고 사유를 3자 이상 입력해 주세요.';
+      return;
+    }
+    btn.disabled = true;
+    msg.textContent = '접수 중…';
+    const r = await onlineClient.submitReport({
+      targetUserId: opts.targetUserId,
+      matchId: opts.matchId,
+      roundIndex: opts.roundIndex,
+      category,
+      detail,
+    });
+    if (r.ok) {
+      msg.textContent = '✓ 신고가 정상 접수되었어요. 검토 후 조치하겠습니다.';
+      setTimeout(() => modal.remove(), 1100);
+    } else {
+      btn.disabled = false;
+      msg.textContent = r.error || '신고 접수에 실패했어요.';
+    }
+  });
+}
+
+/** 2. Profile, Nickname Change & Cross-Device Account Link Modal */
+export function openOnlineProfileModal(onUpdated?: () => void): void {
+  const user = onlineClient.getState().user;
+  if (!user) return;
+  const prog = computeTierProgress(user.rating, user.tierCode);
+  const totalRankGames = Math.max(1, user.rankCounts.reduce((a, b) => a + b, 0));
+  const avgRank =
+    user.rankedGames > 0
+      ? ((user.rankCounts[0] + user.rankCounts[1] * 2 + user.rankCounts[2] * 3 + user.rankCounts[3] * 4) /
+          totalRankGames).toFixed(2)
+      : '-';
+  const canRenameNow = !user.nicknameNextChangeAt || Date.now() >= user.nicknameNextChangeAt;
+  const renameDaysLeft = canRenameNow
+    ? 0
+    : Math.ceil((user.nicknameNextChangeAt - Date.now()) / (24 * 3600_000));
+
+  const modal = mountModal(
+    'mp-online-profile-modal',
+    `<div class="mp-modal mp-online-modal is-wide">
+      <div class="mp-modal-head">
+        <h3>👤 내 프로필 · ${esc(CURRENT_SEASON.fullLabelKo)}</h3>
+        <button type="button" class="mp-icon-btn" data-close-modal>✕</button>
+      </div>
+      <div class="mp-modal-body">
+        <div class="op-hero-card">
+          <div class="op-emblem">${renderTierEmblemSvg(user.tierCode, 64)}</div>
+          <div class="op-meta">
+            <div class="op-nick-line">
+              <strong>${esc(user.nickname)}</strong><span class="op-tag">#${esc(user.nicknameTag)}</span>
+              <span class="mp-pill">${esc(prog.tier.labelKo)}</span>
+            </div>
+            <div class="op-rating-line">
+              <b>${user.rating} R</b>
+              <small>최고 ${user.peakRating} R · 친구 코드 <code>${esc(user.friendCode)}</code></small>
+            </div>
+            <div class="op-progress-bar"><span style="width:${prog.progressPct}%;background:${prog.tier.color}"></span></div>
+            <small class="mp-sub">${prog.nextTier ? `${prog.nextTier.labelKo} 승급까지 ${prog.pointsToNext} R` : '최고 등급 달성!'}</small>
+          </div>
+        </div>
+
+        <div class="op-stats-grid">
+          <div class="op-stat"><span>단위전 총 판수</span><b>${user.rankedGames}전</b></div>
+          <div class="op-stat"><span>일장전(16국)</span><b>${user.fullGames}전</b></div>
+          <div class="op-stat"><span>평균 순위</span><b>${avgRank}위</b></div>
+          <div class="op-stat"><span>1위 / 2위 / 3위 / 4위</span><b>${user.rankCounts.join(' / ')}</b></div>
+        </div>
+
+        <div class="op-section">
+          <h4>닉네임 · 캐릭터 보이스</h4>
+          <div class="mp-form-row">
+            <label>닉네임 (2~12자${canRenameNow ? '' : `, ${renameDaysLeft}일 후 변경 가능`})
+              <input id="prof-nick" class="mp-input" maxlength="12" value="${esc(user.nickname)}" ${canRenameNow ? '' : 'disabled'} />
+            </label>
+            <label>대표 캐릭터 / 보이스
+              <select id="prof-voice" class="mp-select">
+                ${CHARACTER_VOICES.map((v) => `<option value="${v.id}" ${v.id === user.avatarVoiceId ? 'selected' : ''}>${v.label}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <div class="op-btn-row">
+            <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="prof-save-btn">저장하기</button>
+            <button type="button" class="mp-btn mp-btn-sm" id="prof-copy-code">친구 코드 복사</button>
+            <span class="mp-form-msg" id="prof-msg"></span>
+          </div>
+        </div>
+
+        <div class="op-section">
+          <h4>기기 간 계정 연동 ${user.isGuest ? '<span class="mp-pill">게스트 계정</span>' : '<span class="mp-pill is-ok">연동 완료</span>'}</h4>
+          ${
+            user.isGuest
+              ? `<p class="mp-sub">이메일·비밀번호를 연동하면 PC(.exe), 모바일(.apk), 웹 어디서나 현재 레이팅·친구·패보를 그대로 이어서 사용할 수 있어요.</p>
+                 <div class="mp-form-row">
+                   <label>이메일<input id="link-email" type="email" class="mp-input" placeholder="you@example.com" /></label>
+                   <label>비밀번호 (8자+)<input id="link-pw" type="password" class="mp-input" placeholder="8자 이상" /></label>
+                 </div>
+                 <div class="op-btn-row">
+                   <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="prof-link-btn">이메일 계정 연동</button>
+                   <span class="mp-form-msg" id="link-msg"></span>
+                 </div>`
+              : `<p class="mp-sub">연동된 수단: <b>${esc(user.linkedProviders.join(', ') || 'email')}</b> · 다른 기기에서 이메일로 로그인하면 데이터가 자동 동기화됩니다.</p>`
+          }
+          <div class="op-btn-row" style="margin-top:10px">
+            <button type="button" class="mp-btn mp-btn-sm" id="prof-logout-btn">다른 계정으로 로그인 / 로그아웃</button>
+          </div>
+        </div>
+      </div>
+    </div>`,
+  );
+
+  modal.querySelector('#prof-voice')?.addEventListener('change', (e) => {
+    const vid = (e.target as HTMLSelectElement).value;
+    playAudio.playActionVoice(vid, 'hu');
+  });
+
+  modal.querySelector('#prof-copy-code')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(user.friendCode);
+      modal.querySelector('#prof-msg')!.textContent = `복사됨: ${user.friendCode}`;
+    } catch {
+      modal.querySelector('#prof-msg')!.textContent = user.friendCode;
+    }
+  });
+
+  modal.querySelector('#prof-save-btn')?.addEventListener('click', async () => {
+    const nickInput = modal.querySelector<HTMLInputElement>('#prof-nick')!;
+    const voiceSel = modal.querySelector<HTMLSelectElement>('#prof-voice')!;
+    const msgEl = modal.querySelector<HTMLElement>('#prof-msg')!;
+    msgEl.textContent = '저장 중…';
+    const r = await onlineClient.updateProfile({
+      nickname: canRenameNow ? nickInput.value.trim() : undefined,
+      avatarVoiceId: voiceSel.value,
+    });
+    if (r.ok) {
+      msgEl.textContent = '✓ 저장되었어요.';
+      onUpdated?.();
+    } else {
+      msgEl.textContent = r.error;
+    }
+  });
+
+  modal.querySelector('#prof-link-btn')?.addEventListener('click', async () => {
+    const email = modal.querySelector<HTMLInputElement>('#link-email')!.value.trim();
+    const pw = modal.querySelector<HTMLInputElement>('#link-pw')!.value;
+    const msgEl = modal.querySelector<HTMLElement>('#link-msg')!;
+    msgEl.textContent = '연동 중…';
+    const r = await onlineClient.linkEmail(email, pw);
+    if (r.ok) {
+      msgEl.textContent = '✓ 연동 완료!';
+      onUpdated?.();
+      setTimeout(() => modal.remove(), 900);
+    } else {
+      msgEl.textContent = r.error;
+    }
+  });
+
+  modal.querySelector('#prof-logout-btn')?.addEventListener('click', () => {
+    onlineClient.logout();
+    modal.remove();
+    onUpdated?.();
+  });
+}
+
+/** 3. Friends Modal (`친구`) */
+export async function openOnlineFriendsModal(opts: {
+  activeFriendRoomCode?: string | null;
+  onSpectateMatch?: (matchId: string) => void;
+}): Promise<void> {
+  const modal = mountModal(
+    'mp-online-friends-modal',
+    `<div class="mp-modal mp-online-modal is-wide">
+      <div class="mp-modal-head">
+        <h3>👥 친구</h3>
+        <button type="button" class="mp-icon-btn" data-close-modal>✕</button>
+      </div>
+      <div class="mp-modal-body" id="friends-modal-body">
+        <div class="mp-sub">친구 목록을 불러오는 중…</div>
+      </div>
+    </div>`,
+  );
+
+  const renderBody = async () => {
+    const body = modal.querySelector<HTMLElement>('#friends-modal-body');
+    if (!body) return;
+    const me = onlineClient.getState().user;
+    const friends = await onlineClient.listFriends();
+    const incoming = friends.filter((f) => f.status === 'pending_in');
+    const accepted = friends.filter((f) => f.status === 'accepted');
+    const outgoing = friends.filter((f) => f.status === 'pending_out');
+
+    const presLabel = (p: string) =>
+      p === 'in_match' ? '🟢 대국 중' : p === 'queue' ? '🟡 매칭 중' : p === 'friend_room' ? '🟢 우인전 대기' : p === 'lobby' ? '🟢 로비' : '⚫ 오프라인';
+
+    body.innerHTML = `
+      <div class="of-add-row">
+        <input id="of-search-input" class="mp-input" placeholder="친구 코드 (예: JK-482910) 또는 닉네임 입력" />
+        <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="of-add-btn">친구 요청</button>
+      </div>
+      <div class="mp-sub" style="margin-bottom:10px">내 친구 코드: <b>${esc(me?.friendCode ?? '')}</b> <span id="of-msg" style="margin-left:8px;color:var(--accent)"></span></div>
+
+      ${
+        incoming.length > 0
+          ? `<div class="of-sec"><h4>받은 친구 요청 (${incoming.length})</h4>
+              ${incoming
+                .map(
+                  (f) => `<div class="of-row">
+                    <div><b>${esc(f.nickname)}</b> <small>#${esc(f.nicknameTag)} · ${getTierByCode(f.tierCode).shortKo} ${f.rating}R</small></div>
+                    <div class="of-actions">
+                      <button type="button" class="mp-btn mp-btn-primary mp-btn-xs" data-fr-acc="${esc(f.userId)}">수락</button>
+                      <button type="button" class="mp-btn mp-btn-xs" data-fr-dec="${esc(f.userId)}">거절</button>
+                    </div>
+                  </div>`,
+                )
+                .join('')}
+            </div>`
+          : ''
+      }
+
+      <div class="of-sec">
+        <h4>친구 목록 (${accepted.length})</h4>
+        ${
+          accepted.length === 0
+            ? '<div class="mp-sub">아직 등록된 친구가 없어요. 친구 코드를 교환해 우인전과 관전을 즐겨 보세요!</div>'
+            : accepted
+                .map(
+                  (f) => `<div class="of-row">
+                    <div>
+                      <b>${esc(f.nickname)}</b> <small>#${esc(f.nicknameTag)} · ${getTierByCode(f.tierCode).shortKo} ${f.rating}R</small>
+                      <div class="of-pres">${presLabel(f.presence)}</div>
+                    </div>
+                    <div class="of-actions">
+                      ${opts.activeFriendRoomCode && f.presence !== 'offline' ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-xs" data-fr-inv="${esc(f.userId)}">우인전 초대</button>` : ''}
+                      ${f.activeMatchId && opts.onSpectateMatch ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-spec="${esc(f.activeMatchId)}">👁️ 관전</button>` : ''}
+                      <button type="button" class="mp-btn mp-btn-xs" data-fr-del="${esc(f.userId)}">삭제</button>
+                    </div>
+                  </div>`,
+                )
+                .join('')
+        }
+      </div>
+      ${
+        outgoing.length > 0
+          ? `<div class="of-sec"><h4>보낸 요청 (${outgoing.length})</h4>
+              ${outgoing.map((f) => `<div class="of-row"><span>${esc(f.nickname)}#${esc(f.nicknameTag)} (수락 대기 중)</span></div>`).join('')}
+            </div>`
+          : ''
+      }
+    `;
+
+    body.querySelector('#of-add-btn')?.addEventListener('click', async () => {
+      const inp = body.querySelector<HTMLInputElement>('#of-search-input')!;
+      const msg = body.querySelector<HTMLElement>('#of-msg')!;
+      const target = inp.value.trim();
+      if (!target) return;
+      // If friend code format, send directly; else search first match
+      if (/^JK-/i.test(target)) {
+        const r = await onlineClient.sendFriendRequest(target);
+        msg.textContent = r.ok ? '✓ 친구 요청을 보냈어요!' : r.error || '실패';
+        if (r.ok) void renderBody();
+      } else {
+        const found = await onlineClient.searchUsers(target);
+        if (found.length === 0) {
+          msg.textContent = '일치하는 유저를 찾을 수 없어요.';
+          return;
+        }
+        const r = await onlineClient.sendFriendRequest(found[0].userId);
+        msg.textContent = r.ok ? `✓ ${found[0].nickname}#${found[0].nicknameTag} 님께 요청 전송!` : r.error || '실패';
+        if (r.ok) void renderBody();
+      }
+    });
+
+    body.querySelectorAll<HTMLButtonElement>('[data-fr-acc]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await onlineClient.respondFriendRequest(b.dataset.frAcc!, true);
+        void renderBody();
+      });
+    });
+    body.querySelectorAll<HTMLButtonElement>('[data-fr-dec]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await onlineClient.respondFriendRequest(b.dataset.frDec!, false);
+        void renderBody();
+      });
+    });
+    body.querySelectorAll<HTMLButtonElement>('[data-fr-del]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await onlineClient.removeFriend(b.dataset.frDel!);
+        void renderBody();
+      });
+    });
+    body.querySelectorAll<HTMLButtonElement>('[data-fr-inv]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!opts.activeFriendRoomCode) return;
+        await onlineClient.inviteFriendToRoom(b.dataset.frInv!, opts.activeFriendRoomCode);
+        b.textContent = '초대됨 ✓';
+        b.disabled = true;
+      });
+    });
+    body.querySelectorAll<HTMLButtonElement>('[data-fr-spec]').forEach((b) => {
+      b.addEventListener('click', () => {
+        modal.remove();
+        opts.onSpectateMatch?.(b.dataset.frSpec!);
+      });
+    });
+  };
+
+  await renderBody();
+}
+
+/** 4. 10-Minute Delayed Spectate Browser Modal (`관전`) */
+export async function openOnlineSpectateModal(
+  onStartSpectate: (match: SpectateMatchSummary) => void,
+): Promise<void> {
+  const modal = mountModal(
+    'mp-online-spectate-modal',
+    `<div class="mp-modal mp-online-modal is-wide">
+      <div class="mp-modal-head">
+        <h3>👁️ 실시간 관전 (단위전 · 대회전 10분 딜레이 보호)</h3>
+        <button type="button" class="mp-icon-btn" data-close-modal>✕</button>
+      </div>
+      <div class="mp-modal-body" id="spec-modal-body">
+        <div class="mp-sub">진행 중인 대국을 불러오는 중…</div>
+      </div>
+    </div>`,
+  );
+
+  const load = async () => {
+    const body = modal.querySelector<HTMLElement>('#spec-modal-body');
+    if (!body) return;
+    const list = await onlineClient.listSpectateMatches();
+    const now = onlineClient.getServerNow();
+    if (list.length === 0) {
+      body.innerHTML = `<div class="mp-empty-box">현재 관전 가능한 온라인 대국이 없어요.<br/><small>단위전·대회전·관전 허용 우인전이 시작되면 이곳에 표시돼요.</small></div>`;
+      return;
+    }
+    body.innerHTML = `
+      <div class="os-list">
+        ${list
+          .map((m) => {
+            const remSec = Math.max(0, Math.ceil((m.availableAt - now) / 1000));
+            const modeTxt = m.mode === 'ranked' ? '단위전' : m.mode === 'tournament' ? '대회전' : '우인전';
+            const statusPill =
+              remSec > 0
+                ? `<span class="mp-pill">10분 딜레이 대기 (${Math.ceil(remSec / 60)}분 후 송출)</span>`
+                : `<span class="mp-pill is-ok">바로 관전 가능</span>`;
+            return `<div class="os-card">
+              <div class="os-top">
+                <span class="mp-pill">${modeTxt} · ${MATCH_LENGTH_LABELS[m.matchLength]}</span>
+                <span>평균 <b>${m.avgRating} R</b> · ${m.roundIndex + 1}/${m.totalRounds}국</span>
+                ${statusPill}
+              </div>
+              <div class="os-players">
+                ${m.players.map((p) => `<span>${esc(p.name)} <b>${p.score >= 0 ? `+${p.score}` : p.score}</b></span>`).join('')}
+              </div>
+              <div class="os-foot">
+                <small>👁️ 관전자 ${m.spectatorCount}명 · ID ${esc(m.matchId)}</small>
+                <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-spec-id="${esc(m.matchId)}">관전 입장</button>
+              </div>
+            </div>`;
+          })
+          .join('')}
+      </div>
+    `;
+    body.querySelectorAll<HTMLButtonElement>('[data-spec-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = list.find((x) => x.matchId === btn.dataset.specId);
+        if (!target) return;
+        modal.remove();
+        onStartSpectate(target);
+      });
+    });
+  };
+  await load();
+}
+
+/** 5. Online Paipu Archive Modal (`패보` -> opens existing PaipuViewerController with On-Device AI Review!) */
+export async function openOnlinePaipuModal(
+  onOpenOnlinePaipu: (detail: OnlinePaipuDetailResponse) => void,
+): Promise<void> {
+  const modal = mountModal(
+    'mp-online-paipu-modal',
+    `<div class="mp-modal mp-online-modal is-wide">
+      <div class="mp-modal-head">
+        <h3>📜 온라인 패보 · AI 정밀 복기</h3>
+        <button type="button" class="mp-icon-btn" data-close-modal>✕</button>
+      </div>
+      <div class="mp-modal-body" id="paipu-modal-body">
+        <div class="mp-sub">온라인 패보 목록을 불러오는 중…</div>
+      </div>
+    </div>`,
+  );
+
+  const body = modal.querySelector<HTMLElement>('#paipu-modal-body')!;
+  const items = await onlineClient.listMyPaipu();
+
+  body.innerHTML = `
+    <div class="of-add-row" style="margin-bottom:12px">
+      <input id="op-id-input" class="mp-input" placeholder="공유받은 패보 ID 입력 (예: R20270101-123456)" />
+      <button type="button" class="mp-btn mp-btn-sm" id="op-id-open">패보 열기</button>
+    </div>
+    <div class="mp-form-msg" id="op-id-msg"></div>
+    ${
+      items.length === 0
+        ? `<div class="mp-empty-box">아직 저장된 온라인 대국 패보가 없어요.<br/><small>온라인 대국을 마치면 자동으로 저장되며, 온디바이스 딥러닝 AI로 정밀 복기할 수 있어요.</small></div>`
+        : `<div class="os-list">
+            ${items
+              .map((it) => {
+                const modeTxt = it.mode === 'ranked' ? '단위전' : it.mode === 'tournament' ? '대회전' : '우인전';
+                return `<div class="os-card">
+                  <div class="os-top">
+                    <span class="mp-pill">${modeTxt} · ${MATCH_LENGTH_LABELS[it.matchLength]}</span>
+                    <small>${fmtDate(it.finishedAt)} · <code>${esc(it.matchId)}</code></small>
+                  </div>
+                  <div class="os-players">
+                    ${it.players
+                      .slice()
+                      .sort((a, b) => a.placement - b.placement)
+                      .map(
+                        (p) =>
+                          `<span>${p.placement}위 <b>${esc(p.name)}</b> (${p.score >= 0 ? `+${p.score}` : p.score}${p.ratingDelta ? `, ${p.ratingDelta > 0 ? `+${p.ratingDelta}` : p.ratingDelta}R` : ''})</span>`,
+                      )
+                      .join('')}
+                  </div>
+                  <div class="os-foot">
+                    <button type="button" class="mp-btn mp-btn-xs" data-copy-paipu="${esc(it.matchId)}">ID 복사</button>
+                    <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-open-paipu="${esc(it.matchId)}">패보 보기 · AI 복기</button>
+                  </div>
+                </div>`;
+              })
+              .join('')}
+          </div>`
+    }
+  `;
+
+  const openById = async (mid: string) => {
+    const msg = body.querySelector<HTMLElement>('#op-id-msg')!;
+    msg.textContent = '패보를 불러오는 중…';
+    const detail = await onlineClient.getOnlinePaipu(mid);
+    if (!detail) {
+      msg.textContent = '패보를 찾을 수 없어요.';
+      return;
+    }
+    modal.remove();
+    onOpenOnlinePaipu(detail);
+  };
+
+  body.querySelector('#op-id-open')?.addEventListener('click', () => {
+    const id = body.querySelector<HTMLInputElement>('#op-id-input')!.value.trim();
+    if (id) void openById(id);
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-open-paipu]').forEach((b) => {
+    b.addEventListener('click', () => void openById(b.dataset.openPaipu!));
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-copy-paipu]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(b.dataset.copyPaipu!);
+        b.textContent = '복사됨 ✓';
+      } catch {
+        // ignore
+      }
+    });
+  });
+}
+
+/** 6. Season 0 Leaderboard Modal (`순위`) */
+export async function openOnlineLeaderboardModal(): Promise<void> {
+  const modal = mountModal(
+    'mp-online-rank-modal',
+    `<div class="mp-modal mp-online-modal is-wide">
+      <div class="mp-modal-head">
+        <h3>🏅 ${esc(CURRENT_SEASON.fullLabelKo)} 레이팅 순위</h3>
+        <button type="button" class="mp-icon-btn" data-close-modal>✕</button>
+      </div>
+      <div class="mp-modal-body">
+        <div class="mp-seg-group" style="margin-bottom:12px">
+          <button type="button" class="mp-seg-btn is-active" data-lb-mode="overall">전체 랭킹</button>
+          <button type="button" class="mp-seg-btn" data-lb-mode="full_only">일장전(16국) 전문</button>
+        </div>
+        <div id="lb-body"><div class="mp-sub">순위를 불러오는 중…</div></div>
+      </div>
+    </div>`,
+  );
+
+  const loadMode = async (mode: 'overall' | 'full_only') => {
+    const lbBody = modal.querySelector<HTMLElement>('#lb-body')!;
+    const data = await onlineClient.getLeaderboard(mode);
+    if (data.entries.length === 0) {
+      lbBody.innerHTML = `<div class="mp-empty-box">아직 ${esc(data.seasonLabel)} 단위전 기록이 없어요. 첫 랭커가 되어 보세요!</div>`;
+      return;
+    }
+    lbBody.innerHTML = `
+      <div class="olb-table">
+        ${data.entries
+          .map((e) => {
+            const t = getTierByCode(e.tierCode);
+            return `<div class="olb-row">
+              <span class="olb-rank r-${e.rank <= 3 ? e.rank : 'n'}">${e.rank}</span>
+              <span class="olb-emblem">${renderTierEmblemSvg(e.tierCode, 28)}</span>
+              <div class="olb-name"><b>${esc(e.nickname)}</b> <small>#${esc(e.nicknameTag)}</small></div>
+              <span class="mp-pill" style="border-color:${t.color}">${t.shortKo}</span>
+              <b class="olb-rating">${e.rating} R</b>
+              <small class="olb-meta">${e.rankedGames}전 (일장 ${e.fullGames}) · 평순 ${e.avgPlacement}</small>
+            </div>`;
+          })
+          .join('')}
+      </div>
+    `;
+  };
+
+  modal.querySelectorAll<HTMLButtonElement>('[data-lb-mode]').forEach((b) => {
+    b.addEventListener('click', () => {
+      modal.querySelectorAll<HTMLButtonElement>('[data-lb-mode]').forEach((x) => x.classList.remove('is-active'));
+      b.classList.add('is-active');
+      void loadMode(b.dataset.lbMode as 'overall' | 'full_only');
+    });
+  });
+
+  await loadMode('overall');
+}

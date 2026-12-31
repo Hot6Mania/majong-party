@@ -5,9 +5,12 @@
  */
 
 import { LiveMcrAiPool } from '../ai/liveMcrAiPool.ts';
-import { McrGameEngine } from '../mcr/mcrGame.ts';
+import { type MatchLength, McrGameEngine } from '../mcr/mcrGame.ts';
+import { onlineClient } from '../online/onlineClient.ts';
+import type { OnlinePaipuDetailResponse, SpectateMatchSummary } from '../online/protocol.ts';
 import { LocalMcrSession } from '../session/localMcrSession.ts';
-import type { McrGameSession, McrTableSnapshot } from '../session/types.ts';
+import { RemoteWsMcrSession, SpectatorWsMcrSession } from '../session/remoteWsMcrSession.ts';
+import type { McrGameSession, McrTableSnapshot, OnlineMatchMode } from '../session/types.ts';
 import {
   clearActiveMatchCheckpoint,
   loadActiveMatchCheckpoint,
@@ -53,6 +56,8 @@ import {
   triggerMobileAddressBarHide,
 } from './mobileViewport.ts';
 import { renderModelsView } from './modelsView.ts';
+import { OnlineLobbyController } from './onlineLobbyView.ts';
+import { openOnlineReportModal } from './onlineSocialModals.ts';
 import { PaipuViewerController } from './paipuViewerView.ts';
 import { openScenarioStudioModal } from './scenarioStudioModal.ts';
 import { McrTableViewController } from './tableView.ts';
@@ -70,6 +75,8 @@ export class MahjongPartyApp {
   private activeSession: McrGameSession | null = null;
   private activeTableCtrl: McrTableViewController | null = null;
   private activePaipuCtrl: PaipuViewerController | null = null;
+  private activeOnlineLobbyCtrl: OnlineLobbyController | null = null;
+  private pendingOnlineRoomCode?: string;
   private activePayload: StartMatchPayload | null = null;
   private activeMatchRecordId: string | null = null;
   private viewedPaipuRecord: SavedMatchRecord | null = null;
@@ -92,6 +99,7 @@ export class MahjongPartyApp {
     // Resolve initial tab from clean URL path (`/play`, `/models`, `/history`, `/paipu/<id>`, `/yaku`)
     const initRoute = resolveRouteFromPath(window.location.pathname, window.location.search);
     this.activeTab = initRoute.tab === 'paipu' ? 'history' : initRoute.tab;
+    this.pendingOnlineRoomCode = initRoute.onlineRoomCode;
 
     // Auto-resume an in-progress match ONLY when landing on `/` or `/play`
     if (initRoute.tab === 'play' && !initRoute.openYakuModal && !initRoute.openStudioModal) {
@@ -137,9 +145,11 @@ export class MahjongPartyApp {
     this.renderShell();
     void this.renderActiveTab();
 
-    // Handle direct deep-link to `/paipu/<matchId>`, `/yaku`, or `/studio`
+    // Handle direct deep-link to `/paipu/<matchId>`, `/online/paipu/<id>`, `/yaku`, or `/studio`
     if (initRoute.tab === 'paipu') {
       void this.openPaipuFromDeepLink(initRoute.matchId);
+    } else if (initRoute.onlinePaipuId) {
+      void this.openOnlinePaipuById(initRoute.onlinePaipuId);
     } else if (initRoute.openYakuModal) {
       this.openYakuModalWithRoute('replace');
     } else if (initRoute.openStudioModal) {
@@ -176,6 +186,69 @@ export class MahjongPartyApp {
         syncDocumentTitle(returnTab);
       },
     });
+  }
+
+  private async openOnlinePaipuById(matchId: string): Promise<void> {
+    const detail = await onlineClient.getOnlinePaipu(matchId);
+    if (detail) {
+      this.openOnlinePaipuDetail(detail, 'online');
+    }
+  }
+
+  private openOnlinePaipuDetail(detail: OnlinePaipuDetailResponse, returnTab: AppTab): void {
+    const rec: SavedMatchRecord = {
+      id: detail.matchId,
+      savedAt: detail.finishedAt,
+      matchLength: detail.matchLength,
+      players: detail.players,
+      finalScores: detail.finalScores,
+      rounds: detail.rounds,
+      botzoneJsonl: detail.botzoneJsonl,
+    };
+    this.openPaipuViewer(rec, returnTab, {
+      backLabel: '← 온라인 로비로',
+    });
+  }
+
+  private enterOnlineMatch(info: { matchId: string; mode: OnlineMatchMode; matchLength: MatchLength }): void {
+    this.closeActiveMatch({ keepCheckpoint: false });
+    this.activeOnlineLobbyCtrl?.dispose();
+    this.activeOnlineLobbyCtrl = null;
+
+    const prefs = loadLobbyPrefs();
+    const session = new RemoteWsMcrSession(onlineClient, {
+      matchId: info.matchId,
+      mode: info.mode,
+      matchLength: info.matchLength,
+    });
+    this.activeSession = session;
+    this.activePayload = { prefs, players: [] };
+    this.activeMatchRecordId = info.matchId;
+    this.activeTab = 'online';
+    this.renderShell();
+    enterImmersiveTableModeOnMobile();
+    void this.renderActiveTab();
+  }
+
+  private enterOnlineSpectate(match: SpectateMatchSummary): void {
+    this.closeActiveMatch({ keepCheckpoint: false });
+    this.activeOnlineLobbyCtrl?.dispose();
+    this.activeOnlineLobbyCtrl = null;
+
+    const prefs = loadLobbyPrefs();
+    const session = new SpectatorWsMcrSession(onlineClient, {
+      matchId: match.matchId,
+      mode: match.mode,
+      matchLength: match.matchLength,
+      spectateDelaySec: match.spectateDelaySec,
+    });
+    this.activeSession = session;
+    this.activePayload = { prefs, players: [] };
+    this.activeMatchRecordId = match.matchId;
+    this.activeTab = 'online';
+    this.renderShell();
+    enterImmersiveTableModeOnMobile();
+    void this.renderActiveTab();
   }
 
   private async openPaipuFromDeepLink(matchId?: string): Promise<void> {
@@ -321,7 +394,9 @@ export class MahjongPartyApp {
 
   private renderShell(): void {
     const inFullStage =
-      (this.activeTab === 'play' && this.activeSession !== null) || this.activeTab === 'paipu';
+      (this.activeTab === 'play' && this.activeSession !== null) ||
+      this.activeTab === 'online' ||
+      this.activeTab === 'paipu';
     document.documentElement.classList.toggle('is-in-table', inFullStage);
     document.body.classList.toggle('is-in-table', inFullStage);
     syncLiveViewportHeight();
@@ -345,6 +420,7 @@ export class MahjongPartyApp {
             </div>
             <nav class="mp-nav" role="tablist">
               <button class="mp-nav-btn ${this.activeTab === 'play' ? 'is-active' : ''}" data-tab="play">AI 대국</button>
+              <button class="mp-nav-btn ${this.activeTab === 'online' ? 'is-active' : ''}" data-tab="online">온라인 대전</button>
               <button class="mp-nav-btn ${this.activeTab === 'models' ? 'is-active' : ''}" data-tab="models">모델 보관함</button>
               <button class="mp-nav-btn ${this.activeTab === 'history' ? 'is-active' : ''}" data-tab="history">대국 기록</button>
               <button class="mp-nav-btn" id="nav-studio-btn">국면 생성</button>
@@ -421,8 +497,12 @@ export class MahjongPartyApp {
 
   private switchTab(tab: AppTab, opts?: { historyMode?: 'push' | 'replace' | 'none' }): void {
     this.activeTab = tab;
-    if (tab !== 'play' && this.activeTableCtrl) {
+    if (tab !== 'play' && tab !== 'online' && this.activeTableCtrl) {
       this.closeActiveMatch({ keepCheckpoint: true });
+    }
+    if (tab !== 'online' && this.activeOnlineLobbyCtrl) {
+      this.activeOnlineLobbyCtrl.dispose();
+      this.activeOnlineLobbyCtrl = null;
     }
     if (tab !== 'paipu' && this.activePaipuCtrl) {
       this.activePaipuCtrl.dispose();
@@ -638,6 +718,71 @@ export class MahjongPartyApp {
       return;
     }
 
+    if (this.activeTab === 'online') {
+      if (this.activeSession && this.activeSession.kind === 'remote_ws' && this.activePayload) {
+        this.activeOnlineLobbyCtrl?.dispose();
+        this.activeOnlineLobbyCtrl = null;
+        this.activeTableCtrl?.dispose();
+        this.activeTableCtrl = new McrTableViewController(
+          main,
+          this.activeSession,
+          this.activePayload.prefs,
+          () => {
+            this.closeActiveMatch({ keepCheckpoint: false });
+            this.activeTab = 'online';
+            this.renderShell();
+            void this.renderActiveTab();
+          },
+          (snap) => {
+            if (!snap.isSpectator) {
+              void this.handleMatchCompleted(snap);
+            }
+          },
+          async (snap) => {
+            const matchId = snap.onlineSettlement?.paipuMatchId || snap.matchId;
+            if (matchId) {
+              const detail = await onlineClient.getOnlinePaipu(matchId);
+              if (detail) {
+                this.openOnlinePaipuDetail(detail, 'online');
+                return;
+              }
+            }
+            const rec = this.buildMatchRecordFromSnap(snap);
+            if (rec) {
+              await saveMatchRecord(rec);
+              this.openPaipuViewer(rec, 'online', { backLabel: '← 온라인 로비로' });
+            }
+          },
+          {
+            onReportSeat: (info) =>
+              openOnlineReportModal({
+                targetUserId: info.userId,
+                targetName: info.name,
+                matchId: info.matchId,
+                roundIndex: info.roundIndex,
+              }),
+          },
+        );
+      } else {
+        this.activeTableCtrl?.dispose();
+        this.activeTableCtrl = null;
+        this.activeOnlineLobbyCtrl?.dispose();
+        const roomCode = this.pendingOnlineRoomCode;
+        this.pendingOnlineRoomCode = undefined;
+        this.activeOnlineLobbyCtrl = new OnlineLobbyController(
+          main,
+          {
+            onBackToAiLobby: () => this.switchTab('play'),
+            onEnterOnlineMatch: (info) => this.enterOnlineMatch(info),
+            onEnterSpectate: (match) => this.enterOnlineSpectate(match),
+            onOpenOnlinePaipu: (detail) => this.openOnlinePaipuDetail(detail, 'online'),
+          },
+          { initialRoomCode: roomCode },
+        );
+      }
+      return;
+    }
+
     if (this.activeTab === 'play') {
       if (this.activeSession && this.activePayload) {
         const isResuming = this.resumingActiveMatch;
@@ -678,6 +823,7 @@ export class MahjongPartyApp {
             const cp = loadActiveMatchCheckpoint();
             if (cp) this.restoreFromCheckpoint(cp, true);
           },
+          () => this.switchTab('online'),
         );
       }
       return;

@@ -1,0 +1,303 @@
+/**
+ * Shared Wire Protocol Types between Frontend (`RemoteWsMcrSession` / `onlineClient`)
+ * and OCI Authoritative Backend (`server/`).
+ */
+
+import type {
+  BotzoneStepEvent,
+  MatchLength,
+  McrLegalAction,
+  McrPlayerConfig,
+  McrRoundHistoryRecord,
+  McrRoundSettlement,
+} from '../mcr/mcrGame.ts';
+import type {
+  McrTableSnapshot,
+  OnlineMatchMode,
+  OnlineSeatRatingChange,
+  OnlineTableStamp,
+  OnlineTurnTimerSnapshot,
+  SeatConnectionState,
+} from '../session/types.ts';
+import type { TierCode } from './tierMeta.ts';
+
+export const ONLINE_STAMPS = [
+  { id: 'hello', label: '안녕하세요!', emoji: '👋' },
+  { id: 'nice', label: '좋은 수예요!', emoji: '👏' },
+  { id: 'thanks', label: '감사합니다', emoji: '🙇' },
+  { id: 'sweat', label: '큰일났다…', emoji: '💦' },
+  { id: 'think', label: '고민 중…', emoji: '🤔' },
+  { id: 'gg', label: '수고하셨습니다', emoji: '🍵' },
+] as const;
+
+export type OnlineStampId = (typeof ONLINE_STAMPS)[number]['id'];
+
+export interface OnlineUserProfile {
+  id: string;
+  friendCode: string;
+  nickname: string;
+  nicknameTag: string;
+  displayName: string; // e.g. '치즈나베#4821' or '치즈나베'
+  avatarVoiceId: string;
+  titleId: string;
+  seasonId?: string;
+  seasonLabel?: string;
+  isGuest: boolean;
+  linkedProviders: string[];
+  rating: number;
+  peakRating: number;
+  tierCode: TierCode;
+  rankedGames: number;
+  fullGames: number;
+  rankCounts: [number, number, number, number];
+  abandonCount: number;
+  matchBanUntil: number;
+  nicknameNextChangeAt: number;
+  activeMatchId: string | null;
+}
+
+export type PresenceStatus = 'offline' | 'lobby' | 'queue' | 'friend_room' | 'in_match' | 'spectating';
+
+export interface FriendSummary {
+  userId: string;
+  friendCode: string;
+  nickname: string;
+  nicknameTag: string;
+  avatarVoiceId: string;
+  rating: number;
+  tierCode: TierCode;
+  status: 'accepted' | 'pending_out' | 'pending_in' | 'blocked';
+  presence: PresenceStatus;
+  activeMatchId?: string | null;
+  friendRoomCode?: string | null;
+}
+
+export interface FriendRoomSeatView {
+  slot: number; // 0..3
+  kind: 'empty' | 'human' | 'ai';
+  userId?: string;
+  nickname?: string;
+  tierCode?: TierCode;
+  rating?: number;
+  voiceId: string;
+  aiModelId?: string;
+  ready: boolean;
+}
+
+export interface FriendRoomView {
+  roomCode: string;
+  hostUserId: string;
+  title: string;
+  isPublic: boolean;
+  matchLength: MatchLength;
+  timeBaseSec: number;
+  timeBankSec: number;
+  spectateDelaySec: number; // 600 | 180 | 0
+  allowSpectators: boolean;
+  shuffleSeats: boolean;
+  status: 'waiting' | 'playing' | 'closed';
+  matchId?: string;
+  seats: [FriendRoomSeatView, FriendRoomSeatView, FriendRoomSeatView, FriendRoomSeatView];
+  createdAt: number;
+}
+
+export interface SpectateMatchSummary {
+  matchId: string;
+  mode: OnlineMatchMode;
+  matchLength: MatchLength;
+  roundIndex: number;
+  totalRounds: number;
+  avgRating: number;
+  players: Array<{
+    playerIdx: number;
+    name: string;
+    tierCode?: string;
+    rating?: number;
+    isAi: boolean;
+    score: number;
+  }>;
+  startedAt: number;
+  spectateDelaySec: number;
+  availableAt: number; // startedAt + spectateDelaySec * 1000
+  spectatorCount: number;
+}
+
+export interface TournamentSummary {
+  id: string;
+  joinCode: string;
+  title: string;
+  description: string;
+  hostNickname: string;
+  matchLength: MatchLength;
+  timeBaseSec: number;
+  timeBankSec: number;
+  scoringRule: 'total' | 'best_3_consec' | 'best_5_consec';
+  startsAt: number;
+  endsAt: number;
+  status: 'upcoming' | 'open' | 'ended';
+  participantCount: number;
+  joined: boolean;
+  queuedCount: number;
+}
+
+export interface OnlinePaipuSummary {
+  matchId: string;
+  mode: OnlineMatchMode;
+  matchLength: MatchLength;
+  startedAt: number;
+  finishedAt: number;
+  players: Array<{
+    playerIdx: number;
+    userId?: string;
+    name: string;
+    isAi: boolean;
+    score: number;
+    placement: number;
+    ratingDelta: number;
+  }>;
+}
+
+export interface CanonicalMatchEvent {
+  seq: number;
+  serverTs: number;
+  roundIndex: number;
+  kind:
+    | 'match_init'
+    | 'round_start'
+    | 'step'
+    | 'round_end'
+    | 'match_end';
+  /** match_init */
+  matchLength?: MatchLength;
+  players?: McrPlayerConfig[];
+  /** round_start */
+  roundWind?: number;
+  roundNumber?: number;
+  seatToPlayer?: [number, number, number, number];
+  initialWall?: number[];
+  /** step */
+  stepEvent?: BotzoneStepEvent;
+  /** round_end */
+  settlement?: McrRoundSettlement;
+  /** match_end */
+  finalScores?: [number, number, number, number];
+  ratingChanges?: OnlineSeatRatingChange[];
+}
+
+/** Serialized snapshot sent over WebSocket (Map converted to plain array entries) */
+export interface WireMcrTableSnapshot extends Omit<McrTableSnapshot, 'discardTenpaiMap'> {
+  discardTenpaiEntries: Array<[number, McrTableSnapshot['discardTenpaiMap'] extends Map<number, infer V> ? V : never]>;
+}
+
+/** Client -> Server WebSocket Messages */
+export type ClientWsMessage =
+  | { type: 'auth'; token: string }
+  | { type: 'ping'; clientTs: number }
+  | { type: 'queue_join'; lengths: MatchLength[]; tournamentId?: string }
+  | { type: 'queue_leave' }
+  | { type: 'ready_check_reply'; proposalId: string; accept: boolean }
+  | { type: 'ai_fill_reply'; proposalId: string; accept: boolean }
+  | { type: 'match_resume'; matchId: string }
+  | { type: 'match_action'; matchId: string; roundIndex: number; actionSeq: number; action: McrLegalAction }
+  | { type: 'match_next_round'; matchId: string; roundIndex: number }
+  | { type: 'match_stamp'; matchId: string; stampId: string }
+  | { type: 'match_cancel_afk'; matchId: string }
+  | { type: 'friend_room_subscribe'; roomCode: string }
+  | { type: 'friend_room_unsubscribe'; roomCode: string }
+  | { type: 'spectate_subscribe'; matchId: string }
+  | { type: 'spectate_unsubscribe'; matchId: string };
+
+/** Server -> Client WebSocket Messages */
+export type ServerWsMessage =
+  | { type: 'auth_ok'; user: OnlineUserProfile; serverNow: number; onlineCount: number; playingCount: number }
+  | { type: 'auth_error'; error: string }
+  | { type: 'pong'; clientTs: number; serverNow: number }
+  | { type: 'error'; code: string; message: string }
+  | {
+      type: 'lobby_stats';
+      onlineCount: number;
+      playingCount: number;
+      queueCounts: Record<MatchLength, number>;
+    }
+  | {
+      type: 'queue_state';
+      inQueue: boolean;
+      lengths: MatchLength[];
+      joinedAt?: number;
+      elapsedSec?: number;
+      estimatedWaitSec?: number;
+      currentWindowR?: number | null;
+      tournamentId?: string;
+    }
+  | {
+      type: 'ready_check';
+      proposalId: string;
+      matchLength: MatchLength;
+      mode: OnlineMatchMode;
+      expiresAt: number;
+      serverNow: number;
+      acceptedCount: number;
+      totalHumans: number;
+    }
+  | {
+      type: 'ai_fill_offer';
+      proposalId: string;
+      matchLength: MatchLength;
+      humanCount: number;
+      aiCount: number;
+      ratingScalePct: number;
+      expiresAt: number;
+      serverNow: number;
+      acceptedCount: number;
+    }
+  | { type: 'match_found'; matchId: string; mode: OnlineMatchMode; matchLength: MatchLength }
+  | { type: 'match_snapshot'; matchId: string; snapshot: WireMcrTableSnapshot; isReload?: boolean }
+  | { type: 'match_timer'; matchId: string; turnTimer: OnlineTurnTimerSnapshot }
+  | { type: 'match_seat_conn'; matchId: string; seat: number; state: SeatConnectionState }
+  | { type: 'match_stamp'; matchId: string; stamp: OnlineTableStamp }
+  | {
+      type: 'match_ended';
+      matchId: string;
+      ratingChanges: OnlineSeatRatingChange[];
+      paipuMatchId: string;
+    }
+  | { type: 'friend_room_update'; room: FriendRoomView }
+  | { type: 'friend_invite'; fromUser: { id: string; nickname: string; tierCode: TierCode }; roomCode: string; title: string }
+  | { type: 'friend_presence'; userId: string; presence: PresenceStatus; activeMatchId?: string | null }
+  | {
+      type: 'spectate_waiting';
+      matchId: string;
+      availableAt: number;
+      serverNow: number;
+      spectateDelaySec: number;
+      spectatorCount: number;
+    }
+  | {
+      type: 'spectate_init';
+      matchId: string;
+      mode: OnlineMatchMode;
+      spectateDelaySec: number;
+      spectatorCount: number;
+      events: CanonicalMatchEvent[];
+      serverNow: number;
+    }
+  | {
+      type: 'spectate_events';
+      matchId: string;
+      events: CanonicalMatchEvent[];
+      spectatorCount: number;
+      serverNow: number;
+    };
+
+export interface OnlinePaipuDetailResponse {
+  matchId: string;
+  mode: OnlineMatchMode;
+  matchLength: MatchLength;
+  startedAt: number;
+  finishedAt: number;
+  players: McrPlayerConfig[];
+  finalScores: [number, number, number, number];
+  rounds: McrRoundHistoryRecord[];
+  botzoneJsonl: string;
+  ratingChanges: OnlineSeatRatingChange[];
+}

@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest';
+import { OnlinePartyServer } from '../server/src/onlineServer.ts';
+import type { ServerWsMessage } from '../src/online/protocol.ts';
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function openWs(url: string): Promise<{ ws: WebSocket; msgs: ServerWsMessage[] }> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    const msgs: ServerWsMessage[] = [];
+    ws.addEventListener('message', (ev) => {
+      try {
+        msgs.push(JSON.parse(String(ev.data)) as ServerWsMessage);
+      } catch {
+        // ignore
+      }
+    });
+    ws.addEventListener('open', () => resolve({ ws, msgs }), { once: true });
+    ws.addEventListener('error', (err) => reject(err), { once: true });
+  });
+}
+
+async function waitForMsg<T extends ServerWsMessage['type']>(
+  msgs: ServerWsMessage[],
+  type: T,
+  timeoutMs = 5000,
+): Promise<Extract<ServerWsMessage, { type: T }>> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const found = msgs.find((m) => m.type === type);
+    if (found) return found as Extract<ServerWsMessage, { type: T }>;
+    await sleep(20);
+  }
+  throw new Error(`Timed out waiting for WS message type="${type}"`);
+}
+
+describe('Phase 2 E2E: Live HTTP + WebSocket OnlinePartyServer (Season 0)', () => {
+  it('runs guest auth, friends, tournament, report, 4-player WS ranked match, and health check', async () => {
+    const server = new OnlinePartyServer({
+      dbPath: ':memory:',
+      matchmakerConfig: { tickIntervalMs: 50, readyCheckTimeoutMs: 5000, aiFillWaitMs: 120_000 },
+      roomTimingOverride: {
+        timeBaseSec: 5,
+        timeBankSec: 20,
+        reconnectGraceMs: 40,
+        disconnectTurnHuMs: 10,
+        disconnectClaimHuMs: 10,
+        disconnectTsumogiriMs: 15,
+        disconnectSkipMs: 10,
+        autoFlowerMs: 5,
+        roundEndAutoNextMs: 50,
+      },
+      heartbeatIntervalMs: 60_000,
+    });
+    const port = await server.listen(0, '127.0.0.1');
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const wsUrl = `ws://127.0.0.1:${port}/ws`;
+
+    try {
+      // 1. Health check reports Season 0
+      const health = await fetch(`${baseUrl}/api/health`).then((r) => r.json() as Promise<any>);
+      expect(health.ok).toBe(true);
+      expect(health.season.id).toBe('S0');
+      expect(health.season.labelKo).toBe('시즌 0');
+
+      // 2. Register 4 guest accounts
+      const accounts: Array<{ token: string; user: any }> = [];
+      for (let i = 0; i < 4; i++) {
+        const res = await fetch(`${baseUrl}/api/auth/guest`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nickname: `작사${i + 1}`, avatarVoiceId: 'zundamon' }),
+        }).then((r) => r.json() as Promise<any>);
+        expect(res.ok).toBe(true);
+        expect(res.user.seasonId).toBe('S0');
+        accounts.push(res);
+      }
+
+      // 3. Friends request & accept
+      const fReq = await fetch(`${baseUrl}/api/friends/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accounts[0].token}` },
+        body: JSON.stringify({ target: accounts[1].user.friendCode }),
+      }).then((r) => r.json() as Promise<any>);
+      expect(fReq.ok).toBe(true);
+
+      const fAcc = await fetch(`${baseUrl}/api/friends/respond`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accounts[1].token}` },
+        body: JSON.stringify({ peerId: accounts[0].user.id, accept: true }),
+      }).then((r) => r.json() as Promise<any>);
+      expect(fAcc.ok).toBe(true);
+
+      const fList = await fetch(`${baseUrl}/api/friends`, {
+        headers: { Authorization: `Bearer ${accounts[0].token}` },
+      }).then((r) => r.json() as Promise<any>);
+      expect(fList.friends.length).toBe(1);
+      expect(fList.friends[0].status).toBe('accepted');
+
+      // 4. Tournament create & join
+      const tCreate = await fetch(`${baseUrl}/api/tournaments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accounts[0].token}` },
+        body: JSON.stringify({ title: '시즌0 오픈 대회', matchLength: 'east', scoringRule: 'best_3_consec' }),
+      }).then((r) => r.json() as Promise<any>);
+      expect(tCreate.ok).toBe(true);
+      const tJoin = await fetch(`${baseUrl}/api/tournaments/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accounts[1].token}` },
+        body: JSON.stringify({ joinCode: tCreate.tournament.joinCode }),
+      }).then((r) => r.json() as Promise<any>);
+      expect(tJoin.ok).toBe(true);
+      expect(tJoin.tournament.participantCount).toBe(2);
+
+      // 5. Connect 4 live WebSockets, authenticate, join ranked queue (east), accept Ready Check
+      const clients = await Promise.all(accounts.map(() => openWs(wsUrl)));
+      for (let i = 0; i < 4; i++) {
+        clients[i].ws.send(JSON.stringify({ type: 'auth', token: accounts[i].token }));
+      }
+      await Promise.all(clients.map((c) => waitForMsg(c.msgs, 'auth_ok')));
+
+      for (let i = 0; i < 4; i++) {
+        clients[i].ws.send(JSON.stringify({ type: 'queue_join', lengths: ['east'] }));
+      }
+
+      const rc0 = await waitForMsg(clients[0].msgs, 'ready_check');
+      for (let i = 0; i < 4; i++) {
+        clients[i].ws.send(
+          JSON.stringify({ type: 'ready_check_reply', proposalId: rc0.proposalId, accept: true }),
+        );
+      }
+
+      const mf0 = await waitForMsg(clients[0].msgs, 'match_found');
+      const snap0 = await waitForMsg(clients[0].msgs, 'match_snapshot');
+      expect(snap0.snapshot.sessionKind).toBe('remote_ws');
+      expect(snap0.snapshot.coachHints).toBeNull();
+      expect(snap0.snapshot.spectateDelaySec).toBe(600);
+
+      // 6. Report submission during live match + duplicate block
+      const rep1 = await fetch(`${baseUrl}/api/reports`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accounts[0].token}` },
+        body: JSON.stringify({
+          targetUserId: accounts[1].user.id,
+          matchId: mf0.matchId,
+          roundIndex: 0,
+          category: 'stall',
+          detail: '고의로 시간을 끌었습니다',
+        }),
+      }).then((r) => r.json() as Promise<any>);
+      expect(rep1.ok).toBe(true);
+
+      const repDup = await fetch(`${baseUrl}/api/reports`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accounts[0].token}` },
+        body: JSON.stringify({
+          targetUserId: accounts[1].user.id,
+          matchId: mf0.matchId,
+          category: 'stall',
+          detail: '중복 신고 테스트',
+        }),
+      }).then((r) => r.json() as Promise<any>);
+      expect(repDup.ok).toBe(false);
+
+      // 7. Disconnect client 0 -> triggers ⚡ 번개맨 -> Reconnect client 0 -> receives reload snapshot!
+      clients[0].ws.close();
+      await sleep(120);
+      const reconn0 = await openWs(wsUrl);
+      reconn0.ws.send(JSON.stringify({ type: 'auth', token: accounts[0].token }));
+      const authBack = await waitForMsg(reconn0.msgs, 'auth_ok');
+      expect(authBack.user.activeMatchId).toBe(mf0.matchId);
+      const reloadSnap = await waitForMsg(reconn0.msgs, 'match_snapshot');
+      expect(reloadSnap.matchId).toBe(mf0.matchId);
+
+      // Clean up sockets
+      reconn0.ws.close();
+      for (let i = 1; i < 4; i++) clients[i].ws.close();
+    } finally {
+      await server.close();
+    }
+  });
+});

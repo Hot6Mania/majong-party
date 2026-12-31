@@ -42,6 +42,9 @@ import {
   saveTableAppearance,
 } from '../storage/tableAppearance.ts';
 import { bindAudioMixerEvents, renderAudioMixerHtml } from './audioMixerUi.ts';
+import { onlineClient } from '../online/onlineClient.ts';
+import { ONLINE_STAMPS } from '../online/protocol.ts';
+import { getTierByCode } from '../online/tierMeta.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import { type LiveAiCoachMode, type LobbyMatchPrefs, saveLobbyPrefs } from './lobbyView.ts';
 import { isFullscreenActive, isStandalonePwa, toggleAppFullscreen } from './mobileViewport.ts';
@@ -127,6 +130,19 @@ export class McrTableViewController {
   private onExitLobby: () => void;
   private onMatchCompleted: (snap: McrTableSnapshot) => void;
   private onOpenPaipu?: (snap: McrTableSnapshot) => void;
+  private onReportSeat?: (info: { userId: string; name: string; matchId?: string; roundIndex: number }) => void;
+
+  private onlineTimerTick: ReturnType<typeof setInterval> | null = null;
+  private inspectedOnlineSeat: number | null = null;
+  private seatReportExpanded = false;
+  private seatReportCategory: 'stall' | 'cheat' | 'nickname' | 'abandon' | 'other' = 'stall';
+  private seatReportStatus = '';
+  private lastShownStampSeq = 0;
+  private activeStampOverlay: { seat: number; stampId: string } | null = null;
+  private activeStampTimer: ReturnType<typeof setTimeout> | null = null;
+  private touchScrubIdx: number | null = null;
+  private touchScrubMoved = false;
+  private touchScrubStartX = 0;
 
   private unsub: (() => void) | null = null;
   private persistent3dCanvas: HTMLCanvasElement | null = null;
@@ -189,7 +205,10 @@ export class McrTableViewController {
     onExitLobby: () => void,
     onMatchCompleted: (snap: McrTableSnapshot) => void,
     onOpenPaipu?: (snap: McrTableSnapshot) => void,
-    options?: { isResuming?: boolean },
+    options?: {
+      isResuming?: boolean;
+      onReportSeat?: (info: { userId: string; name: string; matchId?: string; roundIndex: number }) => void;
+    },
   ) {
     this.container = container;
     this.session = session;
@@ -200,6 +219,7 @@ export class McrTableViewController {
     this.onExitLobby = onExitLobby;
     this.onMatchCompleted = onMatchCompleted;
     this.onOpenPaipu = onOpenPaipu;
+    this.onReportSeat = options?.onReportSeat;
     this.isResuming = Boolean(options?.isResuming);
 
     this.keyHandler = (e: KeyboardEvent) => {
@@ -209,11 +229,14 @@ export class McrTableViewController {
         if (existing) existing.remove();
         else openYakuGuideModal();
       } else if (e.key === 'a' || e.key === 'A') {
-        this.cycleAiCoachMode();
+        if (this.lastSnap?.sessionKind !== 'remote_ws') {
+          this.cycleAiCoachMode();
+        }
       } else if (e.key === 'Escape') {
         document.getElementById('mcr-yaku-modal')?.remove();
-        if (this.showThemePopover) {
+        if (this.showThemePopover || this.inspectedOnlineSeat !== null) {
           this.showThemePopover = false;
+          this.inspectedOnlineSeat = null;
           this.render();
         }
       }
@@ -221,6 +244,9 @@ export class McrTableViewController {
     window.addEventListener('keydown', this.keyHandler);
 
     this.unsub = this.session.subscribe((snap) => this.onSnapshot(snap));
+
+    // Smooth 100ms live countdown update for online 5+20s turn timer
+    this.onlineTimerTick = setInterval(() => this.refreshOnlineTimerDom(), 120);
   }
 
   /** Sync manual hand order with engine's true concealed hand multiset when autoSort is OFF */
@@ -518,6 +544,18 @@ export class McrTableViewController {
     if (snap.phase === 'match_end' && !this.matchSaved) {
       this.matchSaved = true;
       this.onMatchCompleted(snap);
+    }
+
+    // Online safe emote stamp popup
+    if (snap.recentStamp && snap.recentStamp.seq !== this.lastShownStampSeq) {
+      this.lastShownStampSeq = snap.recentStamp.seq;
+      this.activeStampOverlay = { seat: snap.recentStamp.seat, stampId: snap.recentStamp.stampId };
+      if (this.activeStampTimer) clearTimeout(this.activeStampTimer);
+      this.activeStampTimer = setTimeout(() => {
+        this.activeStampOverlay = null;
+        this.activeStampTimer = null;
+        this.render();
+      }, 2800);
     }
 
     this.render();
@@ -1382,6 +1420,7 @@ export class McrTableViewController {
   }
 
   private renderYakuRoadmapHtml(snap: McrTableSnapshot): string {
+    if (snap.sessionKind === 'remote_ws') return '';
     if (!this.lobbyPrefs.showYakuRoadmap || snap.phase === 'round_end' || snap.phase === 'match_end') return '';
     const selfSeat = snap.seats[snap.viewerSeat];
     const hand = selfSeat.hand ?? [];
@@ -1404,8 +1443,9 @@ export class McrTableViewController {
     `;
   }
 
-  private renderLeftAutoDockHtml(): string {
-    const aiMode = this.lobbyPrefs.aiCoachMode;
+  private renderLeftAutoDockHtml(isOnline = false, isSpectator = false): string {
+    if (isSpectator) return '';
+    const aiMode = isOnline ? 'off' : this.lobbyPrefs.aiCoachMode;
     const aiShort = aiMode === 'always' ? 'AI상시' : aiMode === 'after' ? 'AI직후' : 'AI꺼짐';
     const aiFull = aiMode === 'always' ? 'AI 항상 보기' : aiMode === 'after' ? 'AI 버린 직후' : 'AI 끄기';
 
@@ -1426,17 +1466,21 @@ export class McrTableViewController {
         <button type="button" class="dock-btn ${this.lobbyPrefs.showTenpaiAssist ? 'is-on' : ''}" id="dock-assist" title="바닥 동일패 · 대기패 점수 안내">
           <span class="dk-k">텐</span><span class="dk-l">텐파이 안내</span>
         </button>
-        <button type="button" class="dock-btn ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="dock-roadmap" title="목표 역 어시스트 ON/OFF">
-          <span class="dk-k">역</span><span class="dk-l">목표 역</span>
-        </button>
-        <button type="button" class="dock-btn ${aiMode !== 'off' ? 'is-on' : ''} ${aiMode === 'after' ? 'is-after' : ''}" id="dock-ai-mode" title="실시간 AI 전환 (단축키 A: OFF → 직후 → 항상)">
-          <span class="dk-k">AI</span><span class="dk-l">${aiFull}</span>
-        </button>
+        ${
+          !isOnline
+            ? `<button type="button" class="dock-btn ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="dock-roadmap" title="목표 역 어시스트 ON/OFF">
+                <span class="dk-k">역</span><span class="dk-l">목표 역</span>
+              </button>
+              <button type="button" class="dock-btn ${aiMode !== 'off' ? 'is-on' : ''} ${aiMode === 'after' ? 'is-after' : ''}" id="dock-ai-mode" title="실시간 AI 전환 (단축키 A: OFF → 직후 → 항상)">
+                <span class="dk-k">AI</span><span class="dk-l">${aiFull}</span>
+              </button>`
+            : ''
+        }
         <button type="button" class="dock-toggle" id="dock-toggle" title="${this.dockExpanded ? '접기' : '편의 옵션 펼치기'}">
           <span class="rv-dk-desk-ico">${this.dockExpanded ? '◀' : '▶'}</span>
           <span class="rv-dk-mob-ico">${this.dockExpanded ? '✕ 닫기' : '⚙ 편의'}</span>
         </button>
-        <span class="dk-ai-mini" aria-hidden="true">${aiShort}</span>
+        ${!isOnline ? `<span class="dk-ai-mini" aria-hidden="true">${aiShort}</span>` : ''}
       </div>
     `;
   }
@@ -1605,23 +1649,50 @@ export class McrTableViewController {
       .sort((a, b) => (isMatchEnd ? b.after - a.after : a.st.seat - b.st.seat));
 
     const scoresRevealed = !isHu || this.settleRevealDone;
+    const onlineRcMap = new Map(
+      (snap.onlineSettlement?.ratingChanges ?? []).map((rc) => [rc.playerIdx, rc]),
+    );
     const scoreRowsHtml = rows
       .map((r, i) => {
         const isFirst = isMatchEnd && i === 0;
         const drawMatchDelay = !isHu && isMatchEnd ? (i === 0 ? 520 : (3 - i) * 120) : 0;
         const slamCls = !isHu && isFirst ? 'is-first-slam' : '';
+        const rc = isMatchEnd ? onlineRcMap.get(r.st.playerIdx) : undefined;
+        const ratingBadge =
+          rc && !rc.isAi && snap.onlineMode === 'ranked'
+            ? `<span class="ss-rating-chip ${rc.delta > 0 ? 'pos' : rc.delta < 0 ? 'neg' : ''}">
+                ${rc.after}R (${rc.delta >= 0 ? `+${rc.delta}` : rc.delta})${rc.promoted ? ' <b>승급!</b>' : rc.abandoned ? ' <em>이탈</em>' : ''}
+              </span>`
+            : '';
+        const canReportRow =
+          isMatchEnd &&
+          snap.sessionKind === 'remote_ws' &&
+          !snap.isSpectator &&
+          r.st.isHuman &&
+          r.st.userId &&
+          r.st.seat !== snap.viewerSeat;
         return `
       <div class="settle-score-row ${r.st.isHuman ? 'is-human' : ''} ${r.delta > 0 ? 'is-winner' : ''} ${isFirst ? 'is-rank-1' : ''} ${slamCls} ${scoresRevealed ? 'is-revealed' : 'is-hidden'}" style="--sr-delay:${drawMatchDelay}ms">
         <span class="ss-who">
           <span class="ss-rank-pill ${isMatchEnd ? `r-${i + 1}` : ''}">${isMatchEnd ? (i === 0 ? '👑 1위' : `${i + 1}위`) : `${WIND_NAMES_KO[r.st.seat]}가`}</span>
           ${renderAiBadgeHtml(r.st.isHuman)}<b class="ss-name">${esc(r.st.name)}</b>
+          ${ratingBadge}
         </span>
         <span class="ss-delta ${r.delta > 0 ? 'pos' : r.delta < 0 ? 'neg' : ''}">${r.delta > 0 ? `+${r.delta}` : r.delta}</span>
         <span class="ss-after">${r.after > 0 ? `+${r.after}` : r.after}점</span>
+        ${canReportRow ? `<button type="button" class="mp-btn mp-btn-xs settle-report-btn" data-report-uid="${esc(r.st.userId)}" data-report-name="${esc(r.st.name)}">신고</button>` : ''}
         ${isFirst ? '<span class="ss-first-burst" aria-hidden="true"><span class="fb-ring r1"></span><span class="fb-ring r2"></span></span>' : ''}
       </div>`;
       })
       .join('');
+
+    const viewerReady = Boolean(snap.roundReadySeats?.includes(snap.viewerSeat));
+    const nextBtnLabel =
+      snap.sessionKind === 'remote_ws'
+        ? viewerReady
+          ? '타가 준비 대기 중…'
+          : '다음 국 준비 ▶'
+        : '다음 국 진행 ▶';
 
     return `
       <div class="mp-modal-overlay settle-overlay">
@@ -1636,8 +1707,10 @@ export class McrTableViewController {
               isMatchEnd
                 ? `<button class="mp-btn mp-btn-primary" id="settle-paipu-btn">패보 보기 · AI 복기</button>
                    <button class="mp-btn" id="settle-exit-btn">로비로</button>`
-                : `<button class="mp-btn" id="settle-paipu-btn">지금까지 패보 보기</button>
-                   <button class="mp-btn mp-btn-primary" id="settle-next-btn">다음 국 진행 ▶</button>`
+                : snap.isSpectator
+                  ? `<span class="mp-sub">관전 중 · 다음 국 자동 진행</span>`
+                  : `${snap.sessionKind !== 'remote_ws' ? `<button class="mp-btn" id="settle-paipu-btn">지금까지 패보 보기</button>` : ''}
+                     <button class="mp-btn mp-btn-primary" id="settle-next-btn" ${viewerReady ? 'disabled' : ''}>${nextBtnLabel}</button>`
             }
           </div>
         </div>
@@ -1686,27 +1759,35 @@ export class McrTableViewController {
         <label class="mp-toggle"><input type="checkbox" id="pop-right-click" ${this.lobbyPrefs.rightClickPass ? 'checked' : ''} /><span>우클릭 쯔모기리 · 패스</span></label>
         <label class="mp-toggle"><input type="checkbox" id="pop-double-tap" ${this.lobbyPrefs.doubleTapPass ? 'checked' : ''} /><span>빈 곳 더블탭 쯔모기리 · 패스</span></label>
       </div>
-      <div class="tp-sec-title" style="margin-top:10px">AI 타패 속도</div>
-      <div class="mp-seg-group tp-pace-seg">
-        ${(
-          [
-            ['instant', '즉시'],
-            ['fast', '빠름'],
-            ['normal', '보통'],
-            ['slow', '느림'],
-            ['natural', '자연'],
-          ] as Array<[AiPaceMode, string]>
-        )
-          .map(
-            ([id, lbl]) =>
-              `<button type="button" class="mp-seg-btn ${this.lobbyPrefs.aiPace === id ? 'is-active' : ''}" data-pop-pace="${id}">${lbl}</button>`,
-          )
-          .join('')}
-      </div>
+      ${
+        this.lastSnap?.sessionKind !== 'remote_ws'
+          ? `<div class="tp-sec-title" style="margin-top:10px">AI 타패 속도</div>
+             <div class="mp-seg-group tp-pace-seg">
+               ${(
+                 [
+                   ['instant', '즉시'],
+                   ['fast', '빠름'],
+                   ['normal', '보통'],
+                   ['slow', '느림'],
+                   ['natural', '자연'],
+                 ] as Array<[AiPaceMode, string]>
+               )
+                 .map(
+                   ([id, lbl]) =>
+                     `<button type="button" class="mp-seg-btn ${this.lobbyPrefs.aiPace === id ? 'is-active' : ''}" data-pop-pace="${id}">${lbl}</button>`,
+                 )
+                 .join('')}
+             </div>`
+          : ''
+      }
       <div class="tp-sec-title" style="margin-top:10px">표시 옵션</div>
       <div class="tp-opt-list">
-        <label class="mp-toggle"><input type="checkbox" id="pop-dealin" ${this.lobbyPrefs.showDealInBar ? 'checked' : ''} /><span>방총률 · 위험도</span></label>
-        <label class="mp-toggle"><input type="checkbox" id="pop-roadmap" ${this.lobbyPrefs.showYakuRoadmap ? 'checked' : ''} /><span>목표 역 로드맵</span></label>
+        ${
+          this.lastSnap?.sessionKind !== 'remote_ws'
+            ? `<label class="mp-toggle"><input type="checkbox" id="pop-dealin" ${this.lobbyPrefs.showDealInBar ? 'checked' : ''} /><span>방총률 · 위험도</span></label>
+               <label class="mp-toggle"><input type="checkbox" id="pop-roadmap" ${this.lobbyPrefs.showYakuRoadmap ? 'checked' : ''} /><span>목표 역 로드맵</span></label>`
+            : ''
+        }
         <label class="mp-toggle"><input type="checkbox" id="pop-tsumogiri" ${this.lobbyPrefs.showTsumogiri ? 'checked' : ''} /><span>쯔모기리 음영</span></label>
       </div>
       <div class="tp-audio-wrap" style="margin-top:10px">
@@ -1715,11 +1796,99 @@ export class McrTableViewController {
     `;
   }
 
-  /** paipu-review Style Right Side Panel: Live AI Candidates + Last-Turn Review + Integrated Settings */
+  /** paipu-review Style Right Side Panel: Live AI Candidates (local) OR Online Match Console (remote_ws) */
   private renderRightPanelHtml(snap: McrTableSnapshot): string {
     if (this.lobbyPrefs.tableUiLayout !== 'sidebar') return '';
-    const aiMode = this.lobbyPrefs.aiCoachMode;
+    const isOnline = snap.sessionKind === 'remote_ws';
     const isAiTab = this.rightPanelTab === 'ai';
+
+    if (isOnline) {
+      const modeLabel =
+        snap.isSpectator
+          ? '10분 딜레이 관전'
+          : snap.onlineMode === 'ranked'
+            ? '단위전 · 5+20초'
+            : snap.onlineMode === 'tournament'
+              ? '대회전 · 5+20초'
+              : '우인전';
+      const stampsHtml = !snap.isSpectator
+        ? `<div class="rp-quick-card">
+            <div class="rp-sec-title">간편 스탬프</div>
+            <div class="rp-stamp-grid">
+              ${ONLINE_STAMPS.map(
+                (st) =>
+                  `<button type="button" class="mp-btn mp-btn-sm rp-stamp-btn" data-send-stamp="${st.id}" title="${esc(st.label)}">${st.emoji} ${esc(st.label)}</button>`,
+              ).join('')}
+            </div>
+          </div>`
+        : '';
+      const playersCardHtml = `
+        <div class="rp-quick-card">
+          <div class="rp-sec-title">참가 플레이어 ${snap.spectatorCount ? `· 👁️ ${snap.spectatorCount}` : ''}</div>
+          <div class="rp-online-seats">
+            ${snap.seats
+              .map((st) => {
+                const tier = st.tierCode ? getTierByCode(st.tierCode) : null;
+                const connBadge =
+                  st.connectionState === 'disconnected'
+                    ? '<span class="rp-conn-tag is-bolt">⚡ 번개맨</span>'
+                    : st.connectionState === 'afk'
+                      ? '<span class="rp-conn-tag is-afk">💤 AFK</span>'
+                      : st.connectionState === 'reconnecting'
+                        ? '<span class="rp-conn-tag is-reconn">재접속</span>'
+                        : '';
+                const canReport =
+                  !snap.isSpectator && st.isHuman && st.userId && st.seat !== snap.viewerSeat;
+                return `<div class="rp-online-seat-row">
+                  <span class="mcr-wind-chip">${WIND_NAMES_KO[st.seat]}</span>
+                  <div class="rp-seat-main">
+                    <strong>${esc(st.name)}</strong>
+                    <small>${tier ? `${tier.shortKo} · ${st.rating ?? 1500}R` : st.isHuman ? '플레이어' : 'AI'}</small>
+                  </div>
+                  ${connBadge}
+                  ${canReport ? `<button type="button" class="mp-btn mp-btn-xs" data-report-uid="${esc(st.userId)}" data-report-name="${esc(st.name)}">신고</button>` : ''}
+                </div>`;
+              })
+              .join('')}
+          </div>
+        </div>`;
+
+      return `
+        <aside class="mcr-right-panel" aria-label="온라인 대국 정보 및 설정">
+          <div class="rp-tabs">
+            <button type="button" class="rp-tab-btn ${isAiTab ? 'is-active' : ''}" data-rp-tab="ai">온라인 대국</button>
+            <button type="button" class="rp-tab-btn ${!isAiTab ? 'is-active' : ''}" data-rp-tab="settings">설정</button>
+          </div>
+          <div class="rp-scroll">
+            ${
+              isAiTab
+                ? `
+                  <div class="rp-online-head">
+                    <span class="mp-pill">${esc(modeLabel)}</span>
+                    <small>공정 대국 · 실시간 AI 가이드 차단</small>
+                  </div>
+                  ${stampsHtml}
+                  ${playersCardHtml}
+                  <div class="rp-quick-card">
+                    <div class="rp-sec-title">빠른 조작</div>
+                    <div class="mp-seg-group tp-pace-seg">
+                      <button type="button" class="mp-seg-btn ${this.lobbyPrefs.oneClickDiscard ? 'is-active' : ''}" data-pop-discard-mode="one">원클릭</button>
+                      <button type="button" class="mp-seg-btn ${!this.lobbyPrefs.oneClickDiscard ? 'is-active' : ''}" data-pop-discard-mode="two">투클릭·투탭</button>
+                    </div>
+                    <div class="tp-opt-list" style="margin-top:6px">
+                      <label class="mp-toggle"><input type="checkbox" id="pop-right-click" ${this.lobbyPrefs.rightClickPass ? 'checked' : ''} /><span>우클릭 쯔모기리 · 패스</span></label>
+                      <label class="mp-toggle"><input type="checkbox" id="pop-double-tap" ${this.lobbyPrefs.doubleTapPass ? 'checked' : ''} /><span>빈 곳 더블탭 쯔모기리 · 패스</span></label>
+                    </div>
+                  </div>
+                `
+                : `<div class="rp-settings-wrap">${this.renderSettingsBodyHtml()}</div>`
+            }
+          </div>
+        </aside>
+      `;
+    }
+
+    const aiMode = this.lobbyPrefs.aiCoachMode;
 
     const renderCandRow = (c: AiCandidateHint, idx: number, highlightKind?: 'best' | 'actual') => {
       const pct = Math.round(c.prob * 100);
@@ -1847,13 +2016,196 @@ export class McrTableViewController {
     `;
   }
 
+  private renderOnlineStageOverlaysHtml(snap: McrTableSnapshot): string {
+    if (snap.sessionKind !== 'remote_ws') return '';
+    const parts: string[] = [];
+
+    // 1. Live 5+20s Timer Pill
+    if (snap.turnTimer && !snap.isSpectator && snap.phase !== 'round_end' && snap.phase !== 'match_end') {
+      const myTurn = snap.turnTimer.activeSeats.includes(snap.viewerSeat);
+      parts.push(`
+        <div class="mcr-online-timer ${myTurn ? 'is-my-turn' : ''}" id="mcr-online-timer" aria-live="off">
+          <span class="ot-who">${myTurn ? '내 차례' : `${WIND_NAMES_KO[snap.turnTimer.activeSeats[0] ?? snap.currentSeat]}가`}</span>
+          <span class="ot-base" id="ot-base-sec">-</span>
+          <span class="ot-plus">+</span>
+          <span class="ot-bank" id="ot-bank-sec">-</span>
+        </div>
+      `);
+    }
+
+    // 2. Reconnecting / AFK Recovery banners
+    if (snap.wsConnectionState === 'reconnecting' || snap.wsConnectionState === 'disconnected') {
+      parts.push(`
+        <div class="mcr-online-banner is-warn">
+          ⚡ 서버와 재접속 중이에요… (연결 끊김 시 자동 화료 · 빠른 쯔모기리로 대국이 보호됩니다)
+        </div>
+      `);
+    } else if (!snap.isSpectator && snap.seats[snap.viewerSeat]?.connectionState === 'afk') {
+      parts.push(`
+        <div class="mcr-online-banner is-afk">
+          <span>💤 자리비움 자동 대행 중 (빠른 쯔모기리 · 자동 화료)</span>
+          <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="btn-cancel-afk">복귀하기</button>
+        </div>
+      `);
+    }
+
+    // 3. Spectator 10-minute delay bar + waiting countdown
+    if (snap.isSpectator) {
+      const delayMin = Math.round((snap.spectateDelaySec ?? 600) / 60);
+      parts.push(`
+        <div class="mcr-spectate-bar">
+          <span class="sp-badge">👁️ ${delayMin > 0 ? `${delayMin}분 딜레이 관전` : '실시간 관전'} · ${snap.spectatorCount ?? 1}명</span>
+          <div class="sp-controls">
+            <button type="button" class="mp-btn mp-btn-xs ${snap.spectateRevealAll ? 'is-on' : ''}" id="sp-toggle-reveal">${snap.spectateRevealAll ? '4인 손패 공개 ON' : '손패 숨김'}</button>
+            <div class="mp-seg-group">
+              ${[0, 1, 2, 3]
+                .map(
+                  (s) =>
+                    `<button type="button" class="mp-seg-btn ${snap.viewerSeat === s ? 'is-active' : ''}" data-sp-seat="${s}">${WIND_NAMES_KO[s]}</button>`,
+                )
+                .join('')}
+            </div>
+            <button type="button" class="mp-btn mp-btn-xs" id="sp-toggle-pause">${snap.spectatePaused ? '▶ 재생' : '⏸ 일시정지'}</button>
+            <button type="button" class="mp-btn mp-btn-xs" id="sp-toggle-speed">${(snap.spectateSpeed ?? 1) >= 2 ? '2×' : '1×'}</button>
+          </div>
+        </div>
+      `);
+      if ((snap.spectateWaitRemainingSec ?? 0) > 0) {
+        const rem = snap.spectateWaitRemainingSec!;
+        const mm = String(Math.floor(rem / 60)).padStart(2, '0');
+        const ss = String(rem % 60).padStart(2, '0');
+        parts.push(`
+          <div class="mcr-spectate-wait-overlay">
+            <div class="sw-wait-card">
+              <span class="mp-pill">공정 관전 보호</span>
+              <h3>10분 딜레이 대기 중</h3>
+              <div class="sw-wait-clock">${mm}:${ss}</div>
+              <p>부정행위(고스팅) 방지를 위해 단위전·대회전 관전은 10분 지연 송출됩니다.<br/>카운트다운이 끝나면 동1국 1순부터 자동으로 재생돼요.</p>
+            </div>
+          </div>
+        `);
+      }
+    }
+
+    // 4. Floating stamp speech bubble
+    if (this.activeStampOverlay) {
+      const stampDef = ONLINE_STAMPS.find((s) => s.id === this.activeStampOverlay!.stampId);
+      if (stampDef) {
+        const rel = ((this.activeStampOverlay.seat - snap.viewerSeat) % 4 + 4) % 4;
+        const posCls = rel === 0 ? 'pos-self' : rel === 1 ? 'pos-right' : rel === 2 ? 'pos-top' : 'pos-left';
+        parts.push(`
+          <div class="mcr-stamp-bubble ${posCls}">
+            <span class="sb-ico">${stampDef.emoji}</span>
+            <span class="sb-txt">${esc(stampDef.label)}</span>
+          </div>
+        `);
+      }
+    }
+
+    // 5. Inspected opponent seat popover (Tier / Rating / Add Friend / Expandable Inline Report)
+    if (this.inspectedOnlineSeat !== null) {
+      const st = snap.seats[this.inspectedOnlineSeat];
+      if (st) {
+        const tier = st.tierCode ? getTierByCode(st.tierCode) : null;
+        const canSocial = st.isHuman && st.userId && st.seat !== snap.viewerSeat;
+        const reportCats: Array<[typeof this.seatReportCategory, string]> = [
+          ['stall', '⏳ 고의 지연 (시간 끌기)'],
+          ['cheat', '🚨 부정행위 의심'],
+          ['abandon', '⚡ 고의 탈주 · 방해'],
+          ['nickname', '🚫 부적절한 닉네임'],
+          ['other', '💬 기타 사유'],
+        ];
+        parts.push(`
+          <div class="mcr-seat-popover" id="mcr-seat-popover">
+            <div class="spop-head">
+              <strong>${esc(st.name)}</strong>
+              <button type="button" class="mp-icon-btn" id="spop-close">✕</button>
+            </div>
+            <div class="spop-meta">
+              <span>${WIND_NAMES_KO[st.seat]}가</span>
+              ${tier ? `<span class="mp-pill" style="border-color:${tier.color}">${tier.labelKo} · ${st.rating ?? 1500}R</span>` : ''}
+              ${st.friendCode ? `<small>코드: ${esc(st.friendCode)}</small>` : ''}
+            </div>
+            ${
+              canSocial
+                ? `<div class="spop-actions">
+                    <button type="button" class="mp-btn mp-btn-sm" id="spop-add-friend" data-uid="${esc(st.userId)}">👥 친구 요청</button>
+                    <button type="button" class="mp-btn mp-btn-sm mp-btn-danger ${this.seatReportExpanded ? 'is-open' : ''}" id="spop-toggle-report">🚨 신고하기 ${this.seatReportExpanded ? '▴' : '▾'}</button>
+                  </div>
+                  ${
+                    this.seatReportExpanded
+                      ? `<div class="spop-report-drawer" id="spop-report-drawer">
+                          <div class="spop-rep-cats">
+                            ${reportCats
+                              .map(
+                                ([cid, lbl]) =>
+                                  `<button type="button" class="spop-rep-cat-btn ${this.seatReportCategory === cid ? 'is-active' : ''}" data-inline-rep-cat="${cid}">${lbl}</button>`,
+                              )
+                              .join('')}
+                          </div>
+                          <input type="text" id="spop-rep-note" class="mp-input spop-rep-note" maxlength="200" placeholder="간단한 사유 입력 (선택 · 기본 사유 자동 첨부)" />
+                          <div class="spop-rep-foot">
+                            <span class="spop-rep-msg" id="spop-rep-msg">${esc(this.seatReportStatus)}</span>
+                            <button type="button" class="mp-btn mp-btn-danger mp-btn-xs" id="spop-rep-submit" data-uid="${esc(st.userId)}">즉시 신고 접수</button>
+                          </div>
+                        </div>`
+                      : ''
+                  }`
+                : ''
+            }
+          </div>
+        `);
+      }
+    }
+
+    return parts.join('');
+  }
+
+  private refreshOnlineTimerDom(): void {
+    const snap = this.lastSnap;
+    if (!snap || snap.sessionKind !== 'remote_ws' || !snap.turnTimer) return;
+    const wrap = this.container.querySelector<HTMLElement>('#mcr-online-timer');
+    const baseEl = this.container.querySelector<HTMLElement>('#ot-base-sec');
+    const bankEl = this.container.querySelector<HTMLElement>('#ot-bank-sec');
+    if (!wrap || !baseEl || !bankEl) return;
+
+    const tt = snap.turnTimer;
+    if (tt.baseTotalMs <= 0 || tt.deadlineAt <= 0) {
+      baseEl.textContent = '무제한';
+      bankEl.textContent = '∞';
+      wrap.classList.remove('is-urgent');
+      return;
+    }
+
+    const now = onlineClient.getServerNow();
+    const elapsedMs = Math.max(0, now - tt.turnStartedAt);
+    const targetSeat = tt.activeSeats.includes(snap.viewerSeat)
+      ? snap.viewerSeat
+      : (tt.activeSeats[0] ?? snap.currentSeat);
+    const bankStart = tt.bankRemainingMs[targetSeat] ?? 0;
+
+    let baseLeftMs = Math.max(0, tt.baseTotalMs - elapsedMs);
+    let bankLeftMs = bankStart;
+    if (elapsedMs > tt.baseTotalMs) {
+      baseLeftMs = 0;
+      bankLeftMs = Math.max(0, bankStart - (elapsedMs - tt.baseTotalMs));
+    }
+    const totalLeftSec = Math.ceil((baseLeftMs + bankLeftMs) / 1000);
+    baseEl.textContent = `${Math.ceil(baseLeftMs / 1000)}초`;
+    bankEl.textContent = `${Math.ceil(bankLeftMs / 1000)}초`;
+    wrap.classList.toggle('is-urgent', totalLeftSec <= 3 && totalLeftSec > 0);
+  }
+
   private render(): void {
     const snap = this.lastSnap;
     if (!snap) return;
 
+    const isOnline = snap.sessionKind === 'remote_ws';
+    const isSpectator = Boolean(snap.isSpectator);
     const selfSeat = snap.seats[snap.viewerSeat];
     const hand = this.syncManualHand(selfSeat.hand ?? [], selfSeat.drawnTile, selfSeat.hasDrawn);
     const canDiscard =
+      !isSpectator &&
       snap.phase === 'turn' &&
       snap.currentSeat === snap.viewerSeat &&
       snap.viewerLegalActions.some((a) => a.type === 'discard');
@@ -1862,12 +2214,12 @@ export class McrTableViewController {
     const is3d = this.appearancePrefs.mode === '3d';
     const darkTheme = document.documentElement.dataset.theme !== 'light';
     const stageLook = computeStageAppearanceStyling(this.appearancePrefs, is3d, darkTheme);
-    const aiMode = this.lobbyPrefs.aiCoachMode;
+    const aiMode = isOnline ? 'off' : this.lobbyPrefs.aiCoachMode;
 
     // Build per-tile AI probability map for hand-top vertical bars (`paipu-review` style!)
     const probByTile = new Map<number, number>();
     let bestDiscardTile: number | null = null;
-    if (aiMode === 'always' && snap.coachHints) {
+    if (!isOnline && aiMode === 'always' && snap.coachHints) {
       for (const c of snap.coachHints) {
         if (c.action.type === 'discard' && c.action.tile !== undefined) {
           probByTile.set(c.action.tile, (probByTile.get(c.action.tile) ?? 0) + c.prob);
@@ -1876,7 +2228,7 @@ export class McrTableViewController {
       }
     }
 
-    const handDealIn = this.lobbyPrefs.showDealInBar ? snap.coachEval?.handDealIn : undefined;
+    const handDealIn = !isOnline && this.lobbyPrefs.showDealInBar ? snap.coachEval?.handDealIn : undefined;
     const hasDealInRow = Boolean(handDealIn && Object.keys(handDealIn).length > 0 && canDiscard);
 
     const oppHudHtml = is3d
@@ -1891,10 +2243,21 @@ export class McrTableViewController {
             const st = snap.seats[abs];
             const isTurn = snap.currentSeat === abs && snap.phase === 'turn';
             const isThink = snap.aiThinkingSeat === abs;
-            return `<div class="mcr-3d-plate ${cls} ${isTurn ? 'is-turn' : ''}">
+            const tier = isOnline && st.tierCode ? getTierByCode(st.tierCode) : null;
+            const connTag =
+              st.connectionState === 'disconnected'
+                ? `<span class="mcr-conn-bolt" title="네트워크 끊김 · 자동화료 및 빠른 쯔모기리 중">⚡</span>`
+                : st.connectionState === 'afk'
+                  ? `<span class="mcr-conn-afk" title="자리비움 자동 대행 중">💤</span>`
+                  : st.connectionState === 'reconnecting'
+                    ? `<span class="mcr-conn-reconn" title="재접속 대기 중">…</span>`
+                    : '';
+            const inspectAttr = isOnline && rel !== 0 ? `data-inspect-seat="${abs}" title="클릭해 프로필·친구추가·신고"` : '';
+            return `<div class="mcr-3d-plate ${cls} ${isTurn ? 'is-turn' : ''} ${isOnline && rel !== 0 ? 'is-clickable-plate' : ''}" ${inspectAttr}>
               <span class="mcr-wind-chip">${WIND_NAMES_KO[abs]}가</span>
-              ${renderAiBadgeHtml(st.isHuman)}
+              ${tier ? `<span class="mcr-tier-pill" style="background:${tier.color}">${tier.shortKo}</span>` : renderAiBadgeHtml(st.isHuman)}
               <span class="p-name">${esc(st.name)}</span>
+              ${connTag}
               <span class="p-score ${st.score > 0 ? 'pos' : st.score < 0 ? 'neg' : ''}">${st.score > 0 ? `+${st.score}` : st.score}</span>
               ${renderFlowerBadgeHtml(st.flowers.length)}
               ${isThink ? `<span class="mcr-thinking-dot">•••</span>` : ''}
@@ -2011,9 +2374,13 @@ export class McrTableViewController {
             <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="tb-toggle-3d">${is3d ? '3D 탁자' : '2D 탁자'}</button>
             <button class="mp-btn mp-btn-sm ${isSidebarUi ? 'is-on' : ''}" id="tb-layout-btn" title="우측 AI·설정 패널 UI ↔ 전체 화면 UI 전환">${isSidebarUi ? '우측 패널' : '전체 화면'}</button>
             <button class="mp-btn mp-btn-sm ${(!isSidebarUi && this.showThemePopover) || (isSidebarUi && this.rightPanelTab === 'settings') ? 'is-on' : ''}" id="tb-theme-btn">설정</button>
-            <button class="mp-btn mp-btn-sm ${aiMode !== 'off' ? 'is-on' : ''}" id="tb-ai-mode" title="단축키 A">${aiHudLabel}</button>
-            <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showDealInBar ? 'is-on' : ''}" id="tb-dealin">방총률</button>
-            <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="tb-roadmap" title="목표 역 어시스트 ON/OFF">목표 역</button>
+            ${
+              !isOnline
+                ? `<button class="mp-btn mp-btn-sm ${aiMode !== 'off' ? 'is-on' : ''}" id="tb-ai-mode" title="단축키 A">${aiHudLabel}</button>
+                   <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showDealInBar ? 'is-on' : ''}" id="tb-dealin">방총률</button>
+                   <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="tb-roadmap" title="목표 역 어시스트 ON/OFF">목표 역</button>`
+                : ''
+            }
             <button class="mp-btn mp-btn-sm mp-btn-yaku" id="tb-yaku-guide" title="단축키 Y">역 도감</button>
             ${!isStandalonePwa() ? `<button class="mp-btn mp-btn-sm ${isFullscreenActive() ? 'is-on' : ''}" id="tb-fullscreen" title="전체화면 전환 (모바일 주소창 숨김)">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
             <button class="mp-btn mp-btn-sm" id="tb-feedback" title="대국 중 버그 제보 · 기능 건의 (Discord 전달)">피드백</button>
@@ -2035,7 +2402,8 @@ export class McrTableViewController {
                     })
               }
 
-              ${this.renderLeftAutoDockHtml()}
+              ${this.renderLeftAutoDockHtml(isOnline, isSpectator)}
+              ${this.renderOnlineStageOverlaysHtml(snap)}
 
               ${
                 hasWaitsDock
@@ -2155,6 +2523,7 @@ export class McrTableViewController {
     }
 
     this.bindEvents(snap, canDiscard);
+    this.refreshOnlineTimerDom();
   }
 
   private async resolveReadyNeuralCoachId(preferred: string | null): Promise<string | null> {
@@ -2458,7 +2827,82 @@ export class McrTableViewController {
       this.render();
     });
 
-    // Hand tile interactions (hover same-tile highlight + click/dblclick discard + smooth drag reorder when autoSort OFF)
+    // Hand tile interactions (hover same-tile highlight + mobile touch-scrub 드르르륵 wave + click/dblclick discard + smooth drag reorder)
+    const handStrip = this.container.querySelector<HTMLElement>('#self-hand-strip');
+    if (handStrip) {
+      const applyTouchScrubAtPoint = (clientX: number, clientY: number) => {
+        const el = document.elementFromPoint(clientX, clientY)?.closest<HTMLButtonElement>('.hand-tile-btn');
+        if (!el) return;
+        const hidx = Number(el.dataset.hidx);
+        const tid = Number(el.dataset.tid);
+        if (this.touchScrubIdx !== hidx) {
+          this.touchScrubIdx = hidx;
+          this.hoveredTileId = tid;
+          handStrip.querySelectorAll<HTMLElement>('.hand-tile-btn.is-touch-scrub').forEach((b) => {
+            b.classList.remove('is-touch-scrub');
+          });
+          el.classList.add('is-touch-scrub');
+          playAudio.playDraw();
+          if (this.lobbyPrefs.showTenpaiAssist) {
+            this.renderer3d?.setVisualOptions({ highlightTileId: tid });
+            this.update2DSameTileHighlight(tid);
+            this.updateTenpaiBoxInPlace(snap);
+          }
+        }
+      };
+
+      handStrip.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.touches.length !== 1) return;
+          const t = e.touches[0];
+          this.touchScrubStartX = t.clientX;
+          this.touchScrubMoved = false;
+          this.touchScrubIdx = null;
+          applyTouchScrubAtPoint(t.clientX, t.clientY);
+        },
+        { passive: true },
+      );
+
+      handStrip.addEventListener(
+        'touchmove',
+        (e) => {
+          if (e.touches.length !== 1) return;
+          const t = e.touches[0];
+          if (Math.abs(t.clientX - this.touchScrubStartX) > 10) {
+            this.touchScrubMoved = true;
+          }
+          if (this.touchScrubMoved) {
+            e.preventDefault();
+            applyTouchScrubAtPoint(t.clientX, t.clientY);
+          }
+        },
+        { passive: false },
+      );
+
+      const finishTouchScrub = () => {
+        handStrip.querySelectorAll<HTMLElement>('.hand-tile-btn.is-touch-scrub').forEach((b) => {
+          b.classList.remove('is-touch-scrub');
+        });
+        if (this.touchScrubMoved && this.touchScrubIdx !== null) {
+          const btn = handStrip.querySelector<HTMLButtonElement>(`.hand-tile-btn[data-hidx="${this.touchScrubIdx}"]`);
+          const tid = btn ? Number(btn.dataset.tid) : null;
+          this.selectedTileIdx = this.touchScrubIdx;
+          this.hoveredTileId = tid;
+          this.touchScrubIdx = null;
+          this.render();
+          // Keep flag briefly so trailing synthetic click doesn't accidentally discard after a swipe-inspect!
+          setTimeout(() => {
+            this.touchScrubMoved = false;
+          }, 180);
+        } else {
+          this.touchScrubIdx = null;
+        }
+      };
+      handStrip.addEventListener('touchend', finishTouchScrub, { passive: true });
+      handStrip.addEventListener('touchcancel', finishTouchScrub, { passive: true });
+    }
+
     this.container.querySelectorAll<HTMLButtonElement>('.hand-tile-btn').forEach((btn) => {
       const hidx = Number(btn.dataset.hidx);
       const tid = Number(btn.dataset.tid);
@@ -2522,7 +2966,7 @@ export class McrTableViewController {
       }
 
       btn.addEventListener('click', () => {
-        if (this.dragMoved) {
+        if (this.dragMoved || this.touchScrubMoved) {
           this.dragMoved = false;
           return;
         }
@@ -2591,6 +3035,130 @@ export class McrTableViewController {
       playAudio.stopYakuSequence();
       this.onExitLobby();
     });
+
+    // Online-specific controls (AFK recovery, stamps, seat inspect, friend request, report, spectator bar)
+    this.container.querySelector('#btn-cancel-afk')?.addEventListener('click', () => {
+      void this.session.dispatch({ type: 'cancel_afk' });
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-send-stamp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        void this.session.dispatch({ type: 'send_stamp', stampId: btn.dataset.sendStamp! });
+      });
+    });
+    this.container.querySelectorAll<HTMLElement>('[data-inspect-seat]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const s = Number(el.dataset.inspectSeat);
+        this.inspectedOnlineSeat = this.inspectedOnlineSeat === s ? null : s;
+        this.seatReportExpanded = false;
+        this.seatReportStatus = '';
+        this.render();
+      });
+    });
+    // Also allow clicking 2D opponent plates in online mode to open profile & expandable report
+    if (snap.sessionKind === 'remote_ws') {
+      this.container.querySelectorAll<HTMLElement>('#mcr-board-2d .pr-play-plate[data-seat]').forEach((el) => {
+        const s = Number(el.dataset.seat);
+        if (Number.isFinite(s) && s !== snap.viewerSeat) {
+          el.style.cursor = 'pointer';
+          el.addEventListener('click', () => {
+            this.inspectedOnlineSeat = this.inspectedOnlineSeat === s ? null : s;
+            this.seatReportExpanded = false;
+            this.seatReportStatus = '';
+            this.render();
+          });
+        }
+      });
+    }
+    this.container.querySelector('#spop-close')?.addEventListener('click', () => {
+      this.inspectedOnlineSeat = null;
+      this.seatReportExpanded = false;
+      this.seatReportStatus = '';
+      this.render();
+    });
+    this.container.querySelector('#spop-toggle-report')?.addEventListener('click', () => {
+      this.seatReportExpanded = !this.seatReportExpanded;
+      this.seatReportStatus = '';
+      this.render();
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-inline-rep-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.seatReportCategory = btn.dataset.inlineRepCat as typeof this.seatReportCategory;
+        this.render();
+      });
+    });
+    this.container.querySelector<HTMLButtonElement>('#spop-rep-submit')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      const uid = btn.dataset.uid;
+      if (!uid) return;
+      const note = this.container.querySelector<HTMLInputElement>('#spop-rep-note')?.value.trim() || '';
+      const defaultLabels: Record<typeof this.seatReportCategory, string> = {
+        stall: '인게임 고의 지연(시간 끌기) 신고',
+        cheat: '인게임 부정행위 의심 신고',
+        abandon: '인게임 고의 탈주 및 방해 신고',
+        nickname: '부적절한 닉네임 신고',
+        other: '인게임 기타 비매너 신고',
+      };
+      btn.disabled = true;
+      const r = await onlineClient.submitReport({
+        targetUserId: uid,
+        matchId: snap.matchId,
+        roundIndex: snap.roundIndex,
+        category: this.seatReportCategory,
+        detail: note.length >= 3 ? note : defaultLabels[this.seatReportCategory],
+      });
+      this.seatReportStatus = r.ok ? '✓ 신고가 접수되었어요.' : r.error || '신고 접수 실패';
+      this.render();
+      if (r.ok) {
+        setTimeout(() => {
+          this.inspectedOnlineSeat = null;
+          this.seatReportExpanded = false;
+          this.seatReportStatus = '';
+          this.render();
+        }, 1200);
+      }
+    });
+    this.container.querySelector<HTMLButtonElement>('#spop-add-friend')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      const uid = btn.dataset.uid;
+      if (!uid) return;
+      btn.disabled = true;
+      const r = await onlineClient.sendFriendRequest(uid);
+      btn.textContent = r.ok ? '✓ 요청 전송됨' : r.error || '요청 실패';
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-report-uid]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const userId = btn.dataset.reportUid!;
+        const name = btn.dataset.reportName || '플레이어';
+        this.inspectedOnlineSeat = null;
+        this.render();
+        this.onReportSeat?.({
+          userId,
+          name,
+          matchId: snap.matchId,
+          roundIndex: snap.roundIndex,
+        });
+      });
+    });
+    this.container.querySelector('#sp-toggle-reveal')?.addEventListener('click', () => {
+      void this.session.dispatch({
+        type: 'spectate_toggle_reveal',
+        revealAll: !snap.spectateRevealAll,
+      });
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-sp-seat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        void this.session.dispatch({ type: 'spectate_set_seat', seat: Number(btn.dataset.spSeat) });
+      });
+    });
+    this.container.querySelector('#sp-toggle-pause')?.addEventListener('click', () => {
+      void this.session.dispatch({ type: 'spectate_set_playback', paused: !snap.spectatePaused });
+    });
+    this.container.querySelector('#sp-toggle-speed')?.addEventListener('click', () => {
+      void this.session.dispatch({
+        type: 'spectate_set_playback',
+        speed: (snap.spectateSpeed ?? 1) >= 2 ? 1 : 2,
+      });
+    });
   }
 
   private update2DSameTileHighlight(tileId: number | null): void {
@@ -2634,6 +3202,8 @@ export class McrTableViewController {
   dispose(): void {
     window.removeEventListener('keydown', this.keyHandler);
     playAudio.stopYakuSequence();
+    if (this.onlineTimerTick) clearInterval(this.onlineTimerTick);
+    if (this.activeStampTimer) clearTimeout(this.activeStampTimer);
     if (this.callShoutTimer) clearTimeout(this.callShoutTimer);
     if (this.afterFeedbackTimer) clearTimeout(this.afterFeedbackTimer);
     if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);

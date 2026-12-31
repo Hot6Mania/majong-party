@@ -330,7 +330,7 @@ export class McrGameEngine {
   /** Pending legal actions per seat (0..3) */
   pendingActions: Map<number, McrLegalAction[]> = new Map();
   /** Submitted claim / robbing-kong responses */
-  private claimResponses: Map<number, McrLegalAction> = new Map();
+  claimResponses: Map<number, McrLegalAction> = new Map();
 
   /** Step-by-step flower events in the current round (for animations) */
   initFlowerSteps: FlowerStep[] = [];

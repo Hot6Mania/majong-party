@@ -3,11 +3,13 @@
  * (matching paipu-review's per-tab `/play`, `/models`, `/history`, `/paipu`, `/yaku` URL convention).
  */
 
-export type AppRouteTab = 'play' | 'models' | 'history' | 'paipu';
+export type AppRouteTab = 'play' | 'online' | 'models' | 'history' | 'paipu';
 
 export interface ParsedAppRoute {
   tab: AppRouteTab;
   matchId?: string;
+  onlineRoomCode?: string;
+  onlinePaipuId?: string;
   openYakuModal?: boolean;
   openStudioModal?: boolean;
   isExplicitPath: boolean;
@@ -15,6 +17,7 @@ export interface ParsedAppRoute {
 
 export const ROUTE_TITLES: Record<AppRouteTab | 'yaku' | 'studio', string> = {
   play: '작연 · 국표마작 AI 대국',
+  online: '온라인 대전 · 작연 (시즌 0)',
   models: '모델 보관함 · 작연',
   history: '대국 기록 · 작연',
   paipu: '패보 복기 · 작연',
@@ -23,6 +26,7 @@ export const ROUTE_TITLES: Record<AppRouteTab | 'yaku' | 'studio', string> = {
 };
 
 export function pathForRoute(tab: AppRouteTab, matchId?: string): string {
+  if (tab === 'online') return '/online';
   if (tab === 'models') return '/models';
   if (tab === 'history') return '/history';
   if (tab === 'paipu') {
@@ -51,6 +55,15 @@ export function resolveRouteFromPath(pathname: string, search = ''): ParsedAppRo
   }
 
   if (norm === '/play') return { tab: 'play', isExplicitPath: true };
+  if (norm === '/online') return { tab: 'online', isExplicitPath: true };
+  if (norm.startsWith('/online/room/')) {
+    const code = pathname.replace(/\/+$/, '').slice('/online/room/'.length).trim().toUpperCase();
+    return { tab: 'online', onlineRoomCode: code || undefined, isExplicitPath: true };
+  }
+  if (norm.startsWith('/online/paipu/')) {
+    const pid = decodeURIComponent(pathname.replace(/\/+$/, '').slice('/online/paipu/'.length).trim());
+    return { tab: 'online', onlinePaipuId: pid || undefined, isExplicitPath: true };
+  }
   if (norm === '/models') return { tab: 'models', isExplicitPath: true };
   if (norm === '/history') return { tab: 'history', isExplicitPath: true };
   if (norm === '/yaku') return { tab: 'play', openYakuModal: true, isExplicitPath: true };

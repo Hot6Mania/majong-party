@@ -27,3 +27,4 @@ android/local.properties
 *.jks
 *.keystore
 desktop/src-tauri/resources/*.dll
+server/data/

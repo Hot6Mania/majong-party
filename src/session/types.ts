@@ -19,6 +19,10 @@ import type {
 } from '../mcr/mcrGame.ts';
 import type { DiscardTenpaiOption, WaitTileScoreInfo } from '../mcr/tenpaiCalculator.ts';
 
+export type SeatConnectionState = 'online' | 'reconnecting' | 'disconnected' | 'afk';
+
+export type OnlineMatchMode = 'ranked' | 'tournament' | 'friend';
+
 export interface SeatSnapshot {
   /** Absolute seat wind 0=E, 1=S, 2=W, 3=N */
   seat: number;
@@ -28,7 +32,7 @@ export interface SeatSnapshot {
   aiModelId?: string;
   voiceId: string;
   score: number;
-  /** Visible concealed hand ONLY for viewerSeat (or when round_end/match_end reveals hands) */
+  /** Visible concealed hand ONLY for viewerSeat (or when round_end/match_end/spectator reveals hands) */
   hand: number[] | null;
   concealedCount: number;
   drawnTile: number | null;
@@ -37,6 +41,13 @@ export interface SeatSnapshot {
   melds: McrMeld[];
   flowers: number[];
   river: RiverTile[];
+  /** Online multiplayer metadata (undefined in local offline matches) */
+  userId?: string;
+  friendCode?: string;
+  tierCode?: string;
+  rating?: number;
+  connectionState?: SeatConnectionState;
+  bankRemainingMs?: number;
 }
 
 export interface AiCandidateHint {
@@ -72,6 +83,45 @@ export interface AiStateEvaluation {
   dealInSource?: 'dealin_pc_v2' | 'mars_aux';
 }
 
+export interface OnlineTurnTimerSnapshot {
+  /** Absolute seat(s) currently expected to act */
+  activeSeats: number[];
+  /** Base time allowance for this decision (ms, e.g., 5000) */
+  baseTotalMs: number;
+  /** Maximum per-round bank time (ms, e.g., 20000) */
+  bankTotalMs: number;
+  /** Per-seat (absolute seat 0..3) bank remaining at phase start (ms) */
+  bankRemainingMs: [number, number, number, number];
+  /** Server UTC epoch ms when the current decision window started */
+  turnStartedAt: number;
+  /** Server UTC epoch ms when viewerSeat (or currentSeat) times out */
+  deadlineAt: number;
+  /** Server UTC epoch ms at snapshot emission for clock skew compensation */
+  serverNow: number;
+}
+
+export interface OnlineSeatRatingChange {
+  playerIdx: number;
+  userId?: string;
+  name: string;
+  isAi: boolean;
+  before: number;
+  after: number;
+  delta: number;
+  tierBefore: string;
+  tierAfter: string;
+  promoted: boolean;
+  demoted: boolean;
+  abandoned: boolean;
+}
+
+export interface OnlineTableStamp {
+  seat: number;
+  stampId: string;
+  seq: number;
+  ts: number;
+}
+
 export interface McrTableSnapshot {
   sessionKind: 'local' | 'remote_ws';
   matchLength: MatchLength;
@@ -100,18 +150,42 @@ export interface McrTableSnapshot {
   completedRounds: McrRoundHistoryRecord[];
   /** Whether an AI seat is currently thinking */
   aiThinkingSeat: number | null;
-  /** Optional real-time AI coach hints for viewerSeat */
+  /** Optional real-time AI coach hints for viewerSeat (ALWAYS null in online matches) */
   coachHints: AiCandidateHint[] | null;
-  /** Optional real-time AI state evaluation (EV, 8-fan %, per-tile deal-in %) */
+  /** Optional real-time AI state evaluation (ALWAYS null in online matches) */
   coachEval: AiStateEvaluation | null;
   /** Monotonic state version for render diffing */
   version: number;
+  /** Online-only fields */
+  matchId?: string;
+  onlineMode?: OnlineMatchMode;
+  actionSeq?: number;
+  isSpectator?: boolean;
+  spectateDelaySec?: number;
+  spectateWaitRemainingSec?: number;
+  spectateRevealAll?: boolean;
+  spectatePaused?: boolean;
+  spectateSpeed?: number;
+  spectatorCount?: number;
+  turnTimer?: OnlineTurnTimerSnapshot | null;
+  roundReadySeats?: number[];
+  recentStamp?: OnlineTableStamp | null;
+  onlineSettlement?: {
+    ratingChanges: OnlineSeatRatingChange[];
+    paipuMatchId: string;
+  } | null;
+  wsConnectionState?: 'connected' | 'reconnecting' | 'disconnected';
 }
 
 export type McrPlayerIntent =
   | { type: 'action'; action: McrLegalAction }
   | { type: 'next_round' }
-  | { type: 'request_coach' };
+  | { type: 'request_coach' }
+  | { type: 'send_stamp'; stampId: string }
+  | { type: 'cancel_afk' }
+  | { type: 'spectate_set_seat'; seat: number }
+  | { type: 'spectate_toggle_reveal'; revealAll: boolean }
+  | { type: 'spectate_set_playback'; paused?: boolean; speed?: number };
 
 export interface AiDecisionContext {
   seat: number;

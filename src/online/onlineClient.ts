@@ -1,0 +1,584 @@
+/**
+ * Unified Online REST + WebSocket Client (`onlineClient`) for 작연(雀宴 · Mahjong Party).
+ *
+ * Works seamlessly across:
+ *  - Web (Cloudflare Pages `https://mahjong-party.cnabe.stream`)
+ *  - Windows Desktop (Tauri v2)
+ *  - Android App (WebView APK/OTA)
+ *  - Local dev (`http://localhost:5178` -> `http://localhost:8780`)
+ */
+
+import type { MatchLength } from '../mcr/mcrGame.ts';
+import type {
+  ClientWsMessage,
+  FriendRoomView,
+  FriendSummary,
+  OnlinePaipuDetailResponse,
+  OnlinePaipuSummary,
+  OnlineUserProfile,
+  ServerWsMessage,
+  SpectateMatchSummary,
+  TournamentSummary,
+} from './protocol.ts';
+import type { TierCode } from './tierMeta.ts';
+
+const TOKEN_STORAGE_KEY = 'mahjong_party_online_token_v1';
+const API_URL_OVERRIDE_KEY = 'mahjong_party_online_api_url';
+const PROD_ONLINE_API_URL = 'https://mp-api.cnabe.stream';
+
+export function resolveOnlineApiBaseUrl(): string {
+  try {
+    const override = localStorage.getItem(API_URL_OVERRIDE_KEY)?.trim();
+    if (override && /^https?:\/\//i.test(override)) {
+      return override.replace(/\/+$/, '');
+    }
+  } catch {
+    // ignore
+  }
+  const envUrl = (import.meta as any)?.env?.VITE_ONLINE_API_URL as string | undefined;
+  if (envUrl && /^https?:\/\//i.test(envUrl)) {
+    return envUrl.replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return 'http://localhost:8780';
+    }
+  }
+  return PROD_ONLINE_API_URL;
+}
+
+export function resolveOnlineWsUrl(): string {
+  const base = resolveOnlineApiBaseUrl();
+  const wsBase = base.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+  return `${wsBase}/ws`;
+}
+
+export interface OnlineLeaderboardItem {
+  rank: number;
+  userId: string;
+  friendCode: string;
+  nickname: string;
+  nicknameTag: string;
+  avatarVoiceId: string;
+  rating: number;
+  peakRating: number;
+  tierCode: TierCode;
+  rankedGames: number;
+  fullGames: number;
+  avgPlacement: number;
+}
+
+export interface OnlineClientState {
+  connected: boolean;
+  wsState: 'connected' | 'reconnecting' | 'disconnected';
+  user: OnlineUserProfile | null;
+  onlineCount: number;
+  playingCount: number;
+  queueCounts: Record<MatchLength, number>;
+  clockOffsetMs: number;
+}
+
+type MsgListener = (msg: ServerWsMessage) => void;
+type StateListener = (st: OnlineClientState) => void;
+
+export class OnlineClient {
+  private ws: WebSocket | null = null;
+  private token: string | null = null;
+  private reconnectAttempt = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private shouldMaintainConnection = false;
+
+  private msgListeners = new Set<MsgListener>();
+  private stateListeners = new Set<StateListener>();
+
+  private state: OnlineClientState = {
+    connected: false,
+    wsState: 'disconnected',
+    user: null,
+    onlineCount: 0,
+    playingCount: 0,
+    queueCounts: { one_round: 0, east: 0, half: 0, full: 0 },
+    clockOffsetMs: 0,
+  };
+
+  constructor() {
+    try {
+      this.token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    } catch {
+      this.token = null;
+    }
+  }
+
+  getToken(): string | null {
+    return this.token;
+  }
+
+  setToken(token: string | null): void {
+    this.token = token;
+    try {
+      if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      else localStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+
+  getState(): OnlineClientState {
+    return {
+      ...this.state,
+      queueCounts: { ...this.state.queueCounts },
+    };
+  }
+
+  getServerNow(): number {
+    return Date.now() + this.state.clockOffsetMs;
+  }
+
+  subscribeMessages(fn: MsgListener): () => void {
+    this.msgListeners.add(fn);
+    return () => this.msgListeners.delete(fn);
+  }
+
+  subscribeState(fn: StateListener): () => void {
+    this.stateListeners.add(fn);
+    fn(this.getState());
+    return () => this.stateListeners.delete(fn);
+  }
+
+  private emitState(): void {
+    const snap = this.getState();
+    for (const fn of this.stateListeners) {
+      try {
+        fn(snap);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private updateClockOffset(serverNow: number): void {
+    if (!Number.isFinite(serverNow) || serverNow <= 0) return;
+    const sample = serverNow - Date.now();
+    this.state.clockOffsetMs =
+      this.state.clockOffsetMs === 0
+        ? sample
+        : Math.round(this.state.clockOffsetMs * 0.7 + sample * 0.3);
+  }
+
+  /** Establish persistent auto-reconnecting WebSocket connection */
+  connect(): void {
+    if (!this.token) return;
+    this.shouldMaintainConnection = true;
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    this.openSocket();
+  }
+
+  disconnect(): void {
+    this.shouldMaintainConnection = false;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+    if (this.ws) {
+      try {
+        this.ws.close(1000, 'Client disconnect');
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+    this.state.connected = false;
+    this.state.wsState = 'disconnected';
+    this.emitState();
+  }
+
+  logout(): void {
+    this.disconnect();
+    this.setToken(null);
+    this.state.user = null;
+    this.emitState();
+  }
+
+  sendWs(msg: ClientWsMessage): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      this.ws.send(JSON.stringify(msg));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private openSocket(): void {
+    if (!this.token || typeof WebSocket === 'undefined') return;
+    const wsUrl = resolveOnlineWsUrl();
+    try {
+      const ws = new WebSocket(wsUrl);
+      this.ws = ws;
+
+      ws.addEventListener('open', () => {
+        this.reconnectAttempt = 0;
+        this.sendWs({ type: 'auth', token: this.token! });
+        if (this.pingTimer) clearInterval(this.pingTimer);
+        this.pingTimer = setInterval(() => {
+          this.sendWs({ type: 'ping', clientTs: Date.now() });
+        }, 12_000);
+      });
+
+      ws.addEventListener('message', (ev) => {
+        let msg: ServerWsMessage;
+        try {
+          msg = JSON.parse(String(ev.data)) as ServerWsMessage;
+        } catch {
+          return;
+        }
+        if (msg.type === 'pong') {
+          this.updateClockOffset(msg.serverNow);
+          return;
+        }
+        if (msg.type === 'auth_ok') {
+          this.updateClockOffset(msg.serverNow);
+          this.state.connected = true;
+          this.state.wsState = 'connected';
+          this.state.user = msg.user;
+          this.state.onlineCount = msg.onlineCount;
+          this.state.playingCount = msg.playingCount;
+          this.emitState();
+        } else if (msg.type === 'auth_error') {
+          this.shouldMaintainConnection = false;
+          this.setToken(null);
+          this.state.user = null;
+          this.state.connected = false;
+          this.state.wsState = 'disconnected';
+          this.emitState();
+        } else if (msg.type === 'lobby_stats') {
+          this.state.onlineCount = msg.onlineCount;
+          this.state.playingCount = msg.playingCount;
+          this.state.queueCounts = { ...msg.queueCounts };
+          this.emitState();
+        } else if (msg.type === 'match_timer') {
+          this.updateClockOffset(msg.turnTimer.serverNow);
+        } else if (msg.type === 'match_snapshot' && msg.snapshot.turnTimer) {
+          this.updateClockOffset(msg.snapshot.turnTimer.serverNow);
+        } else if (msg.type === 'match_ended') {
+          // Refresh profile silently so lobby rating/tier immediately reflects match result
+          void this.refreshMe();
+        }
+
+        for (const fn of this.msgListeners) {
+          try {
+            fn(msg);
+          } catch {
+            // ignore
+          }
+        }
+      });
+
+      ws.addEventListener('close', () => {
+        if (this.ws === ws) this.ws = null;
+        if (this.pingTimer) {
+          clearInterval(this.pingTimer);
+          this.pingTimer = null;
+        }
+        this.state.connected = false;
+        this.state.wsState = this.shouldMaintainConnection ? 'reconnecting' : 'disconnected';
+        this.emitState();
+
+        if (this.shouldMaintainConnection && this.token) {
+          const baseDelay = Math.min(5000, 500 * Math.pow(2, this.reconnectAttempt));
+          const jitter = Math.round(Math.random() * 250);
+          this.reconnectAttempt = Math.min(this.reconnectAttempt + 1, 5);
+          if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = setTimeout(() => {
+            this.reconnectTimer = null;
+            if (this.shouldMaintainConnection) this.openSocket();
+          }, baseDelay + jitter);
+        }
+      });
+
+      ws.addEventListener('error', () => {
+        // close event follows automatically
+      });
+    } catch {
+      this.state.connected = false;
+      this.state.wsState = 'disconnected';
+      this.emitState();
+    }
+  }
+
+  private async apiRequest<T>(
+    path: string,
+    opts?: { method?: string; body?: unknown; auth?: boolean },
+  ): Promise<T> {
+    const base = resolveOnlineApiBaseUrl();
+    const headers: Record<string, string> = {};
+    if (opts?.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (opts?.auth !== false && this.token) {
+      headers.Authorization = `Bearer ${this.token}`;
+    }
+    const res = await fetch(`${base}${path}`, {
+      method: opts?.method ?? 'GET',
+      headers,
+      body: opts?.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+    const data = (await res.json().catch(() => ({ ok: false, error: '서버 응답 파싱 오류' }))) as T & {
+      ok?: boolean;
+      error?: string;
+    };
+    if (!res.ok && data && typeof data === 'object' && !('ok' in data)) {
+      throw new Error((data as any).error || `HTTP ${res.status}`);
+    }
+    return data;
+  }
+
+  async checkServerHealth(): Promise<{ ok: boolean; onlineCount?: number; activeMatchCount?: number; season?: { id: string; fullLabelKo: string } }> {
+    try {
+      return await this.apiRequest('/api/health', { auth: false });
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  async createGuest(nickname: string, avatarVoiceId: string): Promise<{ ok: true; user: OnlineUserProfile } | { ok: false; error: string }> {
+    const res = await this.apiRequest<{ ok: boolean; token?: string; user?: OnlineUserProfile; error?: string }>(
+      '/api/auth/guest',
+      { method: 'POST', body: { nickname, avatarVoiceId }, auth: false },
+    );
+    if (res.ok && res.token && res.user) {
+      this.setToken(res.token);
+      this.state.user = res.user;
+      this.emitState();
+      this.connect();
+      return { ok: true, user: res.user };
+    }
+    return { ok: false, error: res.error || '계정 생성에 실패했어요.' };
+  }
+
+  async loginWithEmail(email: string, password: string): Promise<{ ok: true; user: OnlineUserProfile } | { ok: false; error: string }> {
+    const res = await this.apiRequest<{ ok: boolean; token?: string; user?: OnlineUserProfile; error?: string }>(
+      '/api/auth/login',
+      { method: 'POST', body: { email, password }, auth: false },
+    );
+    if (res.ok && res.token && res.user) {
+      this.setToken(res.token);
+      this.state.user = res.user;
+      this.emitState();
+      this.connect();
+      return { ok: true, user: res.user };
+    }
+    return { ok: false, error: res.error || '로그인에 실패했어요.' };
+  }
+
+  async linkEmail(email: string, password: string): Promise<{ ok: true; user: OnlineUserProfile } | { ok: false; error: string }> {
+    const res = await this.apiRequest<{ ok: boolean; user?: OnlineUserProfile; error?: string }>(
+      '/api/auth/link/email',
+      { method: 'POST', body: { email, password } },
+    );
+    if (res.ok && res.user) {
+      this.state.user = res.user;
+      this.emitState();
+      return { ok: true, user: res.user };
+    }
+    return { ok: false, error: res.error || '계정 연동에 실패했어요.' };
+  }
+
+  async refreshMe(): Promise<OnlineUserProfile | null> {
+    if (!this.token) return null;
+    try {
+      const res = await this.apiRequest<{ ok: boolean; user?: OnlineUserProfile }>('/api/auth/me');
+      if (res.ok && res.user) {
+        this.state.user = res.user;
+        this.emitState();
+        return res.user;
+      }
+      this.setToken(null);
+      this.state.user = null;
+      this.emitState();
+      return null;
+    } catch {
+      return this.state.user;
+    }
+  }
+
+  async updateProfile(partial: {
+    nickname?: string;
+    avatarVoiceId?: string;
+    titleId?: string;
+  }): Promise<{ ok: true; user: OnlineUserProfile } | { ok: false; error: string }> {
+    const res = await this.apiRequest<{ ok: boolean; user?: OnlineUserProfile; error?: string }>(
+      '/api/profile',
+      { method: 'PATCH', body: partial },
+    );
+    if (res.ok && res.user) {
+      this.state.user = res.user;
+      this.emitState();
+      return { ok: true, user: res.user };
+    }
+    return { ok: false, error: res.error || '프로필 수정에 실패했어요.' };
+  }
+
+  async getLeaderboard(mode: 'overall' | 'full_only' = 'overall'): Promise<{
+    seasonId: string;
+    seasonLabel: string;
+    entries: OnlineLeaderboardItem[];
+  }> {
+    const res = await this.apiRequest<{
+      ok: boolean;
+      seasonId?: string;
+      seasonLabel?: string;
+      entries?: OnlineLeaderboardItem[];
+    }>(`/api/leaderboard?mode=${mode}`, { auth: false });
+    return {
+      seasonId: res.seasonId || 'S0',
+      seasonLabel: res.seasonLabel || '시즌 0 · 프리시즌',
+      entries: res.entries ?? [],
+    };
+  }
+
+  async listFriends(): Promise<FriendSummary[]> {
+    const res = await this.apiRequest<{ ok: boolean; friends?: FriendSummary[] }>('/api/friends');
+    return res.friends ?? [];
+  }
+
+  async searchUsers(q: string): Promise<Array<{ userId: string; friendCode: string; nickname: string; nicknameTag: string; rating: number; tierCode: TierCode }>> {
+    const res = await this.apiRequest<{ ok: boolean; users?: any[] }>(`/api/users/search?q=${encodeURIComponent(q)}`);
+    return res.users ?? [];
+  }
+
+  async sendFriendRequest(target: string): Promise<{ ok: boolean; error?: string }> {
+    return this.apiRequest('/api/friends/request', { method: 'POST', body: { target } });
+  }
+
+  async respondFriendRequest(peerId: string, accept: boolean): Promise<{ ok: boolean; error?: string }> {
+    return this.apiRequest('/api/friends/respond', { method: 'POST', body: { peerId, accept } });
+  }
+
+  async removeFriend(peerId: string): Promise<{ ok: boolean }> {
+    return this.apiRequest(`/api/friends/${encodeURIComponent(peerId)}`, { method: 'DELETE' });
+  }
+
+  async inviteFriendToRoom(peerId: string, roomCode: string): Promise<{ ok: boolean; error?: string }> {
+    return this.apiRequest('/api/friends/invite', { method: 'POST', body: { peerId, roomCode } });
+  }
+
+  async listPublicFriendRooms(): Promise<FriendRoomView[]> {
+    const res = await this.apiRequest<{ ok: boolean; rooms?: FriendRoomView[] }>('/api/friend-rooms');
+    return res.rooms ?? [];
+  }
+
+  async createFriendRoom(body: {
+    title?: string;
+    isPublic?: boolean;
+    matchLength?: MatchLength;
+    timeBaseSec?: number;
+    timeBankSec?: number;
+    spectateDelaySec?: number;
+    allowSpectators?: boolean;
+    shuffleSeats?: boolean;
+  }): Promise<{ ok: boolean; room?: FriendRoomView; error?: string }> {
+    return this.apiRequest('/api/friend-rooms', { method: 'POST', body });
+  }
+
+  async joinFriendRoom(roomCode: string): Promise<{ ok: boolean; room?: FriendRoomView; error?: string }> {
+    return this.apiRequest(`/api/friend-rooms/${encodeURIComponent(roomCode.trim().toUpperCase())}/join`, {
+      method: 'POST',
+    });
+  }
+
+  async leaveFriendRoom(): Promise<{ ok: boolean }> {
+    return this.apiRequest('/api/friend-rooms/leave', { method: 'POST' });
+  }
+
+  async toggleFriendRoomReady(ready?: boolean): Promise<{ ok: boolean; room?: FriendRoomView; error?: string }> {
+    return this.apiRequest('/api/friend-rooms/ready', { method: 'POST', body: { ready } });
+  }
+
+  async setFriendRoomAi(slot: number, aiModelId: string | null): Promise<{ ok: boolean; room?: FriendRoomView; error?: string }> {
+    return this.apiRequest('/api/friend-rooms/ai', { method: 'POST', body: { slot, aiModelId } });
+  }
+
+  async kickFriendRoomSlot(slot: number): Promise<{ ok: boolean; room?: FriendRoomView; error?: string }> {
+    return this.apiRequest('/api/friend-rooms/kick', { method: 'POST', body: { slot } });
+  }
+
+  async startFriendRoom(): Promise<{ ok: boolean; matchId?: string; error?: string }> {
+    return this.apiRequest('/api/friend-rooms/start', { method: 'POST' });
+  }
+
+  async listSpectateMatches(): Promise<SpectateMatchSummary[]> {
+    const res = await this.apiRequest<{ ok: boolean; matches?: SpectateMatchSummary[] }>('/api/spectate', {
+      auth: false,
+    });
+    return res.matches ?? [];
+  }
+
+  async listTournaments(): Promise<TournamentSummary[]> {
+    const res = await this.apiRequest<{ ok: boolean; tournaments?: TournamentSummary[] }>('/api/tournaments');
+    return res.tournaments ?? [];
+  }
+
+  async createTournament(body: {
+    title: string;
+    description?: string;
+    matchLength?: MatchLength;
+    timeBaseSec?: number;
+    timeBankSec?: number;
+    scoringRule?: 'total' | 'best_3_consec' | 'best_5_consec';
+    durationHours?: number;
+  }): Promise<{ ok: boolean; tournament?: TournamentSummary; error?: string }> {
+    return this.apiRequest('/api/tournaments', { method: 'POST', body });
+  }
+
+  async joinTournament(joinCode: string): Promise<{ ok: boolean; tournament?: TournamentSummary; error?: string }> {
+    return this.apiRequest('/api/tournaments/join', { method: 'POST', body: { joinCode } });
+  }
+
+  async getTournamentStandings(tournamentId: string): Promise<Array<{
+    rank: number;
+    userId: string;
+    nickname: string;
+    nicknameTag: string;
+    tierCode: TierCode;
+    gamesPlayed: number;
+    bestScore: number;
+    totalScore: number;
+  }>> {
+    const res = await this.apiRequest<{ ok: boolean; standings?: any[] }>(
+      `/api/tournaments/${encodeURIComponent(tournamentId)}/standings`,
+    );
+    return res.standings ?? [];
+  }
+
+  async listMyPaipu(): Promise<OnlinePaipuSummary[]> {
+    const res = await this.apiRequest<{ ok: boolean; items?: OnlinePaipuSummary[] }>('/api/paipu');
+    return res.items ?? [];
+  }
+
+  async getOnlinePaipu(matchId: string): Promise<OnlinePaipuDetailResponse | null> {
+    const res = await this.apiRequest<{ ok: boolean; paipu?: OnlinePaipuDetailResponse }>(
+      `/api/paipu/${encodeURIComponent(matchId)}`,
+      { auth: false },
+    );
+    return res.ok && res.paipu ? res.paipu : null;
+  }
+
+  async submitReport(body: {
+    targetUserId: string;
+    matchId?: string | null;
+    roundIndex?: number | null;
+    category: 'stall' | 'cheat' | 'nickname' | 'abandon' | 'other';
+    detail: string;
+  }): Promise<{ ok: boolean; reportId?: string; error?: string }> {
+    return this.apiRequest('/api/reports', { method: 'POST', body });
+  }
+}
+
+export const onlineClient = new OnlineClient();

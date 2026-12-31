@@ -228,6 +228,7 @@ export async function renderLobbyView(
   onStartMatch: (payload: StartMatchPayload) => void,
   onGoModels: () => void,
   onResumeSavedMatch?: () => void,
+  onGoOnline?: () => void,
 ): Promise<void> {
   const prefs = loadLobbyPrefs();
   const appearancePrefs = loadTableAppearance();
@@ -1061,17 +1062,21 @@ export async function renderLobbyView(
           </section>
         </div>
 
-        <section class="mp-netplay-teaser">
+        <section class="mp-netplay-teaser is-live">
           <div>
-            <span class="mp-pill">온라인 대전 준비 중</span>
-            <h4>친구와 함께하는 온라인 국표 마작 방</h4>
-            <p class="mp-sub">세션 구조가 분리돼 있어 앞으로 친구 초대 방 만들기 · 빈자리 AI 채우기 · 관전 기능으로 자연스럽게 확장할 수 있어요.</p>
+            <span class="mp-pill">시즌 0 · 온라인 대전 오픈</span>
+            <h4>단위전(5+20초) · 대회전 · 우인전 · 10분 딜레이 관전</h4>
+            <p class="mp-sub">레이팅 기반 단일 매칭, 친구 초대 방 만들기, 빈자리 AI 채우기, 번개맨 자동화료 보호 및 대국 후 온디바이스 AI 패보 복기까지!</p>
           </div>
-          <button class="mp-btn" disabled>방 만들기</button>
+          <button type="button" class="mp-btn mp-btn-primary" id="lobby-go-online-btn">온라인 로비 입장 ▶</button>
         </section>
       </div>
       ${renderDownloadModalHtml(missingIds, installedNeuralCount)}
     `;
+
+    container.querySelector('#lobby-go-online-btn')?.addEventListener('click', () => {
+      onGoOnline?.();
+    });
 
     container.querySelectorAll<HTMLButtonElement>('.mp-len-pill').forEach((btn) => {
       btn.addEventListener('click', () => {
