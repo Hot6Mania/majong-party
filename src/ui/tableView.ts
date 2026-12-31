@@ -603,6 +603,51 @@ export class McrTableViewController {
     const seq = ++this.phaseBannerSeq;
     slot.innerHTML = `
       <div class="mcr-phase-typo is-${kind}" data-pseq="${seq}">
+        <svg class="pt-brush-svg" viewBox="0 0 720 220" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="ptInkG-${seq}" x1="0%" y1="50%" x2="100%" y2="50%">
+              <stop offset="0%" stop-color="#070a12" stop-opacity="0" />
+              <stop offset="16%" stop-color="#080c16" stop-opacity="0.78" />
+              <stop offset="50%" stop-color="#060912" stop-opacity="0.9" />
+              <stop offset="84%" stop-color="#080c16" stop-opacity="0.76" />
+              <stop offset="100%" stop-color="#070a12" stop-opacity="0" />
+            </linearGradient>
+            <filter id="ptInkBlur-${seq}" x="-8%" y="-16%" width="116%" height="132%">
+              <feGaussianBlur stdDeviation="7.5" />
+            </filter>
+          </defs>
+          <!-- Soft sumi-e outer ink mist -->
+          <path
+            d="M 28,116 C 120,44 260,26 376,34 C 504,42 612,56 694,104 C 624,166 502,190 364,186 C 228,182 114,166 28,116 Z"
+            fill="url(#ptInkG-${seq})"
+            filter="url(#ptInkBlur-${seq})"
+            opacity="0.88"
+          />
+          <!-- Main expressive calligraphic brush sweep with organic bristle edges -->
+          <path
+            d="M 46,104 C 138,60 256,50 388,54 C 498,58 594,64 676,94 C 646,108 662,120 638,136 C 556,162 456,168 338,166 C 218,164 128,154 58,134 C 76,122 34,116 46,104 Z"
+            fill="url(#ptInkG-${seq})"
+            filter="url(#ptInkBlur-${seq})"
+            opacity="0.95"
+          />
+          <!-- Dry-brush bristle streaks (갈필) -->
+          <path
+            d="M 74,78 Q 280,58 624,84"
+            stroke="rgba(10,14,24,0.52)"
+            stroke-width="6"
+            stroke-linecap="round"
+            fill="none"
+            filter="url(#ptInkBlur-${seq})"
+          />
+          <path
+            d="M 96,154 Q 360,172 608,144"
+            stroke="rgba(10,14,24,0.48)"
+            stroke-width="5"
+            stroke-linecap="round"
+            fill="none"
+            filter="url(#ptInkBlur-${seq})"
+          />
+        </svg>
         <div class="mcr-phase-pond" aria-hidden="true">
           <span class="pp-ring r1"></span>
           <span class="pp-ring r2"></span>
@@ -610,7 +655,7 @@ export class McrTableViewController {
         <span class="pt-watermark" aria-hidden="true">${esc(watermark)}</span>
         <div class="pt-rule"></div>
         <div class="pt-main">${esc(mainTitle)}</div>
-        <div class="pt-sub">${esc(sub)}</div>
+        <div class="pt-sub"><span>${esc(sub)}</span></div>
       </div>
     `;
   }
