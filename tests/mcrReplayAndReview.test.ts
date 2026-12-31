@@ -103,7 +103,30 @@ describe('Paipu Replay & On-Device MCR AI Review', () => {
     expect(review.totalDecisions).toBeGreaterThan(0);
     expect(review.top1Rate).toBeGreaterThanOrEqual(0);
     expect(review.top1Rate).toBeLessThanOrEqual(100);
+    expect(review.avgProbGap).toBeDefined();
+    expect(review.avgEvLoss).toBeUndefined();
     expect(['S+', 'S', 'A', 'B', 'C', 'D']).toContain(review.grade);
+
+    // Ensure flat/zero-spread EV values never produce misleading "-0.00점" EV loss
+    const flatEvProvider: McrAiDecisionProvider = {
+      async chooseAction(_modelId, ctx) {
+        const res = runHeuristicBot('builtin-tactical', ctx);
+        return {
+          ...res,
+          candidates: res.candidates.map((c) => ({ ...c, ev: 1.5 })),
+        };
+      },
+      dispose() {},
+    };
+    const flatReview = await runMatchAiReview(
+      savedMatch,
+      flatEvProvider,
+      'mars-transformer-ppo',
+      'Mars Transformer PPO',
+      0,
+    );
+    expect(flatReview.avgEvLoss).toBeUndefined();
+    expect(flatReview.decisions.every((d) => d.evLoss === undefined)).toBe(true);
   });
 
   it('refuses heuristic models as real-time AI coach in LocalMcrSession', async () => {

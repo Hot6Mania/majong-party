@@ -9,15 +9,17 @@ export interface ParsedAppRoute {
   tab: AppRouteTab;
   matchId?: string;
   openYakuModal?: boolean;
+  openStudioModal?: boolean;
   isExplicitPath: boolean;
 }
 
-export const ROUTE_TITLES: Record<AppRouteTab | 'yaku', string> = {
+export const ROUTE_TITLES: Record<AppRouteTab | 'yaku' | 'studio', string> = {
   play: '작연 · 국표마작 AI 대국',
   models: '모델 보관함 · 작연',
   history: '대국 기록 · 작연',
   paipu: '패보 복기 · 작연',
   yaku: '역 도감 · 작연',
+  studio: '국면 스튜디오 · 작연',
 };
 
 export function pathForRoute(tab: AppRouteTab, matchId?: string): string {
@@ -52,6 +54,7 @@ export function resolveRouteFromPath(pathname: string, search = ''): ParsedAppRo
   if (norm === '/models') return { tab: 'models', isExplicitPath: true };
   if (norm === '/history') return { tab: 'history', isExplicitPath: true };
   if (norm === '/yaku') return { tab: 'play', openYakuModal: true, isExplicitPath: true };
+  if (norm === '/studio') return { tab: 'play', openStudioModal: true, isExplicitPath: true };
   if (norm === '/paipu' || norm === '/viewer') {
     return { tab: 'paipu', isExplicitPath: true };
   }
@@ -85,7 +88,7 @@ export function syncBrowserUrl(targetPath: string, mode: 'push' | 'replace' = 'p
   }
 }
 
-export function syncDocumentTitle(key: AppRouteTab | 'yaku'): void {
+export function syncDocumentTitle(key: AppRouteTab | 'yaku' | 'studio'): void {
   if (typeof document === 'undefined') return;
   document.title = ROUTE_TITLES[key] || ROUTE_TITLES.play;
 }

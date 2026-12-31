@@ -56,6 +56,7 @@ export interface MatchAiReviewResult {
   blunderCount: number; // bad + critical
   criticalCount: number;
   avgEvLoss?: number;
+  avgProbGap?: number; // 0..100
   grade: 'S+' | 'S' | 'A' | 'B' | 'C' | 'D';
 }
 
@@ -197,8 +198,16 @@ export async function runMatchAiReview(
     const actualProb = actualCand?.prob ?? 0;
     const probGap = Math.max(0, top.prob - actualProb);
 
+    const evVals = cands.map((c) => c.ev).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    const maxEv = evVals.length > 0 ? Math.max(...evVals) : undefined;
+    const minEv = evVals.length > 0 ? Math.min(...evVals) : undefined;
+    const hasMeaningfulEvSpread =
+      maxEv !== undefined && minEv !== undefined && maxEv - minEv >= 0.05;
+    const bestEv = hasMeaningfulEvSpread ? maxEv : undefined;
     const evLoss =
-      top.ev !== undefined && actualCand?.ev !== undefined ? Math.max(0, top.ev - actualCand.ev) : undefined;
+      bestEv !== undefined && actualCand?.ev !== undefined
+        ? Math.max(0, bestEv - actualCand.ev)
+        : undefined;
     const severity = classifySeverity(actualRank, probGap, actualProb, evLoss);
     const explanationKo = buildAutoExplanation(severity, top, actualCand, evLoss);
 
@@ -217,8 +226,8 @@ export async function runMatchAiReview(
       aiTopProb: top.prob,
       probGap,
       evLoss,
-      actualEv: actualCand?.ev,
-      bestEv: top.ev,
+      actualEv: hasMeaningfulEvSpread ? actualCand?.ev : undefined,
+      bestEv,
       actualDealIn: actualCand?.dealInProb,
       bestDealIn: top.dealInProb,
       actualEightFan: actualCand?.eightFanProb,
@@ -245,7 +254,12 @@ export async function runMatchAiReview(
   const blunderRate = n > 0 ? (blunderCnt * 100) / n : 0;
 
   const evLosses = decisions.map((d) => d.evLoss).filter((v): v is number => v !== undefined);
-  const avgEvLoss = evLosses.length > 0 ? evLosses.reduce((s, v) => s + v, 0) / evLosses.length : undefined;
+  const rawAvgEvLoss =
+    evLosses.length > 0 ? evLosses.reduce((s, v) => s + v, 0) / evLosses.length : undefined;
+  const avgEvLoss =
+    rawAvgEvLoss !== undefined && evLosses.some((v) => v >= 0.01) ? rawAvgEvLoss : undefined;
+  const avgProbGap =
+    n > 0 ? (decisions.reduce((s, d) => s + d.probGap, 0) * 100) / n : 0;
 
   return {
     modelId,
@@ -259,6 +273,7 @@ export async function runMatchAiReview(
     blunderCount: blunderCnt,
     criticalCount: criticalCnt,
     avgEvLoss,
+    avgProbGap,
     grade: computeGrade(top1Rate, blunderRate),
   };
 }

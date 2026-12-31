@@ -54,6 +54,7 @@ import {
 } from './mobileViewport.ts';
 import { renderModelsView } from './modelsView.ts';
 import { PaipuViewerController } from './paipuViewerView.ts';
+import { openScenarioStudioModal } from './scenarioStudioModal.ts';
 import { McrTableViewController } from './tableView.ts';
 import { openYakuGuideModal } from './yakuGuideModal.ts';
 
@@ -93,7 +94,7 @@ export class MahjongPartyApp {
     this.activeTab = initRoute.tab === 'paipu' ? 'history' : initRoute.tab;
 
     // Auto-resume an in-progress match ONLY when landing on `/` or `/play`
-    if (initRoute.tab === 'play' && !initRoute.openYakuModal) {
+    if (initRoute.tab === 'play' && !initRoute.openYakuModal && !initRoute.openStudioModal) {
       const savedCp = loadActiveMatchCheckpoint();
       if (savedCp?.inTable) {
         this.restoreFromCheckpoint(savedCp, false);
@@ -103,10 +104,14 @@ export class MahjongPartyApp {
     syncBrowserUrl(
       initRoute.openYakuModal
         ? '/yaku'
-        : pathForRoute(initRoute.tab === 'paipu' ? 'paipu' : this.activeTab, initRoute.matchId),
+        : initRoute.openStudioModal
+          ? '/studio'
+          : pathForRoute(initRoute.tab === 'paipu' ? 'paipu' : this.activeTab, initRoute.matchId),
       'replace',
     );
-    syncDocumentTitle(initRoute.openYakuModal ? 'yaku' : this.activeTab);
+    syncDocumentTitle(
+      initRoute.openYakuModal ? 'yaku' : initRoute.openStudioModal ? 'studio' : this.activeTab,
+    );
 
     window.addEventListener('popstate', () => {
       void this.handlePopState();
@@ -132,12 +137,30 @@ export class MahjongPartyApp {
     this.renderShell();
     void this.renderActiveTab();
 
-    // Handle direct deep-link to `/paipu/<matchId>` or `/yaku`
+    // Handle direct deep-link to `/paipu/<matchId>`, `/yaku`, or `/studio`
     if (initRoute.tab === 'paipu') {
       void this.openPaipuFromDeepLink(initRoute.matchId);
     } else if (initRoute.openYakuModal) {
       this.openYakuModalWithRoute('replace');
+    } else if (initRoute.openStudioModal) {
+      this.openStudioModalWithRoute('replace');
     }
+  }
+
+  private openStudioModalWithRoute(mode: 'push' | 'replace' = 'push'): void {
+    const returnPath = pathForRoute(this.activeTab, this.viewedPaipuRecord?.id);
+    const returnTab = this.activeTab;
+    syncBrowserUrl('/studio', mode);
+    syncDocumentTitle('studio');
+    openScenarioStudioModal({
+      aiProvider: this.aiPool,
+      onClose: () => {
+        if (window.location.pathname.replace(/\/+$/, '').toLowerCase() === '/studio') {
+          syncBrowserUrl(returnPath, 'replace');
+        }
+        syncDocumentTitle(returnTab);
+      },
+    });
   }
 
   private openYakuModalWithRoute(mode: 'push' | 'replace' = 'push'): void {
@@ -169,8 +192,13 @@ export class MahjongPartyApp {
   private async handlePopState(): Promise<void> {
     const route = resolveRouteFromPath(window.location.pathname, window.location.search);
     document.getElementById('mcr-yaku-modal')?.remove();
+    document.getElementById('mp-studio-modal')?.remove();
     if (route.openYakuModal) {
       this.openYakuModalWithRoute('replace');
+      return;
+    }
+    if (route.openStudioModal) {
+      this.openStudioModalWithRoute('replace');
       return;
     }
     if (route.tab === 'paipu') {
@@ -319,6 +347,7 @@ export class MahjongPartyApp {
               <button class="mp-nav-btn ${this.activeTab === 'play' ? 'is-active' : ''}" data-tab="play">AI 대국</button>
               <button class="mp-nav-btn ${this.activeTab === 'models' ? 'is-active' : ''}" data-tab="models">모델 보관함</button>
               <button class="mp-nav-btn ${this.activeTab === 'history' ? 'is-active' : ''}" data-tab="history">대국 기록</button>
+              <button class="mp-nav-btn" id="nav-studio-btn">국면 생성</button>
               <button class="mp-nav-btn" id="nav-yaku-btn">역 도감</button>
             </nav>
             <div class="mp-topbar-right">
@@ -359,6 +388,9 @@ export class MahjongPartyApp {
     });
     this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => {
       b.addEventListener('click', () => this.switchTab(b.dataset.tab as AppTab));
+    });
+    this.root.querySelector('#nav-studio-btn')?.addEventListener('click', () => {
+      this.openStudioModalWithRoute('push');
     });
     this.root.querySelector('#nav-yaku-btn')?.addEventListener('click', () => {
       this.openYakuModalWithRoute('push');

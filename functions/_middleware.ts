@@ -38,6 +38,10 @@ const TAB_META: Record<string, { title: string; description: string }> = {
     title: '역 도감 · 작연 (雀宴 · Mahjong Party)',
     description: '국제 공식 국표마작 81역 점수표·조건·검색 도감',
   },
+  '/studio': {
+    title: '국면 스튜디오 · 작연 (雀宴 · Mahjong Party)',
+    description: '국표마작 국면 자유 편집 · 이어치기 · 다중 AI 모델 비교 · 나니키루 이미지 생성',
+  },
 };
 
 function escHtml(s: string): string {

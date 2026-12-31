@@ -26,7 +26,7 @@ internal object NativeInput {
     private val modelFileName = Regex("[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}")
     private val callback = Regex("(?:onnx|mdl|upd|inst)_[0-9]{1,16}")
     private val filePath = Regex("/[A-Za-z0-9_./-]+")
-    private val routes = setOf("", "/index.html", "/play", "/models", "/history", "/paipu", "/viewer", "/yaku")
+    private val routes = setOf("", "/index.html", "/play", "/models", "/history", "/paipu", "/viewer", "/yaku", "/studio")
     private val paipuRoute = Regex("/paipu/[A-Za-z0-9._-]{1,128}")
 
     fun validCallback(id: String): Boolean = callback.matches(id)
