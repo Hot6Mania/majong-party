@@ -63,6 +63,23 @@ export function openModelDetailModal(
 
     const isNeural = entry.engine !== 'heuristic' && entry.engine !== 'botzone_bridge';
 
+    const bm = entry.benchmarkStats;
+    const benchmarkHtml = bm
+      ? `
+      <div class="mdm-section mdm-bench-card">
+        <div class="mdm-sec-head">
+          <h4>9,240국 복식 리그 실측 성적표</h4>
+          <span class="mdm-chip is-accent">7종 중 #${bm.rank} · 16국 일장전 ${bm.avgMp.toFixed(2)} MP</span>
+        </div>
+        <div class="mdm-bench-grid">
+          <div class="mdm-bench-cell"><span>일장전 평균 MP</span><strong class="${bm.avgMp >= 1.75 ? 'is-pos' : 'is-neg'}">${bm.avgMp.toFixed(2)}</strong><small>4·2·1·0 기준 1.75</small></div>
+          <div class="mdm-bench-cell"><span>Plackett-Luce Elo</span><strong>${bm.elo}</strong><small>1위율 ${bm.firstRatePct}%</small></div>
+          <div class="mdm-bench-cell"><span>화료율 / 방총률</span><strong>${bm.winRatePct.toFixed(1)}% / ${bm.dealInRatePct.toFixed(1)}%</strong><small>평균 역점 ${bm.avgPureFan.toFixed(1)}점</small></div>
+          <div class="mdm-bench-cell"><span>후로국 / 1:3 상성</span><strong>${bm.meldRatePct.toFixed(1)}%</strong><small class="${bm.h2h1v3AvgPts >= 0 ? 'is-pos' : 'is-neg'}">1:3 ${bm.h2h1v3AvgPts >= 0 ? `+${bm.h2h1v3AvgPts.toFixed(2)}` : bm.h2h1v3AvgPts.toFixed(2)}점/국</small></div>
+        </div>
+      </div>`
+      : '';
+
     const easyTabHtml = `
       <div class="mdm-hero">
         <div class="mdm-style-tag">${esc(entry.styleTag)}</div>
@@ -73,6 +90,8 @@ export function openModelDetailModal(
           <span class="mdm-chip">라이선스: ${esc(entry.license)}</span>
         </div>
       </div>
+
+      ${benchmarkHtml}
 
       <div class="mdm-section">
         <h4>핵심 강점</h4>

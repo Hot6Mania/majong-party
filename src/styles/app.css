@@ -13998,6 +13998,63 @@ html[data-theme='light'] .mdm-caveat strong {
   }
 }
 
+/* Empirical 9,240-round Benchmark Card inside AI Model Detail Modal */
+.mdm-bench-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mdm-bench-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.mdm-bench-cell span {
+  font-size: 11px;
+  color: var(--text-sub);
+}
+
+.mdm-bench-cell strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.mdm-bench-cell small {
+  font-size: 10.5px;
+  color: var(--text-sub);
+}
+
+.mdm-bench-cell .is-pos {
+  color: #4ade80;
+}
+
+.mdm-bench-cell .is-neg {
+  color: #f87171;
+}
+
+[data-theme='light'] .mdm-bench-cell .is-pos {
+  color: #15803d;
+}
+
+[data-theme='light'] .mdm-bench-cell .is-neg {
+  color: #dc2626;
+}
+
+@media (max-width: 640px) {
+  .mdm-bench-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* ==========================================================================
    Topbar Zoom Stepper, Fullscreen Button, PWA Pull-to-Refresh, Settings Tab
    ========================================================================== */
