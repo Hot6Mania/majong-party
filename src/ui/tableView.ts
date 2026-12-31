@@ -372,7 +372,15 @@ export class McrTableViewController {
             loserRiverIdx,
             isRobbingKong: Boolean(settle?.isRobbingKong),
             winnerHandLen,
+            winningTile: settle?.winningTile,
           });
+          if (kind === 'ron') {
+            // Crisp tile-slam clack right as the stolen Ron tile lands in the winner's hand (~610ms)
+            setTimeout(() => {
+              if (!this.lastSnap || this.lastSnap.roundIndex !== snap.roundIndex) return;
+              playAudio.playDiscard();
+            }, 610);
+          }
           this.triggerCallShout(kind === 'tsumo' ? '쯔모' : '론', 'win', pos, kind);
 
           // MCR 3.6.8(2): reveal any concealed Ankan (암공) with crisp flip choreography on Hu
@@ -1000,6 +1008,30 @@ export class McrTableViewController {
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
+
+    // 2D Ron Claim Tile Flight: physically carry the winning tile from loser's river -> winner's hand!
+    const winTileId = this.lastSnap?.settlement?.winningTile;
+    if (isRon && winTileId !== undefined && winTileId >= 0) {
+      const targetEl =
+        pos === 'bottom'
+          ? this.container.querySelector<HTMLElement>('.self-hand-strip .hand-tile-btn:last-child')
+          : this.container.querySelector<HTMLElement>('[data-tsumo-win-tile="1"]');
+      const slot = this.fxPortalHost?.querySelector<HTMLElement>('#mcr-fx-shout-slot');
+      if (slot && targetEl) {
+        const tr = targetEl.getBoundingClientRect();
+        const tx = Math.max(20, Math.min(w - 20, tr.left + tr.width * 0.5 - rect.left));
+        const ty = Math.max(20, Math.min(h - 20, tr.top + tr.height * 0.5 - rect.top));
+        const flyer = document.createElement('div');
+        flyer.className = 'mcr-2d-ron-flight';
+        flyer.innerHTML = renderTileSvg(winTileId, 'ml', 'is-win-tile');
+        flyer.style.left = `${ox}px`;
+        flyer.style.top = `${oy}px`;
+        flyer.style.setProperty('--rf-dx', `${tx - ox}px`);
+        flyer.style.setProperty('--rf-dy', `${ty - oy}px`);
+        slot.appendChild(flyer);
+        setTimeout(() => flyer.remove(), 760);
+      }
+    }
   }
 
   private startSettlementYakuReveal(snap: McrTableSnapshot): void {

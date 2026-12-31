@@ -674,9 +674,10 @@ function drawLaidTile3D(
     dim?: boolean;
     highlight?: 'none' | 'last' | 'flower' | 'win' | 'same';
     jitterDeg?: number;
+    noShadow?: boolean;
   },
 ): void {
-  const { cx, cy, zBase, wx, wy, tz, code, rotQuarter, isBack, dim, highlight } = opts;
+  const { cx, cy, zBase, wx, wy, tz, code, rotQuarter, isBack, dim, highlight, noShadow } = opts;
   const hx = wx * 0.5;
   const hy = wy * 0.5;
   const zMid = zBase + tz * 0.42;
@@ -688,18 +689,20 @@ function drawLaidTile3D(
   const pt = (lx: number, ly: number, z: number) =>
     projectWithBasis(b, cx + lx * ca - ly * sa, cy + lx * sa + ly * ca, z);
 
-  // 1. Grounded contact shadow
-  const shOff = zBase > 2 ? zBase * 0.16 : 3.2;
-  drawRoundedQuadPath(
-    ctx,
-    pt(-hx - 1.2, -hy - 0.8, 0),
-    pt(hx + 2.2, -hy - 0.8, 0),
-    pt(hx + 2.2, hy + shOff, 0),
-    pt(-hx - 1.2, hy + shOff, 0),
-    0.16,
-  );
-  ctx.fillStyle = zBase > 2 ? 'rgba(28, 20, 10, 0.22)' : 'rgba(34, 24, 12, 0.26)';
-  ctx.fill();
+  // 1. Grounded contact shadow (skipped for offscreen ghost composites so zero dark bleed!)
+  if (!noShadow) {
+    const shOff = zBase > 2 ? zBase * 0.16 : 3.2;
+    drawRoundedQuadPath(
+      ctx,
+      pt(-hx - 1.2, -hy - 0.8, 0),
+      pt(hx + 2.2, -hy - 0.8, 0),
+      pt(hx + 2.2, hy + shOff, 0),
+      pt(-hx - 1.2, hy + shOff, 0),
+      0.16,
+    );
+    ctx.fillStyle = zBase > 2 ? 'rgba(28, 20, 10, 0.22)' : 'rgba(34, 24, 12, 0.26)';
+    ctx.fill();
+  }
 
   const vis = getVisibleVerticalFaces(cam, cx, cy);
   const bTL = pt(-hx, -hy, zBase), bTR = pt(hx, -hy, zBase), bBR = pt(hx, hy, zBase), bBL = pt(-hx, hy, zBase);
@@ -1192,19 +1195,43 @@ function drawRiverForSeat(
   dir: SeatDir,
   showTsumogiri: boolean,
   highlightTileId: number | null,
-  ronWinTarget: { dir: SeatDir; riverIdx: number } | null,
+  ronGhostInfo: {
+    loserSeat: number;
+    showAsGhost: boolean;
+    drawGhost: (tileOpts: Parameters<typeof drawLaidTile3D>[4]) => void;
+  } | null,
 ): void {
   if (!st.river.length) return;
   const rotQ = dir === 'bottom' ? 0 : dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
   const isVertWorld = dir === 'bottom' || dir === 'top';
 
-  const items: Array<{ idx: number; x: number; y: number; tile: number; tsumogiri: boolean; claimed: boolean; isLast: boolean; isRonWin: boolean }> = [];
+  const items: Array<{
+    idx: number;
+    x: number;
+    y: number;
+    tile: number;
+    tsumogiri: boolean;
+    claimed: boolean;
+    isLast: boolean;
+    isRonTile: boolean;
+  }> = [];
   for (let i = 0; i < st.river.length; i++) {
     const rv = st.river[i];
     const wPos = getRiverTileWorldPos(dir, i);
-    const isRonWin = Boolean(ronWinTarget && ronWinTarget.dir === dir && ronWinTarget.riverIdx === i);
+    const isRonTile = Boolean(
+      ronGhostInfo && ronGhostInfo.loserSeat === st.seat && i === st.river.length - 1,
+    );
     const isLast = snap.lastDiscarder === st.seat && i === st.river.length - 1 && !rv.claimed;
-    items.push({ idx: i, x: wPos.x, y: wPos.y, tile: rv.tile, tsumogiri: Boolean(rv.tsumogiri), claimed: Boolean(rv.claimed), isLast, isRonWin });
+    items.push({
+      idx: i,
+      x: wPos.x,
+      y: wPos.y,
+      tile: rv.tile,
+      tsumogiri: Boolean(rv.tsumogiri),
+      claimed: Boolean(rv.claimed),
+      isLast,
+      isRonTile,
+    });
   }
 
   items.sort((a, c) => {
@@ -1214,18 +1241,36 @@ function drawRiverForSeat(
 
   for (const it of items) {
     const isSame = highlightTileId !== null && it.tile === highlightTileId;
+    if (it.isRonTile && ronGhostInfo?.showAsGhost) {
+      // Offscreen-composited uniform translucent ghost tile (ZERO internal 3D polygon/skeleton bleed!)
+      ronGhostInfo.drawGhost({
+        cx: it.x,
+        cy: it.y,
+        zBase: 0,
+        wx: isVertWorld ? 34 : 42.5,
+        wy: isVertWorld ? 42.5 : 34,
+        tz: 18,
+        code: tileIdToCode(it.tile),
+        rotQuarter: rotQ,
+        dim: false,
+        highlight: 'win',
+        jitterDeg: 0,
+        noShadow: true,
+      });
+      continue;
+    }
     drawLaidTile3D(ctx, cam, b, backPal, {
       cx: it.x,
       cy: it.y,
-      zBase: it.isRonWin ? 2.5 : 0,
+      zBase: it.isRonTile ? 3 : 0,
       wx: isVertWorld ? 34 : 42.5,
       wy: isVertWorld ? 42.5 : 34,
       tz: 18,
       code: tileIdToCode(it.tile),
       rotQuarter: rotQ,
-      dim: !it.isRonWin && ((showTsumogiri && it.tsumogiri) || it.claimed),
-      highlight: it.isRonWin ? 'win' : isSame ? 'same' : it.isLast ? 'last' : 'none',
-      jitterDeg: it.isRonWin ? 0 : (((it.idx * 7) % 5) - 2) * 0.28,
+      dim: !it.isRonTile && ((showTsumogiri && it.tsumogiri) || it.claimed),
+      highlight: it.isRonTile ? 'win' : isSame ? 'same' : it.isLast ? 'last' : 'none',
+      jitterDeg: it.isRonTile ? 0 : (((it.idx * 7) % 5) - 2) * 0.28,
     });
   }
 }
@@ -1462,6 +1507,7 @@ function drawHandForSeat(
   snap: McrTableSnapshot,
   st: SeatSnapshot,
   dir: SeatDir,
+  hideWinnerTile = false,
 ): void {
   if (dir === 'bottom') return; // Self hand is rendered as crisp interactive foreground tiles!
   const step = 29.2;
@@ -1476,12 +1522,14 @@ function drawHandForSeat(
     const ordered = isWinner
       ? orderRevealedHandWithWinTile(st.hand, snap.settlement?.winningTile)
       : { tiles: st.hand, winIdx: -1 };
-    const items = ordered.tiles.map((t, i) => {
-      const isWin = i === ordered.winIdx;
-      const lx = leftAnchor + i * step + (isWin ? 12 : 0);
-      const w = seatToWorld(dir, lx, ly);
-      return { x: w.x, y: w.y, tile: t, isWin };
-    });
+    const items = ordered.tiles
+      .map((t, i) => {
+        const isWin = i === ordered.winIdx;
+        const lx = leftAnchor + i * step + (isWin ? 12 : 0);
+        const w = seatToWorld(dir, lx, ly);
+        return { x: w.x, y: w.y, tile: t, isWin };
+      })
+      .filter((it) => !(hideWinnerTile && it.isWin));
     items.sort((a, c) => (Math.abs(a.y - c.y) > 4 ? a.y - c.y : Math.abs(c.x) - Math.abs(a.x)));
     for (const it of items) {
       drawLaidTile3D(ctx, cam, b, backPal, {
@@ -1740,6 +1788,7 @@ export interface HoraFxOriginOptions {
   loserRiverIdx?: number;
   isRobbingKong?: boolean;
   winnerHandLen?: number;
+  winningTile?: number;
 }
 
 export class McrTable3DRenderer {
@@ -1762,6 +1811,20 @@ export class McrTable3DRenderer {
     startedAt: number;
     ronWinTarget?: { dir: SeatDir; riverIdx: number };
   } | null = null;
+  private ronClaimFlight: {
+    fromDir: SeatDir;
+    toDir: SeatDir;
+    fromX: number;
+    fromY: number;
+    toX: number;
+    toY: number;
+    tile: number;
+    startedAt: number;
+    takeoffDelayMs: number;
+    flightDurationMs: number;
+    landRingFired: boolean;
+  } | null = null;
+  private ghostScratchCanvas: HTMLCanvasElement | null = null;
   private ankanRevealAnim: { startedAt: number; durationMs: number } | null = null;
   private flightAnim: {
     dir: SeatDir;
@@ -1863,8 +1926,10 @@ export class McrTable3DRenderer {
   triggerHoraFx(kind: 'tsumo' | 'ron' = 'tsumo', seatRel = 0, opts?: HoraFxOriginOptions): void {
     const dirs: SeatDir[] = ['bottom', 'right', 'top', 'left'];
     const winDir = dirs[((seatRel % 4) + 4) % 4];
-    let origin = getWinningHandTileWorldPos(winDir, opts?.winnerHandLen ?? 14);
+    const winTargetPos = getWinningHandTileWorldPos(winDir, opts?.winnerHandLen ?? 14);
+    let origin = winTargetPos;
     let ronWinTarget: { dir: SeatDir; riverIdx: number } | undefined;
+    this.ronClaimFlight = null;
 
     if (kind === 'ron' && opts?.loserSeatRel !== undefined) {
       const loserDir = dirs[((opts.loserSeatRel % 4) + 4) % 4];
@@ -1875,6 +1940,22 @@ export class McrTable3DRenderer {
         ronWinTarget = { dir: loserDir, riverIdx: opts.loserRiverIdx };
       } else {
         origin = seatToWorld(loserDir, 0, 155);
+      }
+
+      if (opts.winningTile !== undefined && opts.winningTile >= 0) {
+        this.ronClaimFlight = {
+          fromDir: loserDir,
+          toDir: winDir,
+          fromX: origin.x,
+          fromY: origin.y,
+          toX: winTargetPos.x,
+          toY: winTargetPos.y,
+          tile: opts.winningTile,
+          startedAt: performance.now(),
+          takeoffDelayMs: 240,
+          flightDurationMs: 370,
+          landRingFired: false,
+        };
       }
     }
 
@@ -2376,14 +2457,117 @@ export class McrTable3DRenderer {
     if (ankanRevealElapsed !== null) keepAnimating = true;
     else this.ankanRevealAnim = null;
 
-    const ronWinTarget = this.horaFx?.ronWinTarget ?? null;
+    // Track active Ron Claim Flight (winning tile physically taken from loser's river -> winner's hand!)
+    const ronFlight = this.ronClaimFlight;
+    const ronElapsed = ronFlight ? now - ronFlight.startedAt : 99999;
+    const ronTotalMs = ronFlight ? ronFlight.takeoffDelayMs + ronFlight.flightDurationMs : 0;
+    const ronStillPending = Boolean(ronFlight && ronElapsed < ronTotalMs);
+    const ronInAir = Boolean(ronFlight && ronElapsed >= ronFlight.takeoffDelayMs && ronElapsed < ronTotalMs);
+    if (ronFlight && ronElapsed >= ronTotalMs) {
+      if (!ronFlight.landRingFired) {
+        ronFlight.landRingFired = true;
+        this.slamRing = {
+          x: ronFlight.toX,
+          y: ronFlight.toY,
+          color: '251, 191, 36',
+          startedAt: now,
+          durationMs: 620,
+        };
+      }
+      if (ronElapsed > ronTotalMs + 140) {
+        this.ronClaimFlight = null;
+      }
+    }
+    if (ronStillPending) keepAnimating = true;
+
+    // Determine whether the loser's discarded winning tile should render as a clean offscreen-composited ghost
+    const isRonSettlement = Boolean(
+      (snap.phase === 'round_end' || snap.phase === 'match_end') &&
+        snap.settlement?.kind === 'hu' &&
+        !snap.settlement.isTsumo &&
+        !snap.settlement.isRobbingKong &&
+        snap.settlement.loserSeat !== undefined,
+    );
+    const showRonAsGhost = isRonSettlement && (!ronFlight || ronElapsed >= ronFlight.takeoffDelayMs);
+
+    const drawOffscreenGhostTile = (tileOpts: Parameters<typeof drawLaidTile3D>[4]) => {
+      // Render 3D tile at 100% OPAQUE onto a scratch canvas first so internal 3D polygon edges ("골자")
+      // completely occlude each other, then composite once onto the tabletop at 0.36 alpha!
+      if (!this.ghostScratchCanvas) {
+        this.ghostScratchCanvas = document.createElement('canvas');
+      }
+      const sc = this.ghostScratchCanvas;
+      if (sc.width !== w || sc.height !== h) {
+        sc.width = w;
+        sc.height = h;
+      }
+      const sCtx = sc.getContext('2d');
+      if (!sCtx) return;
+
+      const centerP = projectWithBasis(b, tileOpts.cx, tileOpts.cy, 9);
+      const pad = 92;
+      const sx0 = Math.max(0, Math.floor(centerP.sx - pad));
+      const sy0 = Math.max(0, Math.floor(centerP.sy - pad));
+      const sw = Math.min(cssW - sx0, pad * 2);
+      const sh = Math.min(cssH - sy0, pad * 2);
+      if (sw <= 2 || sh <= 2) return;
+
+      // Subtle dashed amber-crimson footprint outline on the felt where the tile was taken from
+      const hx = tileOpts.wx * 0.5;
+      const hy = tileOpts.wy * 0.5;
+      ctx.save();
+      drawRoundedQuadPath(
+        ctx,
+        projectWithBasis(b, tileOpts.cx - hx, tileOpts.cy - hy, 1.5),
+        projectWithBasis(b, tileOpts.cx + hx, tileOpts.cy - hy, 1.5),
+        projectWithBasis(b, tileOpts.cx + hx, tileOpts.cy + hy, 1.5),
+        projectWithBasis(b, tileOpts.cx - hx, tileOpts.cy + hy, 1.5),
+        0.14,
+      );
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.12)';
+      ctx.fill();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+
+      sCtx.save();
+      sCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      sCtx.clearRect(sx0, sy0, sw, sh);
+      drawLaidTile3D(sCtx, cam, b, this.backTheme, tileOpts);
+      sCtx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = 0.36;
+      ctx.drawImage(
+        sc,
+        sx0 * dpr,
+        sy0 * dpr,
+        sw * dpr,
+        sh * dpr,
+        sx0,
+        sy0,
+        sw,
+        sh,
+      );
+      ctx.restore();
+    };
+
+    const ronGhostInfo = isRonSettlement
+      ? {
+          loserSeat: snap.settlement!.loserSeat!,
+          showAsGhost: showRonAsGhost,
+          drawGhost: drawOffscreenGhostTile,
+        }
+      : null;
 
     const drawRiverMaybeSkip = (st: SeatSnapshot, dir: SeatDir) => {
       if (activeFlight && activeFlight.dir === dir && st.river.length - 1 === activeFlight.riverIdx) {
         const trimmed: SeatSnapshot = { ...st, river: st.river.slice(0, -1) };
-        drawRiverForSeat(ctx, cam, b, this.backTheme, snap, trimmed, dir, tsumoDim, hi, ronWinTarget);
+        drawRiverForSeat(ctx, cam, b, this.backTheme, snap, trimmed, dir, tsumoDim, hi, ronGhostInfo);
       } else {
-        drawRiverForSeat(ctx, cam, b, this.backTheme, snap, st, dir, tsumoDim, hi, ronWinTarget);
+        drawRiverForSeat(ctx, cam, b, this.backTheme, snap, st, dir, tsumoDim, hi, ronGhostInfo);
       }
     };
 
@@ -2401,11 +2585,12 @@ export class McrTable3DRenderer {
       }
     };
 
-    drawHandForSeat(ctx, cam, b, this.backTheme, snap, top, 'top');
+    const hideWinDir = ronStillPending && ronFlight ? ronFlight.toDir : null;
+    drawHandForSeat(ctx, cam, b, this.backTheme, snap, top, 'top', hideWinDir === 'top');
     drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, top, 'top', hi, ankanRevealElapsed);
     drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, right, 'right', hi, ankanRevealElapsed);
-    drawHandForSeat(ctx, cam, b, this.backTheme, snap, left, 'left');
-    drawHandForSeat(ctx, cam, b, this.backTheme, snap, right, 'right');
+    drawHandForSeat(ctx, cam, b, this.backTheme, snap, left, 'left', hideWinDir === 'left');
+    drawHandForSeat(ctx, cam, b, this.backTheme, snap, right, 'right', hideWinDir === 'right');
 
     drawRiverMaybeSkip(top, 'top');
     drawFlowersMaybeSkip(top, 'top');
@@ -2792,6 +2977,64 @@ export class McrTable3DRenderer {
       }
     }
 
+    // 7. 3D Ron Claim Flight: Winning tile physically lifts off loser's river -> arcs into winner's hand!
+    if (ronInAir && ronFlight) {
+      keepAnimating = true;
+      const ft = Math.max(0, Math.min(1, (ronElapsed - ronFlight.takeoffDelayMs) / ronFlight.flightDurationMs));
+      const ease = 1 - Math.pow(1 - ft, 2.4);
+      const cx = ronFlight.fromX + (ronFlight.toX - ronFlight.fromX) * ease;
+      const cy = ronFlight.fromY + (ronFlight.toY - ronFlight.fromY) * ease;
+      const arcZ = 4 + Math.sin(ft * Math.PI) * 76;
+
+      // Luminous golden-crimson arc trail behind the claimed Ron tile
+      ctx.save();
+      const trailSteps = 10;
+      const trailPts: ProjectedPoint[] = [];
+      for (let ti = 0; ti <= trailSteps; ti++) {
+        const subT = Math.max(0, ft - (ti / trailSteps) * 0.34);
+        const subEase = 1 - Math.pow(1 - subT, 2.4);
+        const tx = ronFlight.fromX + (ronFlight.toX - ronFlight.fromX) * subEase;
+        const ty = ronFlight.fromY + (ronFlight.toY - ronFlight.fromY) * subEase;
+        const tz = 14 + Math.sin(subT * Math.PI) * 76;
+        trailPts.push(projectWithBasis(b, tx, ty, tz));
+      }
+      if (trailPts.length >= 2) {
+        const headP = trailPts[0];
+        const tailP = trailPts[trailPts.length - 1];
+        const tg = ctx.createLinearGradient(headP.sx, headP.sy, tailP.sx, tailP.sy);
+        tg.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
+        tg.addColorStop(0.45, 'rgba(251, 146, 60, 0.62)');
+        tg.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.strokeStyle = tg;
+        ctx.lineWidth = 6.5;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        trailPts.forEach((p, idx) => {
+          if (idx === 0) ctx.moveTo(p.sx, p.sy);
+          else ctx.lineTo(p.sx, p.sy);
+        });
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const useToDir = ft > 0.45 ? ronFlight.toDir : ronFlight.fromDir;
+      const rotQ = useToDir === 'bottom' ? 0 : useToDir === 'right' ? 3 : useToDir === 'top' ? 2 : 1;
+      const isVert = useToDir === 'bottom' || useToDir === 'top';
+      drawLaidTile3D(ctx, cam, b, this.backTheme, {
+        cx,
+        cy,
+        zBase: arcZ,
+        wx: isVert ? 33 : 42,
+        wy: isVert ? 42 : 33,
+        tz: 18,
+        code: tileIdToCode(ronFlight.tile),
+        rotQuarter: rotQ,
+        highlight: 'win',
+        jitterDeg: Math.sin(ft * Math.PI) * 9,
+      });
+    }
+
     if (keepAnimating) this.scheduleFrame();
 
     ctx.restore();
@@ -2805,5 +3048,6 @@ export class McrTable3DRenderer {
     texListeners.delete(this.onTexLoaded);
     this.cachedBackdropCanvas = null;
     this.cachedConsoleTex = null;
+    this.ghostScratchCanvas = null;
   }
 }

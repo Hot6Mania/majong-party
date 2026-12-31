@@ -290,7 +290,7 @@ function renderRiver2D(
           const isSame = hiTile !== null && rv.tile === hiTile;
           const cls = [
             showTsumo && rv.tsumogiri && !isRonTile ? 'is-tsumogiri' : '',
-            isRonTile ? 'is-ron-win-tile' : isLast ? 'is-last-discard' : '',
+            isRonTile ? 'is-ron-claimed-ghost' : isLast ? 'is-last-discard' : '',
             isSame ? 'is-play-same-hi' : '',
           ]
             .filter(Boolean)

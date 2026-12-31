@@ -2424,6 +2424,48 @@ body.is-in-table {
   z-index: 4;
 }
 
+/* Uniform translucent ghost marker left in loser's river after Ron claim (zero internal seam bleed!) */
+.mj-tile.is-ron-claimed-ghost {
+  opacity: 0.36;
+  outline: 1.5px dashed rgba(251, 191, 36, 0.88);
+  outline-offset: 1px;
+  filter: saturate(0.75);
+}
+
+@keyframes mcr2dRonClaimFlight {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.05);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.22);
+    filter: drop-shadow(0 0 14px rgba(251, 191, 36, 0.92));
+  }
+  58% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--rf-dx, 0px) * 0.56), calc(-50% + var(--rf-dy, 0px) * 0.56 - 34px)) scale(1.3);
+    filter: drop-shadow(0 12px 20px rgba(239, 68, 68, 0.65));
+  }
+  92% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--rf-dx, 0px)), calc(-50% + var(--rf-dy, 0px))) scale(1.08);
+    filter: drop-shadow(0 0 16px rgba(253, 224, 71, 0.95));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--rf-dx, 0px)), calc(-50% + var(--rf-dy, 0px))) scale(1);
+  }
+}
+
+.mcr-2d-ron-flight {
+  position: absolute;
+  z-index: 32;
+  pointer-events: none;
+  opacity: 0;
+  animation: mcr2dRonClaimFlight 0.42s cubic-bezier(0.22, 0.9, 0.3, 1) 0.22s forwards;
+}
+
 /* paipu-review Meld Blocks (sideways called tile, stacked Shominkan, & MCR Ankan flip-open reveal) */
 .mcr-meld-group,
 .mcr-flower-tray {
@@ -3303,14 +3345,16 @@ body.is-in-table {
   min-width: 58px;
   height: 30px;
   padding: 0 12px;
-  border-radius: 3px;
+  border-radius: 5px;
   border: 1px solid rgba(255, 224, 140, 0.55);
   background: linear-gradient(180deg, #f0b24d 0%, #d8902a 100%);
   color: #161008;
-  font-family: 'Noto Serif KR', 'Batang', serif;
-  font-weight: 900;
-  font-size: 14px;
-  letter-spacing: 0.02em;
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   box-shadow: inset 0 1px 0 rgba(255, 250, 220, 0.45);
 }
 
@@ -3334,24 +3378,39 @@ body.is-in-table {
 }
 
 .rv-ms-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   background: transparent;
   border: 0;
-  color: #eca73d;
-  font-size: 18px;
-  line-height: 1;
-  padding: 4px 5px;
+  border-radius: 5px;
+  color: #f0b24d;
+  padding: 0;
   cursor: pointer;
-  transition: color 0.12s, transform 0.1s;
+  transition: color 0.12s, background 0.12s, transform 0.1s;
+}
+
+.rv-ms-icon svg {
+  width: 17px;
+  height: 17px;
+  display: block;
 }
 
 .rv-ms-icon:hover {
-  color: #ffe28a;
-  transform: scale(1.14);
+  color: #ffe599;
+  background: rgba(240, 178, 77, 0.14);
+  transform: scale(1.1);
 }
 
 .rv-ms-play {
-  font-size: 19px;
-  min-width: 28px;
+  width: 30px;
+}
+
+.rv-ms-play svg {
+  width: 18px;
+  height: 18px;
 }
 
 .rv-round-picker {

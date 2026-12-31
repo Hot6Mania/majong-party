@@ -374,7 +374,11 @@ export class PaipuViewerController {
         loserRiverIdx,
         isRobbingKong: Boolean(settle?.isRobbingKong),
         winnerHandLen,
+        winningTile: settle?.winningTile,
       });
+      if (kind === 'ron') {
+        setTimeout(() => playAudio.playDiscard(), 610);
+      }
       if (snap.seats.some((st) => st.melds.some((m) => m.type === 'ankan'))) {
         setTimeout(() => {
           this.renderer3d?.triggerAnkanRevealFx();
@@ -843,7 +847,16 @@ export class PaipuViewerController {
         </div>`
       : '';
 
-    // Bottom floating toolbar matching screenshot 115354.png + diamond toggle matching screenshot 115359.png
+    // Crisp vector SVG icons for the floating replay toolbar (no mismatched OS emojis!)
+    const svgPrevRound = `<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="3.5" width="2.2" height="11" rx="0.8" fill="currentColor"/><path d="M14.5 4.2L6.2 9l8.3 4.8V4.2z" fill="currentColor"/></svg>`;
+    const svgNextRound = `<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="13.3" y="3.5" width="2.2" height="11" rx="0.8" fill="currentColor"/><path d="M3.5 4.2L11.8 9l-8.3 4.8V4.2z" fill="currentColor"/></svg>`;
+    const svgPrevTurn = `<svg viewBox="0 0 20 18" aria-hidden="true"><path d="M9.6 4.2L3 9l6.6 4.8V4.2zm7.4 0L10.4 9l6.6 4.8V4.2z" fill="currentColor"/></svg>`;
+    const svgNextTurn = `<svg viewBox="0 0 20 18" aria-hidden="true"><path d="M3 4.2L9.6 9 3 13.8V4.2zm7.4 0L17 9l-6.6 4.8V4.2z" fill="currentColor"/></svg>`;
+    const svgPrevStep = `<svg viewBox="0 0 16 18" aria-hidden="true"><path d="M11.6 3.8L4.2 9l7.4 5.2V3.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+    const svgNextStep = `<svg viewBox="0 0 16 18" aria-hidden="true"><path d="M4.4 3.8L11.8 9l-7.4 5.2V3.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+    const svgPlay = `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M5 3.6L14.5 9 5 14.4V3.6z" fill="currentColor"/></svg>`;
+    const svgPause = `<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="4.5" y="3.5" width="3.2" height="11" rx="1" fill="currentColor"/><rect x="10.3" y="3.5" width="3.2" height="11" rx="1" fill="currentColor"/></svg>`;
+
     const replayToolbarHtml = this.toolbarOpen
       ? `
         <div class="rv-ms-toolbar-wrap">
@@ -851,17 +864,17 @@ export class PaipuViewerController {
           <div class="rv-ms-toolbar">
             <button class="rv-ms-gold-btn ${this.showWallOpen ? 'is-active' : ''}" id="rv-wall-btn" title="패산 및 전 좌석 손패 공개 전환">패산</button>
             <span class="rv-ms-sep"></span>
-            <button class="rv-ms-icon" id="rv-prev-round" title="이전 국">⏮</button>
+            <button class="rv-ms-icon" id="rv-prev-round" title="이전 국" aria-label="이전 국">${svgPrevRound}</button>
             <button class="rv-ms-gold-btn rv-ms-round-btn" id="rv-round-btn">${roundLabelKo}</button>
-            <button class="rv-ms-icon" id="rv-next-round" title="다음 국">⏭</button>
+            <button class="rv-ms-icon" id="rv-next-round" title="다음 국" aria-label="다음 국">${svgNextRound}</button>
             <span class="rv-ms-sep"></span>
-            <button class="rv-ms-icon" id="rv-prev-turn" title="이전 순">⏪</button>
+            <button class="rv-ms-icon" id="rv-prev-turn" title="이전 순" aria-label="이전 순">${svgPrevTurn}</button>
             <span class="rv-ms-gold-pill">${frame.turnNumber}순</span>
-            <button class="rv-ms-icon" id="rv-next-turn" title="다음 순">⏩</button>
+            <button class="rv-ms-icon" id="rv-next-turn" title="다음 순" aria-label="다음 순">${svgNextTurn}</button>
             <span class="rv-ms-sep"></span>
-            <button class="rv-ms-icon" id="rv-prev-step" title="이전 수">◁</button>
-            <button class="rv-ms-icon rv-ms-play" id="rv-play-btn" title="자동 재생">${this.playing ? '⏸' : '▶'}</button>
-            <button class="rv-ms-icon" id="rv-next-step" title="다음 수">▷</button>
+            <button class="rv-ms-icon" id="rv-prev-step" title="이전 수" aria-label="이전 수">${svgPrevStep}</button>
+            <button class="rv-ms-icon rv-ms-play" id="rv-play-btn" title="${this.playing ? '일시 정지' : '자동 재생'}" aria-label="${this.playing ? '일시 정지' : '자동 재생'}">${this.playing ? svgPause : svgPlay}</button>
+            <button class="rv-ms-icon" id="rv-next-step" title="다음 수" aria-label="다음 수">${svgNextStep}</button>
           </div>
         </div>
       `
