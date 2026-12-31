@@ -7,7 +7,13 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import {
+  brotliCompressSync,
+  brotliDecompressSync,
+  constants as zlibConstants,
+  gunzipSync,
+  gzipSync,
+} from 'node:zlib';
 import type { MatchLength, McrPlayerConfig, McrRoundHistoryRecord } from '../../../src/mcr/mcrGame.ts';
 import type { OnlinePaipuDetailResponse, OnlinePaipuSummary } from '../../../src/online/protocol.ts';
 import { CURRENT_SEASON } from '../../../src/online/tierMeta.ts';
@@ -333,6 +339,259 @@ export class OnlineDatabase {
       botzoneJsonl,
       ratingChanges,
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cross-Device Extreme-Compressed Cloud Sync (MCRZ1 + Brotli-11)
+  // ---------------------------------------------------------------------------
+
+  getCloudState(userId: string): {
+    state: Record<string, unknown> | null;
+    updatedAt: number;
+    rawBytes: number;
+    compressedBytes: number;
+  } {
+    const row = this.db
+      .prepare(
+        'SELECT state_brotli, raw_bytes, compressed_bytes, updated_at FROM user_cloud_state WHERE user_id = ?',
+      )
+      .get(userId) as
+      | {
+          state_brotli: Uint8Array;
+          raw_bytes: number;
+          compressed_bytes: number;
+          updated_at: number;
+        }
+      | undefined;
+    if (!row) return { state: null, updatedAt: 0, rawBytes: 0, compressedBytes: 0 };
+    try {
+      const json = brotliDecompressSync(Buffer.from(row.state_brotli)).toString('utf8');
+      return {
+        state: JSON.parse(json) as Record<string, unknown>,
+        updatedAt: row.updated_at,
+        rawBytes: row.raw_bytes,
+        compressedBytes: row.compressed_bytes,
+      };
+    } catch {
+      return { state: null, updatedAt: 0, rawBytes: 0, compressedBytes: 0 };
+    }
+  }
+
+  saveCloudState(
+    userId: string,
+    stateObj: Record<string, unknown>,
+    updatedAt = Date.now(),
+  ): { rawBytes: number; compressedBytes: number; updatedAt: number } {
+    const rawBuf = Buffer.from(JSON.stringify(stateObj), 'utf8');
+    const brBuf = brotliCompressSync(rawBuf, {
+      params: {
+        [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
+        [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
+      },
+    });
+    this.db
+      .prepare(`
+        INSERT INTO user_cloud_state (user_id, state_brotli, raw_bytes, compressed_bytes, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          state_brotli = excluded.state_brotli,
+          raw_bytes = excluded.raw_bytes,
+          compressed_bytes = excluded.compressed_bytes,
+          updated_at = excluded.updated_at
+      `)
+      .run(userId, brBuf, rawBuf.length, brBuf.length, updatedAt);
+    return { rawBytes: rawBuf.length, compressedBytes: brBuf.length, updatedAt };
+  }
+
+  listCloudMatchManifest(userId: string): {
+    matches: Array<{
+      matchId: string;
+      matchLength: MatchLength;
+      savedAt: number;
+      updatedAt: number;
+      finalScores: [number, number, number, number];
+      reviewCount: number;
+      reviewKeys: string[];
+      rawBytes: number;
+      compressedBytes: number;
+      deleted: boolean;
+    }>;
+    stats: {
+      totalMatches: number;
+      totalReviews: number;
+      totalRawBytes: number;
+      totalCompressedBytes: number;
+    };
+  } {
+    const rows = this.db
+      .prepare(`
+        SELECT match_id, match_length, saved_at, updated_at, final_scores_json,
+               review_count, review_keys_json, raw_bytes, compressed_bytes, deleted
+        FROM user_cloud_matches
+        WHERE user_id = ?
+        ORDER BY saved_at DESC
+        LIMIT 500
+      `)
+      .all(userId) as Array<{
+      match_id: string;
+      match_length: MatchLength;
+      saved_at: number;
+      updated_at: number;
+      final_scores_json: string;
+      review_count: number;
+      review_keys_json: string;
+      raw_bytes: number;
+      compressed_bytes: number;
+      deleted: number;
+    }>;
+
+    let totalMatches = 0;
+    let totalReviews = 0;
+    let totalRawBytes = 0;
+    let totalCompressedBytes = 0;
+
+    const matches = rows.map((r) => {
+      const deleted = Boolean(r.deleted);
+      let finalScores: [number, number, number, number] = [0, 0, 0, 0];
+      let reviewKeys: string[] = [];
+      try {
+        const fs = JSON.parse(r.final_scores_json);
+        if (Array.isArray(fs) && fs.length === 4) {
+          finalScores = [Number(fs[0]) || 0, Number(fs[1]) || 0, Number(fs[2]) || 0, Number(fs[3]) || 0];
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        const rk = JSON.parse(r.review_keys_json);
+        if (Array.isArray(rk)) reviewKeys = rk.map(String);
+      } catch {
+        // ignore
+      }
+      if (!deleted) {
+        totalMatches++;
+        totalReviews += r.review_count || reviewKeys.length;
+        totalRawBytes += r.raw_bytes || 0;
+        totalCompressedBytes += r.compressed_bytes || 0;
+      }
+      return {
+        matchId: r.match_id,
+        matchLength: r.match_length,
+        savedAt: r.saved_at,
+        updatedAt: r.updated_at,
+        finalScores,
+        reviewCount: r.review_count,
+        reviewKeys,
+        rawBytes: r.raw_bytes,
+        compressedBytes: r.compressed_bytes,
+        deleted,
+      };
+    });
+
+    return {
+      matches,
+      stats: { totalMatches, totalReviews, totalRawBytes, totalCompressedBytes },
+    };
+  }
+
+  putCloudMatch(params: {
+    userId: string;
+    matchId: string;
+    matchLength: MatchLength;
+    savedAt: number;
+    finalScores: [number, number, number, number];
+    reviewKeys: string[];
+    rawJsonBytes: number;
+    mcrz1Bytes: Uint8Array;
+  }): { rawBytes: number; compressedBytes: number; updatedAt: number } {
+    const brBuf = brotliCompressSync(Buffer.from(params.mcrz1Bytes), {
+      params: {
+        [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_GENERIC,
+        [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
+      },
+    });
+    const now = Date.now();
+    const rawBytes = Math.max(params.rawJsonBytes, params.mcrz1Bytes.length);
+    this.db
+      .prepare(`
+        INSERT INTO user_cloud_matches (
+          user_id, match_id, match_length, saved_at, updated_at, final_scores_json,
+          review_count, review_keys_json, codec, raw_bytes, compressed_bytes, payload_brotli, deleted
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'mcrz1+br11', ?, ?, ?, 0)
+        ON CONFLICT(user_id, match_id) DO UPDATE SET
+          match_length = excluded.match_length,
+          saved_at = excluded.saved_at,
+          updated_at = excluded.updated_at,
+          final_scores_json = excluded.final_scores_json,
+          review_count = excluded.review_count,
+          review_keys_json = excluded.review_keys_json,
+          codec = excluded.codec,
+          raw_bytes = excluded.raw_bytes,
+          compressed_bytes = excluded.compressed_bytes,
+          payload_brotli = excluded.payload_brotli,
+          deleted = 0
+      `)
+      .run(
+        params.userId,
+        params.matchId,
+        params.matchLength,
+        params.savedAt,
+        now,
+        JSON.stringify(params.finalScores),
+        params.reviewKeys.length,
+        JSON.stringify(params.reviewKeys),
+        rawBytes,
+        brBuf.length,
+        brBuf,
+      );
+    return { rawBytes, compressedBytes: brBuf.length, updatedAt: now };
+  }
+
+  getCloudMatchBlob(
+    userId: string,
+    matchId: string,
+  ): { mcrz1Bytes: Buffer; rawBytes: number; compressedBytes: number; updatedAt: number } | null {
+    const row = this.db
+      .prepare(
+        'SELECT payload_brotli, raw_bytes, compressed_bytes, updated_at, deleted FROM user_cloud_matches WHERE user_id = ? AND match_id = ?',
+      )
+      .get(userId, matchId) as
+      | {
+          payload_brotli: Uint8Array | null;
+          raw_bytes: number;
+          compressed_bytes: number;
+          updated_at: number;
+          deleted: number;
+        }
+      | undefined;
+    if (!row || row.deleted || !row.payload_brotli) return null;
+    const mcrz1Bytes = brotliDecompressSync(Buffer.from(row.payload_brotli));
+    return {
+      mcrz1Bytes,
+      rawBytes: row.raw_bytes,
+      compressedBytes: row.compressed_bytes,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  deleteCloudMatch(userId: string, matchId: string): void {
+    const now = Date.now();
+    this.db
+      .prepare(`
+        INSERT INTO user_cloud_matches (
+          user_id, match_id, match_length, saved_at, updated_at, final_scores_json,
+          review_count, review_keys_json, codec, raw_bytes, compressed_bytes, payload_brotli, deleted
+        ) VALUES (?, ?, 'full', ?, ?, '[0,0,0,0]', 0, '[]', 'mcrz1+br11', 0, 0, NULL, 1)
+        ON CONFLICT(user_id, match_id) DO UPDATE SET
+          updated_at = excluded.updated_at,
+          review_count = 0,
+          review_keys_json = '[]',
+          raw_bytes = 0,
+          compressed_bytes = 0,
+          payload_brotli = NULL,
+          deleted = 1
+      `)
+      .run(userId, matchId, now, now);
   }
 
   close(): void {

@@ -20,6 +20,7 @@ import {
   type OnlineClientState,
   type OnlineLeaderboardItem,
 } from '../online/onlineClient.ts';
+import { PondRippleCanvas } from '../online/pondRippleCanvas.ts';
 import { downloadRemoteModelToVault } from '../storage/mcrModelVault.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import type {
@@ -92,13 +93,16 @@ const SCENE_TITLES: Record<OnlineLobbyScene, string> = {
 export interface OnlineLobbyCallbacks {
   onBackToAiLobby: () => void;
   onGoModels?: () => void;
+  onGoSettings?: () => void;
   onEnterOnlineMatch: (info: { matchId: string; mode: OnlineMatchMode; matchLength: MatchLength }) => void;
   onEnterSpectate: (match: SpectateMatchSummary) => void;
   onOpenOnlinePaipu: (detail: OnlinePaipuDetailResponse) => void;
 }
 
 export class OnlineLobbyController {
+  private outerContainer: HTMLElement;
   private container: HTMLElement;
+  private rippleCanvas: PondRippleCanvas | null = null;
   private cb: OnlineLobbyCallbacks;
   private unsubState: (() => void) | null = null;
   private unsubMsg: (() => void) | null = null;
@@ -179,7 +183,16 @@ export class OnlineLobbyController {
   private pendingFriendCount = 0;
 
   constructor(container: HTMLElement, cb: OnlineLobbyCallbacks, opts?: { initialRoomCode?: string }) {
-    this.container = container;
+    this.outerContainer = container;
+    this.outerContainer.innerHTML = '';
+    const stageRoot = document.createElement('div');
+    stageRoot.className = 'ol-persistent-root';
+    const viewLayer = document.createElement('div');
+    viewLayer.className = 'ol-view-layer';
+    stageRoot.appendChild(viewLayer);
+    this.outerContainer.appendChild(stageRoot);
+    this.container = viewLayer;
+    this.rippleCanvas = new PondRippleCanvas(stageRoot);
     this.cb = cb;
 
     this.unsubState = onlineClient.subscribeState((next) => {
@@ -528,7 +541,7 @@ export class OnlineLobbyController {
     return `
       <div class="ol-home-stage">
         <section class="ol-medallion-col">
-          <div class="ol-medallion-stage" id="ol-medallion-tap" title="클릭해 수면 파동 및 보이스 확인">
+          <div class="ol-medallion-stage" id="ol-center-crest" role="button" tabindex="0" title="작연 문장 · 눌러 수면 파동 울리기">
             <div class="ol-pond-ripples is-medallion" aria-hidden="true">
               <span class="opr-ring r1"></span>
               <span class="opr-ring r2"></span>
@@ -540,15 +553,19 @@ export class OnlineLobbyController {
             </div>
           </div>
 
-          <div class="ol-season-strip">
+          <div class="ol-season-plaque">
+            <span class="osp-corner tl" aria-hidden="true"></span>
+            <span class="osp-corner tr" aria-hidden="true"></span>
+            <span class="osp-corner bl" aria-hidden="true"></span>
+            <span class="osp-corner br" aria-hidden="true"></span>
             <div class="oss-head">
               <span class="ol-seal-tag">${esc(CURRENT_SEASON.fullLabelKo)}</span>
-              <span class="oss-tier" style="color:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
-              <b class="oss-rating">${user.rating} R</b>
+              <span class="oss-tier-badge" style="--tier-col:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
+              <b class="oss-rating">${user.rating} <small>R</small></b>
             </div>
-            <div class="op-progress-bar"><span style="width:${prog.progressPct}%;background:${prog.tier.accentColor}"></span></div>
+            <div class="op-progress-bar is-ink"><span style="width:${prog.progressPct}%;background:linear-gradient(90deg, ${prog.tier.accentColor}, #f3ebd8)"></span></div>
             <div class="oss-meta">
-              <span>${prog.nextTier ? `${prog.nextTier.labelKo}까지 ${prog.pointsToNext} R` : '최고 등급 달성'}</span>
+              <span>${prog.nextTier ? `${prog.nextTier.labelKo}까지 <b>${prog.pointsToNext} R</b>` : '최고 경지 도달'}</span>
               <button type="button" class="ol-voice-chip" id="ol-cycle-voice" title="대국 음성 변경">
                 ${renderRippleIcon('sound', 13)} 보이스 · ${esc(voiceObj.label)}
               </button>
@@ -557,52 +574,64 @@ export class OnlineLobbyController {
         </section>
 
         <section class="ol-banners-col" aria-label="온라인 대전 모드">
-          <button type="button" class="ol-ripple-banner is-ranked" id="ol-btn-ranked">
-            <div class="orb-ripples" aria-hidden="true">
-              <span class="opr-ring r1"></span>
-              <span class="opr-ring r2"></span>
-              <span class="opr-ring r3"></span>
-            </div>
+          <button type="button" class="ol-ripple-banner ol-mode-card is-ranked" id="ol-btn-ranked">
+            <span class="orb-corner tl" aria-hidden="true"></span>
+            <span class="orb-corner br" aria-hidden="true"></span>
             <div class="orb-content">
-              <img src="/online/title-ranked.png" alt="단위전" class="orb-title-img" draggable="false" />
+              <img src="/online/title-ranked.png?v=2" alt="단위전" class="orb-title-img" draggable="false" />
               <div class="orb-meta">
                 <span class="orb-kicker">5+20초 · 레이팅 단일 매칭 · 대기 <b id="ol-total-qcnt">${totalQueued}</b>명</span>
                 <small>일장전(16국) 원칙 · 반장전 · 동풍전 · 2분 초과 AI 보충 동의</small>
               </div>
             </div>
-            <span class="orb-enter">${renderRippleIcon('play', 16)}</span>
+            <span class="orb-enter">
+              <span class="orb-ripples" aria-hidden="true">
+                <span class="opr-ring r1"></span>
+                <span class="opr-ring r2"></span>
+                <span class="opr-ring r3"></span>
+              </span>
+              ${renderRippleIcon('play', 16)}
+            </span>
           </button>
 
-          <button type="button" class="ol-ripple-banner is-tournament" id="ol-btn-tournament">
-            <div class="orb-ripples" aria-hidden="true">
-              <span class="opr-ring r1"></span>
-              <span class="opr-ring r2"></span>
-              <span class="opr-ring r3"></span>
-            </div>
+          <button type="button" class="ol-ripple-banner ol-mode-card is-tournament" id="ol-btn-tournament">
+            <span class="orb-corner tl" aria-hidden="true"></span>
+            <span class="orb-corner br" aria-hidden="true"></span>
             <div class="orb-content">
-              <img src="/online/title-tournament.png" alt="대회전" class="orb-title-img" draggable="false" />
+              <img src="/online/title-tournament.png?v=2" alt="대회전" class="orb-title-img" draggable="false" />
               <div class="orb-meta">
                 <span class="orb-kicker">공식 · 커스텀 대회 · 코드 참가</span>
                 <small>연속 3전 · 5전 최고 합계 · 실시간 대회 순위표</small>
               </div>
             </div>
-            <span class="orb-enter">${renderRippleIcon('play', 16)}</span>
+            <span class="orb-enter">
+              <span class="orb-ripples" aria-hidden="true">
+                <span class="opr-ring r1"></span>
+                <span class="opr-ring r2"></span>
+                <span class="opr-ring r3"></span>
+              </span>
+              ${renderRippleIcon('play', 16)}
+            </span>
           </button>
 
-          <button type="button" class="ol-ripple-banner is-friend" id="ol-btn-friend">
-            <div class="orb-ripples" aria-hidden="true">
-              <span class="opr-ring r1"></span>
-              <span class="opr-ring r2"></span>
-              <span class="opr-ring r3"></span>
-            </div>
+          <button type="button" class="ol-ripple-banner ol-mode-card is-friend" id="ol-btn-friend">
+            <span class="orb-corner tl" aria-hidden="true"></span>
+            <span class="orb-corner br" aria-hidden="true"></span>
             <div class="orb-content">
-              <img src="/online/title-friend.png" alt="우인전" class="orb-title-img" draggable="false" />
+              <img src="/online/title-friend.png?v=2" alt="우인전" class="orb-title-img" draggable="false" />
               <div class="orb-meta">
                 <span class="orb-kicker">6자리 방 코드 · 빈자리 AI 채우기</span>
                 <small>대국 길이 · 시간제 · 관전 딜레이 자유 설정</small>
               </div>
             </div>
-            <span class="orb-enter">${renderRippleIcon('play', 16)}</span>
+            <span class="orb-enter">
+              <span class="orb-ripples" aria-hidden="true">
+                <span class="opr-ring r1"></span>
+                <span class="opr-ring r2"></span>
+                <span class="opr-ring r3"></span>
+              </span>
+              ${renderRippleIcon('play', 16)}
+            </span>
           </button>
         </section>
       </div>
@@ -1324,11 +1353,11 @@ export class OnlineLobbyController {
             ${
               isHome
                 ? `<button type="button" class="ol-profile-pill" data-go-scene="profile" title="프로필 · 닉네임 · Discord 연동">
-                    <div class="ol-emblem-wrap">${renderTierEmblemSvg(user.tierCode, 44)}</div>
+                    <div class="ol-emblem-wrap">${renderTierEmblemSvg(user.tierCode, 46)}</div>
                     <div class="ol-prof-text">
                       <div class="ol-prof-top">
                         <span class="ol-season-chip">${esc(CURRENT_SEASON.labelKo)}</span>
-                        <span class="ol-tier-lbl" style="color:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
+                        <span class="ol-tier-pill" style="--tier-col:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
                         <span class="ol-rating-val">${user.rating} R</span>
                       </div>
                       <div class="ol-prof-nick">${esc(user.nickname)}<small>#${esc(user.nicknameTag)}</small></div>
@@ -1351,6 +1380,11 @@ export class OnlineLobbyController {
             <button type="button" class="ol-top-ico-btn" id="ol-top-feedback" title="버그 제보 · 대국 진단 로그 전달">
               <span>피드백</span>
             </button>
+            ${
+              this.cb.onGoSettings
+                ? `<button type="button" class="ol-top-ico-btn" id="ol-top-settings" title="화면 · 해상도 · 동기화 설정"><span>설정</span></button>`
+                : ''
+            }
             <button type="button" class="ol-top-ico-btn is-ai-back" id="ol-top-ai">
               ${renderRippleIcon('practice', 15)} <span>AI 연습</span>
             </button>
@@ -1367,25 +1401,22 @@ export class OnlineLobbyController {
         </main>
 
         <nav class="ol-bottom-dock" aria-label="온라인 로비 메뉴">
-          <button type="button" class="ol-dock-item ${this.scene === 'friends' ? 'is-active' : ''}" data-go-scene="friends">
-            <span class="odi-ico">${renderRippleIcon('friends', 19)}</span>
-            <span class="odi-lbl">친구${this.pendingFriendCount > 0 ? ` <em>${this.pendingFriendCount}</em>` : ''}</span>
+          <button type="button" class="ol-dock-item ${this.scene === 'friends' ? 'is-active' : ''}" data-go-scene="friends" aria-label="친구">
+            <img src="/online/dock-friends.png" alt="친구" class="odi-calli-img" draggable="false" />
+            ${this.pendingFriendCount > 0 ? `<span class="odi-badge">${this.pendingFriendCount}</span>` : ''}
           </button>
-          <button type="button" class="ol-dock-item ${this.scene === 'spectate' ? 'is-active' : ''}" data-go-scene="spectate">
-            <span class="odi-ico">${renderRippleIcon('spectate', 19)}</span>
-            <span class="odi-lbl">관전 <em>10분</em></span>
+          <button type="button" class="ol-dock-item ${this.scene === 'spectate' ? 'is-active' : ''}" data-go-scene="spectate" aria-label="관전">
+            <img src="/online/dock-spectate.png" alt="관전" class="odi-calli-img" draggable="false" />
+            <span class="odi-sub-tag">10분</span>
           </button>
-          <button type="button" class="ol-dock-item ${this.scene === 'paipu' ? 'is-active' : ''}" data-go-scene="paipu">
-            <span class="odi-ico">${renderRippleIcon('paipu', 19)}</span>
-            <span class="odi-lbl">패보</span>
+          <button type="button" class="ol-dock-item ${this.scene === 'paipu' ? 'is-active' : ''}" data-go-scene="paipu" aria-label="패보">
+            <img src="/online/dock-paipu.png" alt="패보" class="odi-calli-img" draggable="false" />
           </button>
-          <button type="button" class="ol-dock-item ${this.scene === 'rank' ? 'is-active' : ''}" data-go-scene="rank">
-            <span class="odi-ico">${renderRippleIcon('rank', 19)}</span>
-            <span class="odi-lbl">순위</span>
+          <button type="button" class="ol-dock-item ${this.scene === 'rank' ? 'is-active' : ''}" data-go-scene="rank" aria-label="순위">
+            <img src="/online/dock-rank.png" alt="순위" class="odi-calli-img" draggable="false" />
           </button>
-          <button type="button" class="ol-dock-item ${this.scene === 'profile' ? 'is-active' : ''}" data-go-scene="profile">
-            <span class="odi-ico">${renderRippleIcon('profile', 19)}</span>
-            <span class="odi-lbl">프로필</span>
+          <button type="button" class="ol-dock-item ${this.scene === 'profile' ? 'is-active' : ''}" data-go-scene="profile" aria-label="프로필">
+            <img src="/online/dock-profile.png" alt="프로필" class="odi-calli-img is-wide" draggable="false" />
           </button>
         </nav>
 
@@ -1420,6 +1451,7 @@ export class OnlineLobbyController {
     if (!user) return;
 
     this.container.querySelector('#ol-top-ai')?.addEventListener('click', () => this.cb.onBackToAiLobby());
+    this.container.querySelector('#ol-top-settings')?.addEventListener('click', () => this.cb.onGoSettings?.());
     this.container.querySelector('#ol-top-feedback')?.addEventListener('click', () => {
       openFeedbackModal({
         currentView: `online:${this.scene}`,
@@ -1450,8 +1482,13 @@ export class OnlineLobbyController {
     this.container.querySelector('#ol-btn-friend')?.addEventListener('click', () => {
       void this.navigateScene(this.currentFriendRoom ? 'friend_room' : 'friend_hub');
     });
-    this.container.querySelector('#ol-medallion-tap')?.addEventListener('click', () => {
+    const crestEl = this.container.querySelector<HTMLElement>('#ol-center-crest');
+    crestEl?.addEventListener('click', (ev) => {
       playAudio.playDraw();
+      crestEl.classList.remove('is-pulsing');
+      void crestEl.offsetWidth;
+      crestEl.classList.add('is-pulsing');
+      this.rippleCanvas?.emitCrestBurst(ev.clientX, ev.clientY);
     });
     this.container.querySelector('#ol-cycle-voice')?.addEventListener('click', async () => {
       const idx = CHARACTER_VOICES.findIndex((v) => v.id === user.avatarVoiceId);
@@ -1873,6 +1910,8 @@ export class OnlineLobbyController {
   dispose(): void {
     this.unsubState?.();
     this.unsubMsg?.();
+    this.rippleCanvas?.dispose();
+    this.rippleCanvas = null;
     if (this.clockTimer) clearInterval(this.clockTimer);
     if (this.toastTimer) clearTimeout(this.toastTimer);
   }

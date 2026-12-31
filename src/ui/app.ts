@@ -18,8 +18,10 @@ import {
   markActiveMatchInTable,
   saveActiveMatchCheckpoint,
 } from '../storage/activeMatchCheckpoint.ts';
+import { installAutoCloudSyncListeners, syncAllWithCloud } from '../storage/cloudSync.ts';
 import { type SavedMatchRecord, listMatchRecords, saveMatchRecord } from '../storage/matchHistory.ts';
 import { DEFAULT_COACH_MODEL_ID, isCoachAndReviewAllowedModelId } from '../storage/mcrModelCatalog.ts';
+import { applyThemePref, getThemePref, resolveEffectiveTheme, subscribeThemeChange } from '../storage/theme.ts';
 import {
   type AppRouteTab,
   pathForRoute,
@@ -31,6 +33,7 @@ import {
   checkNativeUpdate,
   getNativeAppInfo,
   getNativeUpdateDownloadState,
+  isDesktopNativeApp,
   isNativeApp,
   isSelfUpdateEnabled,
   type NativeUpdateDownloadState,
@@ -38,6 +41,15 @@ import {
   registerNativeBackHandler,
   subscribeNativeUpdateState,
 } from '../native/androidBridge.ts';
+import {
+  getDesktopFullscreen,
+  getDesktopZoom,
+  getDesktopZoomLocked,
+  setDesktopZoom,
+  stepDesktopZoom,
+  subscribeDesktopFullscreen,
+  subscribeDesktopZoom,
+} from '../native/desktopBridge.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import {
   renderBackgroundUpdateBanner,
@@ -49,18 +61,23 @@ import { renderHistoryView } from './historyView.ts';
 import { type StartMatchPayload, loadLobbyPrefs, renderLobbyView } from './lobbyView.ts';
 import {
   canNativePwaInstall,
+  canUseFullscreenApi,
   enterImmersiveTableModeOnMobile,
+  isFullscreenActive,
   isStandalonePwa,
   onPwaStateChange,
   openAppInstallModal,
   syncLiveViewportHeight,
+  toggleAppFullscreen,
   triggerMobileAddressBarHide,
 } from './mobileViewport.ts';
 import { renderModelsView } from './modelsView.ts';
 import { OnlineLobbyController } from './onlineLobbyView.ts';
 import { openOnlineReportModal } from './onlineSocialModals.ts';
 import { PaipuViewerController } from './paipuViewerView.ts';
+import { initPwaPullToRefresh } from './pullToRefresh.ts';
 import { openScenarioStudioModal } from './scenarioStudioModal.ts';
+import { renderSettingsView } from './settingsView.ts';
 import { McrTableViewController } from './tableView.ts';
 import { openYakuGuideModal } from './yakuGuideModal.ts';
 
@@ -68,6 +85,8 @@ type AppTab = AppRouteTab;
 
 const SVG_MOON = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
 const SVG_SUN = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`;
+const SVG_FS_ENTER = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>`;
+const SVG_FS_EXIT = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>`;
 
 export class MahjongPartyApp {
   private root: HTMLElement;
@@ -93,12 +112,28 @@ export class MahjongPartyApp {
   constructor(root: HTMLElement) {
     this.root = root;
     this.aiComputeBridge.start();
-    try {
-      this.darkTheme = localStorage.getItem('mahjong_party_theme') !== 'light';
-    } catch {
-      this.darkTheme = true;
+    installAutoCloudSyncListeners();
+    initPwaPullToRefresh();
+    this.darkTheme = applyThemePref(getThemePref(), true) === 'dark';
+    subscribeThemeChange((eff) => {
+      this.darkTheme = eff === 'dark';
+      const inFullStage =
+        (this.activeTab === 'play' && this.activeSession !== null) ||
+        this.activeTab === 'online' ||
+        this.activeTab === 'paipu';
+      if (!inFullStage) {
+        this.renderShell();
+        void this.renderActiveTab();
+      }
+    });
+    subscribeDesktopZoom((scale) => {
+      const btn = this.root.querySelector<HTMLButtonElement>('#nav-zoom-reset');
+      if (btn) btn.textContent = `${Math.round(scale * 100)}%`;
+    });
+    subscribeDesktopFullscreen(() => this.updateTopbarFullscreenBtn());
+    if (onlineClient.getToken()) {
+      void syncAllWithCloud().catch(() => {});
     }
-    document.documentElement.dataset.theme = this.darkTheme ? 'dark' : 'light';
     // Resolve initial tab from clean URL path (`/play`, `/models`, `/history`, `/paipu/<id>`, `/yaku`)
     const initRoute = resolveRouteFromPath(window.location.pathname, window.location.search);
     this.activeTab = initRoute.tab === 'paipu' ? 'history' : initRoute.tab;
@@ -130,7 +165,10 @@ export class MahjongPartyApp {
     onPwaStateChange(() => {
       const inFullStage =
         (this.activeTab === 'play' && this.activeSession !== null) || this.activeTab === 'paipu';
-      if (!inFullStage) this.updateTopbarInstallBtn();
+      if (!inFullStage) {
+        this.updateTopbarInstallBtn();
+        this.updateTopbarFullscreenBtn();
+      }
     });
     if (isNativeApp()) {
       this.nativeUpdateState = getNativeUpdateDownloadState();
@@ -395,6 +433,16 @@ export class MahjongPartyApp {
     btn.textContent = canNativePwaInstall() ? '⬇ 앱 설치' : '앱 설치';
   }
 
+  private updateTopbarFullscreenBtn(): void {
+    const btn = this.root.querySelector<HTMLButtonElement>('#nav-fullscreen-btn');
+    if (!btn) return;
+    const active = isDesktopNativeApp() ? getDesktopFullscreen() : isFullscreenActive();
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.title = active ? '창 모드로 돌아가기 · F11' : '전체 창모드 전환 · F11';
+    btn.innerHTML = active ? SVG_FS_EXIT : SVG_FS_ENTER;
+  }
+
   private renderShell(): void {
     const inFullStage =
       (this.activeTab === 'play' && this.activeSession !== null) ||
@@ -409,6 +457,11 @@ export class MahjongPartyApp {
     const logoSrc = this.darkTheme
       ? '/brand/jakyeon-logo-darkmode.png?v=2'
       : '/brand/jakyeon-logo-lightmode.png?v=2';
+    const isDesktop = isDesktopNativeApp();
+    const showZoom = isDesktop && !getDesktopZoomLocked();
+    const showFsBtn = isDesktop || canUseFullscreenApi();
+    const fsActive = isDesktop ? getDesktopFullscreen() : isFullscreenActive();
+    const zoomPct = Math.round((getDesktopZoom() || 1) * 100);
 
     this.root.innerHTML = `
       <div class="mp-app ${inFullStage ? 'is-in-table' : ''}">
@@ -428,8 +481,23 @@ export class MahjongPartyApp {
               <button class="mp-nav-btn ${this.activeTab === 'history' ? 'is-active' : ''}" data-tab="history">대국 기록</button>
               <button class="mp-nav-btn" id="nav-studio-btn">국면 생성</button>
               <button class="mp-nav-btn" id="nav-yaku-btn">역 도감</button>
+              <button class="mp-nav-btn ${this.activeTab === 'settings' ? 'is-active' : ''}" data-tab="settings">설정</button>
             </nav>
             <div class="mp-topbar-right">
+              ${
+                showZoom
+                  ? `<div class="mp-zoom-seg" role="group" aria-label="화면 배율">
+                      <button type="button" class="mp-zoom-btn" id="nav-zoom-out" title="화면 축소 (Ctrl -)">−</button>
+                      <button type="button" class="mp-zoom-val" id="nav-zoom-reset" title="기본 크기 100% (Ctrl 0)">${zoomPct}%</button>
+                      <button type="button" class="mp-zoom-btn" id="nav-zoom-in" title="화면 확대 (Ctrl +)">+</button>
+                    </div>`
+                  : ''
+              }
+              ${
+                showFsBtn
+                  ? `<button type="button" class="mp-icon-btn mp-fs-btn ${fsActive ? 'is-active' : ''}" id="nav-fullscreen-btn" title="${fsActive ? '창 모드로 돌아가기 · F11' : '전체 창모드 전환 · F11'}" aria-label="전체 창모드 전환" aria-pressed="${fsActive ? 'true' : 'false'}">${fsActive ? SVG_FS_EXIT : SVG_FS_ENTER}</button>`
+                  : ''
+              }
               ${
                 isNativeApp() && isSelfUpdateEnabled()
                   ? `<button class="mp-btn mp-btn-sm mp-btn-update ${this.availableUpdate?.hasUpdate ? 'is-has-update' : ''}" id="nav-update-btn" title="앱 업데이트 확인">${
@@ -474,6 +542,12 @@ export class MahjongPartyApp {
     this.root.querySelector('#nav-yaku-btn')?.addEventListener('click', () => {
       this.openYakuModalWithRoute('push');
     });
+    this.root.querySelector('#nav-zoom-out')?.addEventListener('click', () => void stepDesktopZoom(-0.1));
+    this.root.querySelector('#nav-zoom-reset')?.addEventListener('click', () => void setDesktopZoom(1.0));
+    this.root.querySelector('#nav-zoom-in')?.addEventListener('click', () => void stepDesktopZoom(0.1));
+    this.root.querySelector('#nav-fullscreen-btn')?.addEventListener('click', () => {
+      void toggleAppFullscreen().then(() => this.updateTopbarFullscreenBtn());
+    });
     const handleFeedback = () => {
       openFeedbackModal({ currentView: this.activeTab });
     };
@@ -486,13 +560,8 @@ export class MahjongPartyApp {
     this.root.querySelector('#nav-feedback-btn')?.addEventListener('click', handleFeedback);
     this.root.querySelector('#footer-feedback-btn')?.addEventListener('click', handleFeedback);
     this.root.querySelector('#nav-theme-btn')?.addEventListener('click', () => {
-      this.darkTheme = !this.darkTheme;
-      document.documentElement.dataset.theme = this.darkTheme ? 'dark' : 'light';
-      try {
-        localStorage.setItem('mahjong_party_theme', this.darkTheme ? 'dark' : 'light');
-      } catch {
-        // ignore
-      }
+      const nextPref = resolveEffectiveTheme(getThemePref()) === 'dark' ? 'light' : 'dark';
+      this.darkTheme = applyThemePref(nextPref, true) === 'dark';
       this.renderShell();
       void this.renderActiveTab();
     });
@@ -777,6 +846,7 @@ export class MahjongPartyApp {
           {
             onBackToAiLobby: () => this.switchTab('play'),
             onGoModels: () => this.switchTab('models'),
+            onGoSettings: () => this.switchTab('settings'),
             onEnterOnlineMatch: (info) => this.enterOnlineMatch(info),
             onEnterSpectate: (match) => this.enterOnlineSpectate(match),
             onOpenOnlinePaipu: (detail) => this.openOnlinePaipuDetail(detail, 'online'),
@@ -840,6 +910,20 @@ export class MahjongPartyApp {
 
     if (this.activeTab === 'history') {
       await renderHistoryView(main, this.aiPool, (rec) => this.openPaipuViewer(rec, 'history'));
+      return;
+    }
+
+    if (this.activeTab === 'settings') {
+      await renderSettingsView(main, {
+        onThemeChanged: () => {
+          this.darkTheme = resolveEffectiveTheme(getThemePref()) === 'dark';
+          this.renderShell();
+          void this.renderActiveTab();
+        },
+        onCheckUpdate: () => void this.triggerManualUpdateCheck(),
+        hasAvailableUpdate: Boolean(this.availableUpdate?.hasUpdate),
+        latestUpdateVersion: this.availableUpdate?.latestVersion,
+      });
     }
   }
 }

@@ -175,8 +175,34 @@ CREATE TABLE IF NOT EXISTS reports (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS user_cloud_state (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  state_brotli BLOB NOT NULL,
+  raw_bytes INTEGER NOT NULL DEFAULT 0,
+  compressed_bytes INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_cloud_matches (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  match_id TEXT NOT NULL,
+  match_length TEXT NOT NULL DEFAULT 'full',
+  saved_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  final_scores_json TEXT NOT NULL DEFAULT '[0,0,0,0]',
+  review_count INTEGER NOT NULL DEFAULT 0,
+  review_keys_json TEXT NOT NULL DEFAULT '[]',
+  codec TEXT NOT NULL DEFAULT 'mcrz1+br11',
+  raw_bytes INTEGER NOT NULL DEFAULT 0,
+  compressed_bytes INTEGER NOT NULL DEFAULT 0,
+  payload_brotli BLOB,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, match_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_users_rating ON users(rating DESC);
 CREATE INDEX IF NOT EXISTS idx_matches_mode_status ON matches(mode, status, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_match_players_user ON match_players(user_id, match_id);
 CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_cloud_matches_user ON user_cloud_matches(user_id, updated_at DESC);

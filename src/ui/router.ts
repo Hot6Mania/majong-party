@@ -3,7 +3,7 @@
  * (matching paipu-review's per-tab `/play`, `/models`, `/history`, `/paipu`, `/yaku` URL convention).
  */
 
-export type AppRouteTab = 'play' | 'online' | 'models' | 'history' | 'paipu';
+export type AppRouteTab = 'play' | 'online' | 'models' | 'history' | 'paipu' | 'settings';
 
 export interface ParsedAppRoute {
   tab: AppRouteTab;
@@ -21,6 +21,7 @@ export const ROUTE_TITLES: Record<AppRouteTab | 'yaku' | 'studio', string> = {
   models: '모델 보관함 · 작연',
   history: '대국 기록 · 작연',
   paipu: '패보 복기 · 작연',
+  settings: '설정 · 작연',
   yaku: '역 도감 · 작연',
   studio: '국면 스튜디오 · 작연',
 };
@@ -29,6 +30,7 @@ export function pathForRoute(tab: AppRouteTab, matchId?: string): string {
   if (tab === 'online') return '/online';
   if (tab === 'models') return '/models';
   if (tab === 'history') return '/history';
+  if (tab === 'settings') return '/settings';
   if (tab === 'paipu') {
     const safeId = matchId ? encodeURIComponent(matchId.trim()) : '';
     return safeId ? `/paipu/${safeId}` : '/paipu';
@@ -66,6 +68,7 @@ export function resolveRouteFromPath(pathname: string, search = ''): ParsedAppRo
   }
   if (norm === '/models') return { tab: 'models', isExplicitPath: true };
   if (norm === '/history') return { tab: 'history', isExplicitPath: true };
+  if (norm === '/settings' || norm === '/account') return { tab: 'settings', isExplicitPath: true };
   if (norm === '/yaku') return { tab: 'play', openYakuModal: true, isExplicitPath: true };
   if (norm === '/studio') return { tab: 'play', openStudioModal: true, isExplicitPath: true };
   if (norm === '/paipu' || norm === '/viewer') {

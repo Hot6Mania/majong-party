@@ -89,7 +89,10 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveMatchRecord(rec: SavedMatchRecord): Promise<void> {
+export async function saveMatchRecord(
+  rec: SavedMatchRecord,
+  opts?: { fromSync?: boolean },
+): Promise<void> {
   if (typeof indexedDB === 'undefined') return;
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
@@ -98,6 +101,9 @@ export async function saveMatchRecord(rec: SavedMatchRecord): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+  if (!opts?.fromSync && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('mp-match-saved', { detail: rec }));
+  }
 }
 
 export async function listMatchRecords(): Promise<SavedMatchRecord[]> {
@@ -112,7 +118,10 @@ export async function listMatchRecords(): Promise<SavedMatchRecord[]> {
   return rows.sort((a, b) => b.savedAt - a.savedAt);
 }
 
-export async function deleteMatchRecord(id: string): Promise<void> {
+export async function deleteMatchRecord(
+  id: string,
+  opts?: { fromSync?: boolean },
+): Promise<void> {
   if (typeof indexedDB === 'undefined') return;
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
@@ -121,4 +130,7 @@ export async function deleteMatchRecord(id: string): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+  if (!opts?.fromSync && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('mp-match-deleted', { detail: id }));
+  }
 }

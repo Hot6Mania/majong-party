@@ -7,13 +7,13 @@ use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use base64::Engine as _;
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalSize, Size, State, WindowEvent};
 
 use crate::onnx_engine::{decode_f32_b64, encode_f32_b64, MarsWireOutput, OnnxEngineCache};
 use crate::proxy::{
@@ -26,8 +26,203 @@ use crate::updater::{
 };
 
 static MAIN_WINDOW_LAST_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+/// Lock-free storage for the active aspect ratio (`f64::to_bits`, `0` = unlocked),
+/// read directly inside the Win32 `WM_SIZING` subclass procedure (Windows) or resize handler (macOS/Linux).
+static LOCKED_ASPECT_RATIO_BITS: AtomicU64 = AtomicU64::new(0);
+#[cfg(not(target_os = "windows"))]
+static ASPECT_RESIZE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 const MAX_MODEL_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_CHUNK_BYTES: usize = 1024 * 1024;
+
+#[allow(dead_code)]
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct WinRect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[allow(dead_code)]
+const WMSZ_LEFT: usize = 1;
+#[allow(dead_code)]
+const WMSZ_RIGHT: usize = 2;
+#[allow(dead_code)]
+const WMSZ_TOP: usize = 3;
+#[allow(dead_code)]
+const WMSZ_TOPLEFT: usize = 4;
+#[allow(dead_code)]
+const WMSZ_TOPRIGHT: usize = 5;
+#[allow(dead_code)]
+const WMSZ_BOTTOM: usize = 6;
+#[allow(dead_code)]
+const WMSZ_BOTTOMLEFT: usize = 7;
+#[allow(dead_code)]
+const WMSZ_BOTTOMRIGHT: usize = 8;
+
+/// Adjusts a proposed outer window `RECT` during `WM_SIZING` so the client area maintains `ratio`
+/// while keeping the opposite edge/corner anchored. Runs before Windows paints each frame,
+/// completely eliminating post-resize jitter (ported from paipu-review).
+#[allow(dead_code)]
+fn constrain_sizing_rect(
+    rect: &mut WinRect,
+    edge: usize,
+    chrome_w: i32,
+    chrome_h: i32,
+    min_client_w: i32,
+    min_client_h: i32,
+    ratio: f64,
+) -> bool {
+    if !ratio.is_finite() || !(0.5..=4.0).contains(&ratio) {
+        return false;
+    }
+    let min_h = (min_client_h.max(360) as f64).max(min_client_w.max(640) as f64 / ratio);
+    let min_w = min_h * ratio;
+    let max_h = 4320.0_f64.min(7680.0 / ratio);
+    let max_w = max_h * ratio;
+
+    let cw = ((rect.right - rect.left) - chrome_w).max(1) as f64;
+    let ch = ((rect.bottom - rect.top) - chrome_h).max(1) as f64;
+
+    let (tw, th) = match edge {
+        WMSZ_LEFT | WMSZ_RIGHT => {
+            let w = cw.clamp(min_w, max_w);
+            (w.round() as i32, (w / ratio).round() as i32)
+        }
+        WMSZ_TOP | WMSZ_BOTTOM => {
+            let h = ch.clamp(min_h, max_h);
+            ((h * ratio).round() as i32, h.round() as i32)
+        }
+        WMSZ_TOPLEFT | WMSZ_TOPRIGHT | WMSZ_BOTTOMLEFT | WMSZ_BOTTOMRIGHT => {
+            let h = ((ratio * cw + ch) / (ratio * ratio + 1.0)).clamp(min_h, max_h);
+            ((h * ratio).round() as i32, h.round() as i32)
+        }
+        _ => return false,
+    };
+
+    let outer_w = tw + chrome_w;
+    let outer_h = th + chrome_h;
+
+    match edge {
+        WMSZ_LEFT => {
+            rect.left = rect.right - outer_w;
+            rect.bottom = rect.top + outer_h;
+        }
+        WMSZ_RIGHT => {
+            rect.right = rect.left + outer_w;
+            rect.bottom = rect.top + outer_h;
+        }
+        WMSZ_TOP => {
+            rect.top = rect.bottom - outer_h;
+            rect.right = rect.left + outer_w;
+        }
+        WMSZ_BOTTOM => {
+            rect.bottom = rect.top + outer_h;
+            rect.right = rect.left + outer_w;
+        }
+        WMSZ_TOPLEFT => {
+            rect.left = rect.right - outer_w;
+            rect.top = rect.bottom - outer_h;
+        }
+        WMSZ_TOPRIGHT => {
+            rect.right = rect.left + outer_w;
+            rect.top = rect.bottom - outer_h;
+        }
+        WMSZ_BOTTOMLEFT => {
+            rect.left = rect.right - outer_w;
+            rect.bottom = rect.top + outer_h;
+        }
+        WMSZ_BOTTOMRIGHT => {
+            rect.right = rect.left + outer_w;
+            rect.bottom = rect.top + outer_h;
+        }
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(target_os = "windows")]
+mod win_aspect {
+    use super::{constrain_sizing_rect, WinRect, LOCKED_ASPECT_RATIO_BITS};
+    use std::ffi::c_void;
+    use std::sync::atomic::Ordering;
+
+    const WM_SIZING: u32 = 0x0214;
+    const SUBCLASS_ID: usize = 0x4A4B_4153; // "JKAS"
+
+    type SubclassProc = unsafe extern "system" fn(
+        hwnd: *mut c_void,
+        msg: u32,
+        wparam: usize,
+        lparam: isize,
+        uid_subclass: usize,
+        dw_ref_data: usize,
+    ) -> isize;
+
+    #[link(name = "comctl32")]
+    extern "system" {
+        fn SetWindowSubclass(
+            hwnd: *mut c_void,
+            pfn_subclass: SubclassProc,
+            uid_subclass: usize,
+            dw_ref_data: usize,
+        ) -> i32;
+        fn DefSubclassProc(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowRect(hwnd: *mut c_void, lp_rect: *mut WinRect) -> i32;
+        fn GetClientRect(hwnd: *mut c_void, lp_rect: *mut WinRect) -> i32;
+        fn GetDpiForWindow(hwnd: *mut c_void) -> u32;
+    }
+
+    unsafe extern "system" fn aspect_subclass_proc(
+        hwnd: *mut c_void,
+        msg: u32,
+        wparam: usize,
+        lparam: isize,
+        _uid_subclass: usize,
+        _dw_ref_data: usize,
+    ) -> isize {
+        if msg == WM_SIZING && lparam != 0 {
+            let bits = LOCKED_ASPECT_RATIO_BITS.load(Ordering::Relaxed);
+            if bits != 0 {
+                let ratio = f64::from_bits(bits);
+                let mut win_rc = WinRect::default();
+                let mut cli_rc = WinRect::default();
+                if GetWindowRect(hwnd, &mut win_rc) != 0 && GetClientRect(hwnd, &mut cli_rc) != 0 {
+                    let chrome_w = (win_rc.right - win_rc.left) - (cli_rc.right - cli_rc.left);
+                    let chrome_h = (win_rc.bottom - win_rc.top) - (cli_rc.bottom - cli_rc.top);
+                    let dpi = GetDpiForWindow(hwnd).max(96) as f64;
+                    let scale = dpi / 96.0;
+                    let min_cw = (900.0 * scale).ceil() as i32;
+                    let min_ch = (640.0 * scale).ceil() as i32;
+                    let rect = &mut *(lparam as *mut WinRect);
+                    if constrain_sizing_rect(rect, wparam, chrome_w, chrome_h, min_cw, min_ch, ratio)
+                    {
+                        return 1;
+                    }
+                }
+            }
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    pub fn install(window: &tauri::WebviewWindow) {
+        if let Ok(hwnd) = window.hwnd() {
+            unsafe {
+                let _ = SetWindowSubclass(hwnd.0 as *mut c_void, aspect_subclass_proc, SUBCLASS_ID, 0);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod win_aspect {
+    pub fn install(_window: &tauri::WebviewWindow) {}
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -97,7 +292,7 @@ fn desktop_open_external_url(url: String) -> Result<(), String> {
 
 #[tauri::command]
 fn desktop_set_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<f64, String> {
-    let clamped = scale.clamp(0.65, 1.5);
+    let clamped = scale.clamp(0.6, 1.6);
     window
         .set_zoom(clamped)
         .map_err(|e| format!("화면 배율 변경 실패: {e}"))?;
@@ -123,6 +318,77 @@ fn desktop_set_fullscreen(
     let actual = window.is_fullscreen().unwrap_or(enabled);
     emit_fullscreen_state(&app, actual);
     Ok(actual)
+}
+
+#[tauri::command]
+fn desktop_set_window_size(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    width: u32,
+    height: u32,
+) -> Result<(u32, u32), String> {
+    if window.is_fullscreen().unwrap_or(false) {
+        let _ = window.set_fullscreen(false);
+        emit_fullscreen_state(&app, false);
+    }
+    let _ = window.unmaximize();
+    let mut w = width.clamp(640, 7680);
+    let mut h = height.clamp(480, 4320);
+    if let Ok(Some(mon)) = window.current_monitor() {
+        let ms = mon.size();
+        let max_w = ms.width.max(640);
+        let max_h = ms.height.saturating_sub(40).max(480);
+        if w > max_w || h > max_h {
+            let scale = (max_w as f64 / w as f64).min(max_h as f64 / h as f64);
+            w = ((w as f64 * scale).round() as u32).max(640);
+            h = ((h as f64 * scale).round() as u32).max(480);
+        }
+    }
+    window
+        .set_size(Size::Physical(PhysicalSize::new(w, h)))
+        .map_err(|e| format!("창 크기 변경 실패: {e}"))?;
+    let _ = window.center();
+    Ok((w, h))
+}
+
+#[tauri::command]
+fn desktop_set_aspect_lock(
+    window: tauri::WebviewWindow,
+    ratio: Option<f64>,
+) -> Result<Option<f64>, String> {
+    let clean = ratio.filter(|r| r.is_finite() && *r >= 0.5 && *r <= 4.0);
+    LOCKED_ASPECT_RATIO_BITS.store(clean.map(f64::to_bits).unwrap_or(0), Ordering::Relaxed);
+    if let Some(r) = clean {
+        if !window.is_maximized().unwrap_or(false) && !window.is_fullscreen().unwrap_or(false) {
+            if let Ok(cur) = window.inner_size() {
+                let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
+                let min_w = (900.0 * scale).ceil();
+                let min_h = (640.0 * scale).ceil();
+                let eff_min_h = min_h.max(min_w / r);
+                let eff_min_w = eff_min_h * r;
+                let mut w = (cur.width as f64).max(eff_min_w);
+                let mut h = w / r;
+                if let Ok(Some(mon)) = window.current_monitor() {
+                    let ms = mon.size();
+                    let max_w = (ms.width as f64).max(eff_min_w);
+                    let max_h = (ms.height.saturating_sub(40) as f64).max(eff_min_h);
+                    if w > max_w || h > max_h {
+                        let fit = (max_w / w).min(max_h / h);
+                        w = (w * fit).max(eff_min_w);
+                        h = (w / r).max(eff_min_h);
+                    }
+                }
+                let tw = w.round() as u32;
+                let th = h.round() as u32;
+                if (tw as i64 - cur.width as i64).abs() > 2
+                    || (th as i64 - cur.height as i64).abs() > 2
+                {
+                    let _ = window.set_size(Size::Physical(PhysicalSize::new(tw, th)));
+                }
+            }
+        }
+    }
+    Ok(clean)
 }
 
 #[tauri::command]
@@ -490,6 +756,7 @@ pub fn run() {
                 window_state::restore_window_state(app.handle(), &w);
                 let fs = w.is_fullscreen().unwrap_or(false);
                 MAIN_WINDOW_LAST_FULLSCREEN.store(fs, Ordering::Release);
+                win_aspect::install(&w);
             }
             Ok(())
         })
@@ -498,7 +765,35 @@ pub fn run() {
                 return;
             }
             match event {
-                WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
+                WindowEvent::Resized(size) => {
+                    let fs = window.is_fullscreen().unwrap_or(false);
+                    emit_fullscreen_state(window.app_handle(), fs);
+                    #[cfg(not(target_os = "windows"))]
+                    {
+                        let bits = LOCKED_ASPECT_RATIO_BITS.load(Ordering::Relaxed);
+                        if bits != 0
+                            && size.width > 0
+                            && size.height > 0
+                            && !fs
+                            && !window.is_maximized().unwrap_or(false)
+                            && !window.is_minimized().unwrap_or(false)
+                            && !ASPECT_RESIZE_IN_FLIGHT.swap(true, Ordering::AcqRel)
+                        {
+                            let ratio = f64::from_bits(bits);
+                            if ratio.is_finite() && (0.5..=4.0).contains(&ratio) {
+                                let target_h =
+                                    ((size.width as f64) / ratio).round().max(480.0) as u32;
+                                if (target_h as i64 - size.height as i64).abs() > 3 {
+                                    let _ = window.set_size(Size::Physical(PhysicalSize::new(
+                                        size.width, target_h,
+                                    )));
+                                }
+                            }
+                            ASPECT_RESIZE_IN_FLIGHT.store(false, Ordering::Release);
+                        }
+                    }
+                }
+                WindowEvent::Moved(_) => {
                     let fs = window.is_fullscreen().unwrap_or(false);
                     emit_fullscreen_state(window.app_handle(), fs);
                 }
@@ -516,6 +811,8 @@ pub fn run() {
             desktop_set_zoom,
             desktop_get_fullscreen,
             desktop_set_fullscreen,
+            desktop_set_window_size,
+            desktop_set_aspect_lock,
             desktop_save_download_file,
             desktop_check_update,
             desktop_download_and_install_update,

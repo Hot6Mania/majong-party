@@ -693,9 +693,9 @@ export async function renderLobbyView(
     const seatMeta =
       prefs.humanStartSeat === 'random'
         ? [
-            { idx: 0, label: '하가 · 랜덤 시작풍' },
-            { idx: 1, label: '대면 · 랜덤 시작풍' },
-            { idx: 2, label: '상가 · 랜덤 시작풍' },
+            { idx: 0, label: '하가' },
+            { idx: 1, label: '대면' },
+            { idx: 2, label: '상가' },
           ]
         : [
             { idx: 0, label: `하가 · 초기 ${WIND_NAMES_KO[(prefs.humanStartSeat + 1) % 4]}` },

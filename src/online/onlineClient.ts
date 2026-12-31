@@ -377,24 +377,32 @@ export class OnlineClient {
   }
 
   /** Redirect user to OCI Server Discord OAuth2 start endpoint (login or upgrade guest account). */
-  startDiscordAuth(mode: 'login' | 'link'): void {
+  startDiscordAuth(mode: 'login' | 'link', returnPath: '/online' | '/settings' = '/online'): void {
     if (typeof window === 'undefined') return;
     const base = resolveOnlineApiBaseUrl();
     const params = new URLSearchParams();
     params.set('return_origin', window.location.origin);
+    params.set('return_path', returnPath);
     if (mode === 'link' && this.token) {
       params.set('link_token', this.token);
     }
     window.location.href = `${base}/api/auth/discord/start?${params.toString()}`;
   }
 
-  /** Consume `#discord_token=...` or `#discord_error=...` from URL hash after OAuth redirect. */
-  consumeDiscordAuthCallbackFromHash(): { tokenApplied?: boolean; error?: string } {
+  /** Consume `#discord_token=...`, `#discord_linked=1`, or `#discord_error=...` from URL hash after OAuth redirect. */
+  consumeDiscordAuthCallbackFromHash(): { tokenApplied?: boolean; linked?: boolean; error?: string } {
     if (typeof window === 'undefined') return {};
     const hash = window.location.hash || '';
-    if (!hash.includes('discord_token=') && !hash.includes('discord_error=')) return {};
+    if (
+      !hash.includes('discord_token=') &&
+      !hash.includes('discord_error=') &&
+      !hash.includes('discord_linked=')
+    ) {
+      return {};
+    }
     const params = new URLSearchParams(hash.replace(/^#/, ''));
     const token = params.get('discord_token');
+    const linked = params.get('discord_linked');
     const error = params.get('discord_error');
     try {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -405,10 +413,20 @@ export class OnlineClient {
       this.setToken(token);
       return { tokenApplied: true };
     }
+    if (linked === '1') {
+      return { linked: true };
+    }
     if (error) {
       return { error };
     }
     return {};
+  }
+
+  async logoutAllDevices(): Promise<void> {
+    if (this.token) {
+      await this.apiRequest('/api/auth/logout-all', { method: 'POST' }).catch(() => {});
+    }
+    this.logout();
   }
 
   async refreshMe(): Promise<OnlineUserProfile | null> {

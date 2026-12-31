@@ -11,6 +11,7 @@
 
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import type { MatchLength, McrLegalAction } from '../../src/mcr/mcrGame.ts';
 import type {
   ClientWsMessage,
@@ -118,7 +119,10 @@ export class OnlinePartyServer {
   private readonly discordRedirectUri: string;
   private readonly frontendOrigin: string;
   private readonly roomTimingOverride?: Partial<OnlineRoomTimingConfig>;
-  private oauthStates = new Map<string, { linkUserId?: string; returnOrigin: string; expiresAt: number }>();
+  private oauthStates = new Map<
+    string,
+    { linkUserId?: string; returnOrigin: string; returnPath: string; expiresAt: number }
+  >();
 
   private socketsById = new Map<string, AuthedSocketState>();
   private userToSocket = new Map<string, ManagedWsSocket>();
@@ -888,33 +892,73 @@ export class OnlinePartyServer {
     }
   }
 
-  private async readJsonBody(req: IncomingMessage): Promise<any> {
+  private async readRawBody(req: IncomingMessage, maxBytes = 2 * 1024 * 1024): Promise<Buffer> {
     const chunks: Buffer[] = [];
     let total = 0;
     for await (const ch of req) {
       const buf = Buffer.isBuffer(ch) ? ch : Buffer.from(ch);
       total += buf.length;
-      if (total > 64 * 1024) throw new Error('Payload too large');
+      if (total > maxBytes) throw new Error('Payload too large');
       chunks.push(buf);
     }
-    if (chunks.length === 0) return {};
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const raw = Buffer.concat(chunks);
+    const enc = String(req.headers['content-encoding'] || '').toLowerCase().trim();
+    if (enc === 'gzip' && raw.length > 0) {
+      return gunzipSync(raw, { maxOutputLength: 4 * 1024 * 1024 });
+    }
+    return raw;
+  }
+
+  private async readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024): Promise<any> {
+    const raw = await this.readRawBody(req, maxBytes);
+    if (raw.length === 0) return {};
+    return JSON.parse(raw.toString('utf8'));
+  }
+
+  private corsHeaders(req: IncomingMessage): Record<string, string> {
+    const origin = String(req.headers.origin || '');
+    if (origin && this.isOriginAllowed(origin)) {
+      return {
+        'Access-Control-Allow-Origin': origin,
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers':
+          'Content-Type, Content-Encoding, Authorization, X-Admin-Key, X-Raw-Bytes, X-Match-Length, X-Saved-At, X-Review-Keys, X-Final-Scores',
+        'Access-Control-Expose-Headers': 'X-Raw-Bytes, X-Compressed-Bytes, X-Updated-At',
+        Vary: 'Origin',
+      };
+    }
+    return {};
   }
 
   private sendJson(req: IncomingMessage, res: ServerResponse, status: number, body: unknown): void {
-    const origin = String(req.headers.origin || '');
     const headers: Record<string, string> = {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      ...this.corsHeaders(req),
     };
-    if (origin && this.isOriginAllowed(origin)) {
-      headers['Access-Control-Allow-Origin'] = origin;
-      headers['Access-Control-Allow-Methods'] = 'GET, POST, PATCH, DELETE, OPTIONS';
-      headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Admin-Key';
-      headers['Vary'] = 'Origin';
-    }
     res.writeHead(status, headers);
     res.end(JSON.stringify(body));
+  }
+
+  private sendBinary(
+    req: IncomingMessage,
+    res: ServerResponse,
+    status: number,
+    payload: Buffer,
+    extraHeaders: Record<string, string> = {},
+  ): void {
+    const acceptEnc = String(req.headers['accept-encoding'] || '').toLowerCase();
+    const useGzip = payload.length >= 256 && acceptEnc.includes('gzip');
+    const body = useGzip ? gzipSync(payload) : payload;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/octet-stream',
+      'Cache-Control': 'no-store',
+      ...(useGzip ? { 'Content-Encoding': 'gzip' } : {}),
+      ...this.corsHeaders(req),
+      ...extraHeaders,
+    };
+    res.writeHead(status, headers);
+    res.end(body);
   }
 
   private requireAuth(req: IncomingMessage): OnlineUserProfile | null {
@@ -979,9 +1023,11 @@ export class OnlinePartyServer {
         const rawReturn = (url.searchParams.get('return_origin') || '').trim().replace(/\/+$/, '');
         const safeReturn =
           rawReturn && this.isOriginAllowed(rawReturn) ? rawReturn : this.frontendOrigin;
+        const rawPath = (url.searchParams.get('return_path') || '/online').trim();
+        const safePath = rawPath === '/settings' ? '/settings' : '/online';
         if (!this.discordClientId || !this.discordClientSecret) {
           res.writeHead(302, {
-            Location: `${safeReturn}/online#discord_error=${encodeURIComponent('Discord 로그인이 아직 서버에 설정되지 않았어요. (DISCORD_CLIENT_ID 필요)')}`,
+            Location: `${safeReturn}${safePath}#discord_error=${encodeURIComponent('Discord 로그인이 아직 서버에 설정되지 않았어요. (DISCORD_CLIENT_ID 필요)')}`,
           });
           res.end();
           return;
@@ -1001,6 +1047,7 @@ export class OnlinePartyServer {
         this.oauthStates.set(state, {
           linkUserId,
           returnOrigin: safeReturn,
+          returnPath: safePath,
           expiresAt: now + 10 * 60_000,
         });
         const authUrl = new URL('https://discord.com/api/oauth2/authorize');
@@ -1019,9 +1066,10 @@ export class OnlinePartyServer {
         const st = this.oauthStates.get(stateKey);
         this.oauthStates.delete(stateKey);
         const returnOrigin = st?.returnOrigin || this.frontendOrigin;
+        const returnPath = st?.returnPath || '/online';
         const redirectErr = (message: string) => {
           res.writeHead(302, {
-            Location: `${returnOrigin}/online#discord_error=${encodeURIComponent(message)}`,
+            Location: `${returnOrigin}${returnPath}#discord_error=${encodeURIComponent(message)}`,
           });
           res.end();
         };
@@ -1084,7 +1132,7 @@ export class OnlinePartyServer {
             return;
           }
           res.writeHead(302, {
-            Location: `${returnOrigin}/online#discord_token=${encodeURIComponent(upsert.token)}`,
+            Location: `${returnOrigin}${returnPath}#discord_token=${encodeURIComponent(upsert.token)}`,
           });
           res.end();
         } catch {
@@ -1146,6 +1194,136 @@ export class OnlinePartyServer {
       if (method === 'GET' && url.pathname === '/api/auth/me') {
         this.sendJson(req, res, 200, { ok: true, user });
         return;
+      }
+
+      if (method === 'POST' && url.pathname === '/api/auth/logout') {
+        const authHdr = String(req.headers.authorization || '');
+        const rawTok = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : '';
+        this.auth.logoutSession(rawTok);
+        this.sendJson(req, res, 200, { ok: true });
+        return;
+      }
+
+      if (method === 'POST' && url.pathname === '/api/auth/logout-all') {
+        this.auth.logoutAllSessions(user.id);
+        this.sendJson(req, res, 200, { ok: true });
+        return;
+      }
+
+      // ---------------------------------------------------------------------
+      // Cross-Device Extreme-Compressed Cloud Sync (`/api/sync/*`)
+      // ---------------------------------------------------------------------
+      if (method === 'GET' && url.pathname === '/api/sync/manifest') {
+        const stateInfo = this.db.getCloudState(user.id);
+        const manifest = this.db.listCloudMatchManifest(user.id);
+        this.sendJson(req, res, 200, {
+          ok: true,
+          state: stateInfo.state,
+          stateUpdatedAt: stateInfo.updatedAt,
+          matches: manifest.matches,
+          stats: {
+            ...manifest.stats,
+            stateRawBytes: stateInfo.rawBytes,
+            stateCompressedBytes: stateInfo.compressedBytes,
+          },
+        });
+        return;
+      }
+
+      if (method === 'PUT' && url.pathname === '/api/sync/state') {
+        const body = await this.readJsonBody(req, 512 * 1024);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          this.sendJson(req, res, 400, { ok: false, error: '잘못된 설정 동기화 형식이에요.' });
+          return;
+        }
+        const saved = this.db.saveCloudState(user.id, body as Record<string, unknown>);
+        this.sendJson(req, res, 200, { ok: true, ...saved });
+        return;
+      }
+
+      if (url.pathname.startsWith('/api/sync/matches/') && url.pathname.length > '/api/sync/matches/'.length) {
+        const matchId = decodeURIComponent(url.pathname.slice('/api/sync/matches/'.length)).trim();
+        if (!matchId || matchId.length > 128) {
+          this.sendJson(req, res, 400, { ok: false, error: '잘못된 대국 ID입니다.' });
+          return;
+        }
+
+        if (method === 'PUT') {
+          const bin = await this.readRawBody(req, 2 * 1024 * 1024);
+          if (
+            bin.length < 6 ||
+            bin[0] !== 0x4d ||
+            bin[1] !== 0x43 ||
+            bin[2] !== 0x52 ||
+            bin[3] !== 0x5a ||
+            bin[4] !== 0x01
+          ) {
+            this.sendJson(req, res, 400, { ok: false, error: '올바른 MCRZ1 압축 패보가 아니에요.' });
+            return;
+          }
+          const rawLenHdr = Number(req.headers['x-raw-bytes'] || 0) || bin.length;
+          const mlHdr = String(req.headers['x-match-length'] || 'full');
+          const matchLength: MatchLength =
+            mlHdr === 'one_round' || mlHdr === 'east' || mlHdr === 'half' || mlHdr === 'full'
+              ? mlHdr
+              : 'full';
+          const savedAt = Number(req.headers['x-saved-at'] || 0) || Date.now();
+          let reviewKeys: string[] = [];
+          try {
+            const rkHdr = String(req.headers['x-review-keys'] || '[]');
+            const parsed = JSON.parse(decodeURIComponent(rkHdr));
+            if (Array.isArray(parsed)) reviewKeys = parsed.map(String).slice(0, 32);
+          } catch {
+            // ignore
+          }
+          let finalScores: [number, number, number, number] = [0, 0, 0, 0];
+          try {
+            const fsHdr = String(req.headers['x-final-scores'] || '[0,0,0,0]');
+            const parsed = JSON.parse(fsHdr);
+            if (Array.isArray(parsed) && parsed.length === 4) {
+              finalScores = [
+                Number(parsed[0]) || 0,
+                Number(parsed[1]) || 0,
+                Number(parsed[2]) || 0,
+                Number(parsed[3]) || 0,
+              ];
+            }
+          } catch {
+            // ignore
+          }
+          const saved = this.db.putCloudMatch({
+            userId: user.id,
+            matchId,
+            matchLength,
+            savedAt,
+            finalScores,
+            reviewKeys,
+            rawJsonBytes: rawLenHdr,
+            mcrz1Bytes: bin,
+          });
+          this.sendJson(req, res, 200, { ok: true, matchId, ...saved });
+          return;
+        }
+
+        if (method === 'GET') {
+          const item = this.db.getCloudMatchBlob(user.id, matchId);
+          if (!item) {
+            this.sendJson(req, res, 404, { ok: false, error: '동기화된 패보를 찾을 수 없어요.' });
+            return;
+          }
+          this.sendBinary(req, res, 200, item.mcrz1Bytes, {
+            'X-Raw-Bytes': String(item.rawBytes),
+            'X-Compressed-Bytes': String(item.compressedBytes),
+            'X-Updated-At': String(item.updatedAt),
+          });
+          return;
+        }
+
+        if (method === 'DELETE') {
+          this.db.deleteCloudMatch(user.id, matchId);
+          this.sendJson(req, res, 200, { ok: true, matchId });
+          return;
+        }
       }
 
       if (method === 'PATCH' && url.pathname === '/api/profile') {

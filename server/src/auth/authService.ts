@@ -189,6 +189,16 @@ export class AuthService {
     return { ok: true, user: this.rowToProfile(row) };
   }
 
+  logoutSession(rawToken: string): void {
+    const token = String(rawToken || '').trim();
+    if (!token) return;
+    this.store.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256Hex(token));
+  }
+
+  logoutAllSessions(userId: string): void {
+    this.store.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  }
+
   /** Create an instant Guest user with chosen nickname + avatar voice */
   createGuestAccount(params: {
     nickname: string;
