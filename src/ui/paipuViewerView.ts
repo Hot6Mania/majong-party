@@ -133,6 +133,10 @@ export class PaipuViewerController {
   private showSeatPlates = false; // 탁자 위 플레이어 표시 (이름표) — 패보에서는 손패 가림 방지를 위해 기본 숨김
   private showNicknames = true; // 닉네임 표시 — 기본 켜짐
   private showRoundPicker = false;
+  private showTurnPicker = false;
+  private showDockTurnPicker = false;
+  private showMinRoundPicker = false;
+  private showMinTurnPicker = false;
   private focusPlayerIdx: number;
 
   private playing = false;
@@ -585,7 +589,111 @@ export class PaipuViewerController {
     this.roundIdx = clamped;
     this.stepIdx = 0;
     this.showRoundPicker = false;
+    this.showTurnPicker = false;
+    this.showDockTurnPicker = false;
+    this.showMinRoundPicker = false;
+    this.showMinTurnPicker = false;
     this.render();
+  }
+
+  private getAvailableTurnsForCurrentRound(viewerSeat: number): Array<{
+    turnNumber: number;
+    stepIdx: number;
+    worstSeverity: 'critical' | 'bad' | null;
+  }> {
+    const frames = this.curFrames;
+    const rev = this.getActiveReviewForPov();
+    const badByStep = new Map<number, 'critical' | 'bad'>();
+    if (rev) {
+      for (const d of rev.decisions) {
+        if (d.roundIndex !== this.roundIdx) continue;
+        if (d.severity === 'critical') badByStep.set(d.stepIdx, 'critical');
+        else if (d.severity === 'bad' && badByStep.get(d.stepIdx) !== 'critical') {
+          badByStep.set(d.stepIdx, 'bad');
+        }
+      }
+    }
+
+    const byTurn = new Map<
+      number,
+      { firstIdx: number; povIdx: number | null; worstSeverity: 'critical' | 'bad' | null }
+    >();
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i];
+      const t = f.turnNumber;
+      let ent = byTurn.get(t);
+      if (!ent) {
+        ent = { firstIdx: i, povIdx: null, worstSeverity: null };
+        byTurn.set(t, ent);
+      }
+      if (ent.povIdx === null && f.actorSeat === viewerSeat) {
+        ent.povIdx = i;
+      }
+      const sev = badByStep.get(i);
+      if (sev === 'critical') ent.worstSeverity = 'critical';
+      else if (sev === 'bad' && ent.worstSeverity !== 'critical') ent.worstSeverity = 'bad';
+    }
+
+    return [...byTurn.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([turnNumber, info]) => ({
+        turnNumber,
+        stepIdx: info.povIdx ?? info.firstIdx,
+        worstSeverity: info.worstSeverity,
+      }));
+  }
+
+  private selectTurn(targetTurn: number, viewerSeat: number): void {
+    const turns = this.getAvailableTurnsForCurrentRound(viewerSeat);
+    const hit = turns.find((t) => t.turnNumber === targetTurn);
+    if (hit) {
+      this.stepIdx = hit.stepIdx;
+    } else {
+      const idx = this.curFrames.findIndex((f) => f.turnNumber >= targetTurn);
+      this.stepIdx = idx >= 0 ? idx : Math.max(0, this.curFrames.length - 1);
+    }
+    this.showTurnPicker = false;
+    this.showDockTurnPicker = false;
+    this.showMinTurnPicker = false;
+    this.render();
+  }
+
+  private renderRoundPickerHtml(extraCls = ''): string {
+    const rev = this.getActiveReviewForPov();
+    return `<div class="rv-round-picker${extraCls ? ` ${extraCls}` : ''}" role="listbox" aria-label="국 선택">
+      ${this.match.rounds
+        .map((r, i) => {
+          const lbl = `${['동', '남', '서', '북'][r.roundWind]} ${r.roundNumber}국`;
+          const sub =
+            r.settlement.kind === 'hu'
+              ? `${r.settlement.totalPointsWithFlowers}점`
+              : '황패';
+          const bCnt = rev
+            ? rev.decisions.filter(
+                (d) => d.roundIndex === i && (d.severity === 'bad' || d.severity === 'critical'),
+              ).length
+            : 0;
+          return `<button type="button" class="rv-rp-btn ${i === this.roundIdx ? 'is-active' : ''}" data-ridx="${i}">
+            <b>${lbl}</b>
+            <span>${sub}${bCnt > 0 ? ` · <em class="rv-rp-bad">악${bCnt}</em>` : ''}</span>
+          </button>`;
+        })
+        .join('')}
+    </div>`;
+  }
+
+  private renderTurnPickerHtml(viewerSeat: number, extraCls = ''): string {
+    const curTurn = this.curFrame?.turnNumber ?? 0;
+    const turns = this.getAvailableTurnsForCurrentRound(viewerSeat);
+    return `<div class="rv-turn-picker${extraCls ? ` ${extraCls}` : ''}" role="listbox" aria-label="순 선택">
+      ${turns
+        .map(
+          (t) => `<button type="button" class="rv-tp-btn ${t.turnNumber === curTurn ? 'is-active' : ''}${t.worstSeverity ? ` has-${t.worstSeverity}` : ''}" data-tnum="${t.turnNumber}" title="${t.turnNumber}순으로 이동">
+            <span>${t.turnNumber}순</span>${t.worstSeverity ? `<i class="rv-tp-dot is-${t.worstSeverity}" aria-hidden="true"></i>` : ''}
+          </button>`,
+        )
+        .join('')}
+    </div>`;
   }
 
   private toggleAutoPlay(): void {
@@ -1660,6 +1768,18 @@ export class PaipuViewerController {
       ? `<button type="button" class="rv-min-tool is-filter ${filterMeta.cls}" id="rv-min-filter" title="악수 / 대악수 / 불일치 필터 전환">${filterSvg}<span class="rv-min-flt-txt">${filterMeta.lbl}</span><span class="rv-min-flt-cnt">${filterMeta.cnt}</span>${swapSvg}</button>`
       : `<button type="button" class="rv-min-tool is-run-ai" id="rv-run-ai" ${this.reviewing || this.availableModels.length === 0 ? 'disabled' : ''}>${this.reviewing ? '복기 중…' : 'AI 복기'}</button>`;
 
+    const minNavBlunderHtml = rev
+      ? `
+          <button type="button" class="rv-min-btn is-bad ${filterMeta.cls}" id="rv-prev-blunder" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="이전 ${filterMeta.lbl} (Shift+↑)">‹ 이전 ${filterMeta.lbl}</button>
+          <button type="button" class="rv-min-btn is-bad ${filterMeta.cls}" id="rv-next-blunder" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="다음 ${filterMeta.lbl} (Shift+↓)">다음 ${filterMeta.lbl} ›</button>
+        `
+      : '';
+    const minPickerHtml = this.showMinRoundPicker
+      ? this.renderRoundPickerHtml('is-inline')
+      : this.showMinTurnPicker
+        ? this.renderTurnPickerHtml(viewerSeat, 'is-inline')
+        : '';
+
     return `
       <div class="rv-min-deck" id="rv-min-deck">
         ${tlHtml ? `<div class="rv-min-pc-tl"><div class="rv-timeline">${tlHtml}</div></div>` : ''}
@@ -1668,17 +1788,20 @@ export class PaipuViewerController {
           <button type="button" class="rv-min-btn" id="rv-next-round" title="다음 국 (])">다음 국 ›</button>
           <button type="button" class="rv-min-btn is-sub" id="rv-prev-step" title="이전 타패 (←)">‹ 이전 타패</button>
           <button type="button" class="rv-min-btn is-sub" id="rv-next-step" title="다음 타패 (→)">다음 타패 ›</button>
-          <button type="button" class="rv-min-btn is-bad ${filterMeta.cls}" id="rv-prev-blunder" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="이전 ${filterMeta.lbl} (Shift+↑)">‹ 이전 ${filterMeta.lbl}</button>
-          <button type="button" class="rv-min-btn is-bad ${filterMeta.cls}" id="rv-next-blunder" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="다음 ${filterMeta.lbl} (Shift+↓)">다음 ${filterMeta.lbl} ›</button>
+          ${minNavBlunderHtml}
           <button type="button" class="rv-min-btn" id="rv-prev-turn" title="이전 순 (↑)">‹ 이전 순</button>
           <button type="button" class="rv-min-btn" id="rv-next-turn" title="다음 순 (↓)">다음 순 ›</button>
         </div>
         <div class="rv-min-info-col">
           <div class="rv-min-glance-box">
             <div class="rv-min-glance-hd">
-              <span class="rv-min-rnd">${esc(roundLabelKo)} · ${frame.turnNumber}순</span>
+              <div class="rv-min-rnd-btns">
+                <button type="button" class="rv-turn-chip-btn ${this.showMinRoundPicker ? 'is-active' : ''}" id="rv-min-round-btn" title="클릭해 국 선택">${esc(roundLabelKo)} ▾</button>
+                <button type="button" class="rv-turn-chip-btn ${this.showMinTurnPicker ? 'is-active' : ''}" id="rv-min-turn-btn" title="클릭해 순 선택">${frame.turnNumber}순 ▾</button>
+              </div>
               ${modelBadgeHtml}
             </div>
+            ${minPickerHtml}
             ${vsHtml}
           </div>
           <div class="rv-min-foot-btns">
@@ -2127,6 +2250,7 @@ export class PaipuViewerController {
             <div class="rv-ctrl-top">
               <div class="rv-ctrl-round">
                 <select id="rv-round-select" class="rv-round-select" aria-label="국 선택">${roundOpts}</select>
+                <button type="button" class="rv-turn-chip-btn ${this.showDockTurnPicker ? 'is-active' : ''}" id="rv-dock-turn-btn" title="클릭해 원하는 순으로 바로 이동">${frame.turnNumber}순 ▾</button>
                 <span class="rv-step-pos">${this.stepIdx + 1}/${this.curFrames.length}</span>
               </div>
               ${
@@ -2140,9 +2264,10 @@ export class PaipuViewerController {
                           : `<div class="rv-ctrl-stat"><span>악수</span><strong class="${blunderCnt > 0 ? 'is-warn' : ''}">${blunderCnt}</strong></div>`
                       }
                     </div>`
-                  : `<span class="rv-step-pos">${frame.turnNumber}순</span>`
+                  : ''
               }
             </div>
+            ${this.showDockTurnPicker ? this.renderTurnPickerHtml(viewerSeat, 'is-inline') : ''}
 
             ${
               hasNeuralModel
@@ -2174,14 +2299,18 @@ export class PaipuViewerController {
           </section>
         </div>
 
-        <div class="rv-sticky-nav-bar" aria-label="국 · 수 · 악수 · 순 이동">
-          <div class="rv-nav-grid-4">
+        <div class="rv-sticky-nav-bar" aria-label="국 · 수 · 순 이동">
+          <div class="rv-nav-grid-4 ${rev ? 'has-blunders' : 'is-no-blunders'}">
             <button type="button" class="rv-nav-btn" id="rv-prev-round" title="이전 국 ([)">« 국</button>
             <button type="button" class="rv-nav-btn" id="rv-next-round" title="다음 국 (])">국 »</button>
             <button type="button" class="rv-nav-btn" id="rv-prev-step" title="이전 스텝 (←)">◀ 이전</button>
             <button type="button" class="rv-nav-btn primary" id="rv-next-step" title="다음 스텝 (→)">다음 ▶</button>
-            <button type="button" class="rv-nav-btn warn" id="rv-prev-blunder" ${blunderCnt === 0 ? 'disabled' : ''} title="이전 악수 (Shift+↑)">← 악수</button>
-            <button type="button" class="rv-nav-btn warn" id="rv-next-blunder" ${blunderCnt === 0 ? 'disabled' : ''} title="다음 악수 (Shift+↓)">악수 →</button>
+            ${
+              rev
+                ? `<button type="button" class="rv-nav-btn warn" id="rv-prev-blunder" ${blunderCnt === 0 ? 'disabled' : ''} title="이전 악수 (Shift+↑)">← 악수</button>
+                   <button type="button" class="rv-nav-btn warn" id="rv-next-blunder" ${blunderCnt === 0 ? 'disabled' : ''} title="다음 악수 (Shift+↓)">악수 →</button>`
+                : ''
+            }
             <button type="button" class="rv-nav-btn" id="rv-prev-turn" title="이전 순 (↑)">‹ 이전순</button>
             <button type="button" class="rv-nav-btn" id="rv-next-turn" title="다음 순 (↓)">다음순 ›</button>
           </div>
@@ -2207,11 +2336,24 @@ export class PaipuViewerController {
     const hasNeural = this.availableModels.length > 0;
     const canCompareNow = this.buildDecisionCtxForCurrentView(frame, viewerSeat) !== null;
     const selectedModels = this.getSelectedModels();
+    const curRound = this.match.rounds[this.roundIdx];
+    const shortRoundLabel = curRound
+      ? `${['동', '남', '서', '북'][curRound.roundWind]}${curRound.roundNumber}국`
+      : '동1국';
+
+    const svgPrevRound = `<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="3.5" width="2.2" height="11" rx="0.8" fill="currentColor"/><path d="M14.5 4.2L6.2 9l8.3 4.8V4.2z" fill="currentColor"/></svg>`;
+    const svgNextRound = `<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="13.3" y="3.5" width="2.2" height="11" rx="0.8" fill="currentColor"/><path d="M3.5 4.2L11.8 9l-8.3 4.8V4.2z" fill="currentColor"/></svg>`;
+    const svgPrevTurn = `<svg viewBox="0 0 20 18" aria-hidden="true"><path d="M9.6 4.2L3 9l6.6 4.8V4.2zm7.4 0L10.4 9l6.6 4.8V4.2z" fill="currentColor"/></svg>`;
+    const svgNextTurn = `<svg viewBox="0 0 20 18" aria-hidden="true"><path d="M3 4.2L9.6 9 3 13.8V4.2zm7.4 0L17 9l-6.6 4.8V4.2z" fill="currentColor"/></svg>`;
+    const svgPrevStep = `<svg viewBox="0 0 16 18" aria-hidden="true"><path d="M11.6 3.8L4.2 9l7.4 5.2V3.8z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>`;
+    const svgNextStep = `<svg viewBox="0 0 16 18" aria-hidden="true"><path d="M4.4 3.8L11.8 9l-7.4 5.2V3.8z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>`;
+    const svgPlay = `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M5 3.6L14.5 9 5 14.4V3.6z" fill="currentColor"/></svg>`;
+    const svgPause = `<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="4.5" y="3.5" width="3.2" height="11" rx="1" fill="currentColor"/><rect x="10.3" y="3.5" width="3.2" height="11" rx="1" fill="currentColor"/></svg>`;
 
     if (this.mobFabMinimized) {
       return `
         <div class="rv-mob-fab-wrap is-minimized ${modeCls}" id="rv-mob-fab-wrap" aria-label="모바일 플로팅 조작 바">
-          <div class="rv-mob-fab is-min" id="rv-mob-fab">
+          <div class="rv-mob-fab is-min is-pc-style" id="rv-mob-fab">
             <button type="button" class="rv-fab-btn rv-fab-grip" id="rv-fab-grip" title="드래그해 이동 · 두 번 탭하면 원위치 복구" aria-label="플로팅 바 이동">⠿</button>
             <button type="button" class="rv-fab-btn is-simple" data-rv-uimode="${toggleTargetMode}" title="${toggleTitle}">${toggleLabel}</button>
             <button type="button" class="rv-fab-btn is-expand" id="rv-fab-expand" title="플로팅 조작 바 펼치기">▴</button>
@@ -2220,40 +2362,60 @@ export class PaipuViewerController {
       `;
     }
 
+    const pickerHtml = this.showRoundPicker
+      ? this.renderRoundPickerHtml('is-fab-picker')
+      : this.showTurnPicker
+        ? this.renderTurnPickerHtml(viewerSeat, 'is-fab-picker')
+        : '';
+
     const drawerHtml = this.mobFabDrawerOpen
       ? `
         <div class="rv-fab-drawer" id="rv-fab-drawer">
-          <div class="rv-fab-drawer-row">
-            <button type="button" class="rv-fab-d-btn" id="rv-fab-prev-round">« 이전 국</button>
-            <button type="button" class="rv-fab-d-btn" id="rv-fab-next-round">다음 국 »</button>
-            <button type="button" class="rv-fab-d-btn" id="rv-fab-prev-step">◀ 이전 수</button>
-            <button type="button" class="rv-fab-d-btn" id="rv-fab-next-step">다음 수 ▶</button>
-          </div>
           <div class="rv-fab-drawer-row">
             <button type="button" class="rv-fab-d-btn is-accent" id="rv-fab-run-ai" ${this.reviewing || !hasNeural ? 'disabled' : ''}>${this.reviewing ? '복기 중…' : rev ? '재복기' : 'AI 복기'}</button>
             <button type="button" class="rv-fab-d-btn" id="rv-fab-compare" ${this.comparingModels || !canCompareNow || selectedModels.length < 2 ? 'disabled' : ''}>비교 (${selectedModels.length})</button>
             <button type="button" class="rv-fab-d-btn" id="rv-fab-studio">편집</button>
             <button type="button" class="rv-fab-d-btn" id="rv-fab-nanikiru">이미지</button>
-            <button type="button" class="rv-fab-d-btn ${this.playing ? 'is-on' : ''}" id="rv-fab-play">${this.playing ? '⏸' : '▶'}</button>
           </div>
+        </div>
+      `
+      : '';
+
+    // Blunder jump sub-pill is ONLY shown AFTER AI review has been executed!
+    const blunderPillHtml = rev
+      ? `
+        <div class="rv-fab-blunder-bar" id="rv-fab-blunder-bar">
+          <button type="button" class="rv-fab-btn is-bad-flt ${filterMeta.cls}" id="rv-fab-filter" title="악수 · 대악수 · 불일치 전환">${filterMeta.lbl} <b>${filterMeta.cnt}</b></button>
+          <span class="rv-fab-sep" aria-hidden="true"></span>
+          <button type="button" class="rv-fab-btn is-bad" id="rv-fab-prev-bad" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="이전 ${filterMeta.lbl}">‹ ${filterMeta.lbl}</button>
+          <button type="button" class="rv-fab-btn is-bad" id="rv-fab-next-bad" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="다음 ${filterMeta.lbl}">${filterMeta.lbl} ›</button>
         </div>
       `
       : '';
 
     return `
       <div class="rv-mob-fab-wrap ${modeCls}" id="rv-mob-fab-wrap" aria-label="모바일 플로팅 조작 바">
+        ${pickerHtml}
         ${drawerHtml}
-        <div class="rv-mob-fab" id="rv-mob-fab">
+        ${blunderPillHtml}
+        <div class="rv-mob-fab is-pc-style" id="rv-mob-fab">
           <button type="button" class="rv-fab-btn rv-fab-grip" id="rv-fab-grip" title="드래그해 이동 · 두 번 탭하면 원위치 복구" aria-label="플로팅 바 이동">⠿</button>
+          <button type="button" class="rv-fab-btn is-gold is-wall ${this.showWallOpen ? 'is-open' : ''}" id="rv-fab-wall" title="남은 패산 · 향후 쯔모 보기">패산</button>
+          <span class="rv-fab-sep" aria-hidden="true"></span>
+          <button type="button" class="rv-fab-btn is-ico" id="rv-fab-prev-round" title="이전 국" aria-label="이전 국">${svgPrevRound}</button>
+          <button type="button" class="rv-fab-btn is-gold is-round ${this.showRoundPicker ? 'is-open' : ''}" id="rv-fab-round-btn" title="클릭해 국 선택">${shortRoundLabel}</button>
+          <button type="button" class="rv-fab-btn is-ico" id="rv-fab-next-round" title="다음 국" aria-label="다음 국">${svgNextRound}</button>
+          <span class="rv-fab-sep" aria-hidden="true"></span>
+          <button type="button" class="rv-fab-btn is-ico" id="rv-fab-prev-turn" title="이전 순" aria-label="이전 순">${svgPrevTurn}</button>
+          <button type="button" class="rv-fab-btn is-gold is-turn ${this.showTurnPicker ? 'is-open' : ''}" id="rv-fab-turn-btn" title="클릭해 순 선택">${frame.turnNumber}순</button>
+          <button type="button" class="rv-fab-btn is-ico" id="rv-fab-next-turn" title="다음 순" aria-label="다음 순">${svgNextTurn}</button>
+          <span class="rv-fab-sep" aria-hidden="true"></span>
+          <button type="button" class="rv-fab-btn is-ico" id="rv-fab-prev-step" title="이전 수" aria-label="이전 수">${svgPrevStep}</button>
+          <button type="button" class="rv-fab-btn is-ico is-play ${this.playing ? 'is-on' : ''}" id="rv-fab-play" title="${this.playing ? '일시 정지' : '자동 재생'}" aria-label="${this.playing ? '일시 정지' : '자동 재생'}">${this.playing ? svgPause : svgPlay}</button>
+          <button type="button" class="rv-fab-btn is-ico" id="rv-fab-next-step" title="다음 수" aria-label="다음 수">${svgNextStep}</button>
+          <span class="rv-fab-sep" aria-hidden="true"></span>
           <button type="button" class="rv-fab-btn is-simple" data-rv-uimode="${toggleTargetMode}" title="${toggleTitle}">${toggleLabel}</button>
-          <button type="button" class="rv-fab-btn is-wall ${this.showWallOpen ? 'is-open' : ''}" id="rv-fab-wall" title="남은 패산 · 향후 쯔모 보기">패산</button>
-          <button type="button" class="rv-fab-btn is-more ${this.mobFabDrawerOpen ? 'is-open' : ''}" id="rv-fab-more" title="국 이동 · AI 복기 · 편집 · 이미지" aria-expanded="${this.mobFabDrawerOpen ? 'true' : 'false'}">⚙</button>
-          <span class="rv-fab-sep" aria-hidden="true"></span>
-          <button type="button" class="rv-fab-btn" id="rv-fab-prev-turn" title="이전 순">‹순</button>
-          <button type="button" class="rv-fab-btn is-bad" id="rv-fab-prev-bad" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="이전 ${filterMeta.lbl}">‹악수</button>
-          <button type="button" class="rv-fab-btn is-bad" id="rv-fab-next-bad" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="다음 ${filterMeta.lbl}">악수›</button>
-          <button type="button" class="rv-fab-btn" id="rv-fab-next-turn" title="다음 순">순›</button>
-          <span class="rv-fab-sep" aria-hidden="true"></span>
+          <button type="button" class="rv-fab-btn is-more ${this.mobFabDrawerOpen ? 'is-open' : ''}" id="rv-fab-more" title="AI 복기 · 비교 · 편집 · 이미지" aria-expanded="${this.mobFabDrawerOpen ? 'true' : 'false'}">⚙</button>
           <button type="button" class="rv-fab-btn is-min-btn" id="rv-fab-min" title="우측으로 접기">▾</button>
         </div>
       </div>
@@ -2323,21 +2485,19 @@ export class PaipuViewerController {
           .join('')
       : '';
 
-    const roundPickerHtml = this.showRoundPicker
-      ? `<div class="rv-round-picker">
-          ${this.match.rounds
-            .map((r, i) => {
-              const lbl = `${['동', '남', '서', '북'][r.roundWind]} ${r.roundNumber}국`;
-              const sub =
-                r.settlement.kind === 'hu'
-                  ? `${r.settlement.totalPointsWithFlowers}점`
-                  : '황패';
-              return `<button class="rv-rp-btn ${i === this.roundIdx ? 'is-active' : ''}" data-ridx="${i}">
-                <b>${lbl}</b><span>${sub}</span>
-              </button>`;
-            })
-            .join('')}
-        </div>`
+    const roundPickerHtml = this.showRoundPicker ? this.renderRoundPickerHtml() : '';
+    const turnPickerHtml = this.showTurnPicker ? this.renderTurnPickerHtml(viewerSeat) : '';
+    const activeRevForBar = this.getActiveReviewForPov();
+    const barFilterMeta = this.getBlunderFilterMeta();
+    const pcToolbarBlunderHtml = activeRevForBar
+      ? `
+        <div class="rv-ms-blunder-bar">
+          <button type="button" class="rv-ms-bl-flt ${barFilterMeta.cls}" id="rv-ms-filter" title="악수 · 대악수 · 불일치 필터 전환">${barFilterMeta.lbl} <b>${barFilterMeta.cnt}</b></button>
+          <span class="rv-ms-sep is-sm"></span>
+          <button type="button" class="rv-ms-bl-btn" id="rv-prev-blunder" ${barFilterMeta.cnt === 0 ? 'disabled' : ''} title="이전 ${barFilterMeta.lbl} (Shift+↑)">‹ 이전 ${barFilterMeta.lbl}</button>
+          <button type="button" class="rv-ms-bl-btn" id="rv-next-blunder" ${barFilterMeta.cnt === 0 ? 'disabled' : ''} title="다음 ${barFilterMeta.lbl} (Shift+↓)">다음 ${barFilterMeta.lbl} ›</button>
+        </div>
+      `
       : '';
 
     const endBannerHtml = frame.state.isEnd
@@ -2367,15 +2527,17 @@ export class PaipuViewerController {
       ? `
         <div class="rv-ms-toolbar-wrap">
           ${roundPickerHtml}
+          ${turnPickerHtml}
+          ${pcToolbarBlunderHtml}
           <div class="rv-ms-toolbar">
             <button class="rv-ms-gold-btn ${this.showWallOpen ? 'is-active' : ''}" id="rv-wall-btn" title="패산 및 전 좌석 손패 공개 전환">패산</button>
             <span class="rv-ms-sep"></span>
             <button class="rv-ms-icon" id="rv-prev-round" title="이전 국" aria-label="이전 국">${svgPrevRound}</button>
-            <button class="rv-ms-gold-btn rv-ms-round-btn" id="rv-round-btn">${roundLabelKo}</button>
+            <button class="rv-ms-gold-btn rv-ms-round-btn ${this.showRoundPicker ? 'is-active' : ''}" id="rv-round-btn" title="클릭해 국 선택">${roundLabelKo}</button>
             <button class="rv-ms-icon" id="rv-next-round" title="다음 국" aria-label="다음 국">${svgNextRound}</button>
             <span class="rv-ms-sep"></span>
             <button class="rv-ms-icon" id="rv-prev-turn" title="이전 순" aria-label="이전 순">${svgPrevTurn}</button>
-            <span class="rv-ms-gold-pill">${frame.turnNumber}순</span>
+            <button class="rv-ms-gold-btn rv-ms-turn-btn ${this.showTurnPicker ? 'is-active' : ''}" id="rv-turn-btn" title="클릭해 원하는 순으로 바로 이동">${frame.turnNumber}순</button>
             <button class="rv-ms-icon" id="rv-next-turn" title="다음 순" aria-label="다음 순">${svgNextTurn}</button>
             <span class="rv-ms-sep"></span>
             <button class="rv-ms-icon" id="rv-prev-step" title="이전 수" aria-label="이전 수">${svgPrevStep}</button>
@@ -3063,6 +3225,7 @@ export class PaipuViewerController {
     this.container.querySelector('#rv-toggle-toolbar')?.addEventListener('click', () => {
       this.toolbarOpen = !this.toolbarOpen;
       this.showRoundPicker = false;
+      this.showTurnPicker = false;
       this.render();
     });
 
@@ -3095,10 +3258,44 @@ export class PaipuViewerController {
     );
     this.container.querySelector('#rv-round-btn')?.addEventListener('click', () => {
       this.showRoundPicker = !this.showRoundPicker;
+      if (this.showRoundPicker) this.showTurnPicker = false;
       this.render();
     });
+    this.container.querySelector('#rv-turn-btn')?.addEventListener('click', () => {
+      this.showTurnPicker = !this.showTurnPicker;
+      if (this.showTurnPicker) this.showRoundPicker = false;
+      this.render();
+    });
+    this.container.querySelector('#rv-dock-turn-btn')?.addEventListener('click', () => {
+      this.showDockTurnPicker = !this.showDockTurnPicker;
+      this.render();
+    });
+    this.container.querySelector('#rv-min-round-btn')?.addEventListener('click', () => {
+      this.showMinRoundPicker = !this.showMinRoundPicker;
+      if (this.showMinRoundPicker) this.showMinTurnPicker = false;
+      this.render();
+    });
+    this.container.querySelector('#rv-min-turn-btn')?.addEventListener('click', () => {
+      this.showMinTurnPicker = !this.showMinTurnPicker;
+      if (this.showMinTurnPicker) this.showMinRoundPicker = false;
+      this.render();
+    });
+    this.container.querySelector('#rv-ms-filter')?.addEventListener('click', () => {
+      this.cycleBlunderFilter();
+    });
     this.container.querySelectorAll<HTMLButtonElement>('[data-ridx]').forEach((b) => {
-      b.addEventListener('click', () => this.selectRound(Number(b.dataset.ridx)));
+      b.addEventListener('click', () => {
+        this.stopAutoPlay();
+        this.selectRound(Number(b.dataset.ridx));
+      });
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-tnum]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.stopAutoPlay();
+        const curRnd = this.match.rounds[this.roundIdx];
+        const vSeat = curRnd ? Math.max(0, curRnd.seatToPlayer.indexOf(this.focusPlayerIdx)) : 0;
+        this.selectTurn(Number(b.dataset.tnum), vSeat);
+      });
     });
     this.container.querySelectorAll('#rv-prev-turn').forEach((el) =>
       el.addEventListener('click', () => {
@@ -3165,15 +3362,43 @@ export class PaipuViewerController {
     // Mobile Floating Control Bar (`.rv-mob-fab`) actions
     this.container.querySelector('#rv-fab-wall')?.addEventListener('click', () => {
       this.showWallOpen = !this.showWallOpen;
+      this.showRoundPicker = false;
+      this.showTurnPicker = false;
+      this.mobFabDrawerOpen = false;
+      this.render();
+    });
+    this.container.querySelector('#rv-fab-round-btn')?.addEventListener('click', () => {
+      this.showRoundPicker = !this.showRoundPicker;
+      if (this.showRoundPicker) {
+        this.showTurnPicker = false;
+        this.mobFabDrawerOpen = false;
+      }
+      this.render();
+    });
+    this.container.querySelector('#rv-fab-turn-btn')?.addEventListener('click', () => {
+      this.showTurnPicker = !this.showTurnPicker;
+      if (this.showTurnPicker) {
+        this.showRoundPicker = false;
+        this.mobFabDrawerOpen = false;
+      }
       this.render();
     });
     this.container.querySelector('#rv-fab-more')?.addEventListener('click', () => {
       this.mobFabDrawerOpen = !this.mobFabDrawerOpen;
+      if (this.mobFabDrawerOpen) {
+        this.showRoundPicker = false;
+        this.showTurnPicker = false;
+      }
       this.render();
+    });
+    this.container.querySelector('#rv-fab-filter')?.addEventListener('click', () => {
+      this.cycleBlunderFilter();
     });
     this.container.querySelector('#rv-fab-min')?.addEventListener('click', () => {
       this.mobFabMinimized = true;
       this.mobFabDrawerOpen = false;
+      this.showRoundPicker = false;
+      this.showTurnPicker = false;
       this.render();
     });
     this.container.querySelector('#rv-fab-expand')?.addEventListener('click', () => {
