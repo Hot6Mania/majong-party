@@ -4,12 +4,23 @@
  * leaderboard queries (Season 0 overall & Full-Match specialist), and live presence projection.
  */
 
-import type { FriendSummary, PresenceStatus } from '../../../src/online/protocol.ts';
+import type {
+  FriendActiveMatchSummary,
+  FriendProfileDetailResponse,
+  FriendSummary,
+  GuestbookEntry,
+  PresenceStatus,
+} from '../../../src/online/protocol.ts';
 import { CURRENT_SEASON, type TierCode } from '../../../src/online/tierMeta.ts';
 import type { OnlineDatabase } from '../db/database.ts';
 
 export interface PresenceResolver {
-  getPresence(userId: string): { status: PresenceStatus; activeMatchId?: string | null; friendRoomCode?: string | null };
+  getPresence(userId: string): {
+    status: PresenceStatus;
+    activeMatchId?: string | null;
+    activeMatchSummary?: FriendActiveMatchSummary | null;
+    friendRoomCode?: string | null;
+  };
 }
 
 export interface LeaderboardEntry {
@@ -180,7 +191,7 @@ export class SocialService {
     const rows = this.store.db
       .prepare(`
         SELECT f.peer_id, f.status, u.friend_code, u.nickname, u.nickname_tag,
-               u.avatar_voice_id, u.rating, u.tier_code
+               u.avatar_voice_id, u.avatar_icon_id, u.rating, u.tier_code
         FROM friendships f
         JOIN users u ON u.id = f.peer_id
         WHERE f.user_id = ? AND f.status != 'blocked'
@@ -193,6 +204,7 @@ export class SocialService {
       nickname: string;
       nickname_tag: string;
       avatar_voice_id: string;
+      avatar_icon_id?: string;
       rating: number;
       tier_code: string;
     }>;
@@ -205,14 +217,196 @@ export class SocialService {
         nickname: r.nickname,
         nicknameTag: r.nickname_tag,
         avatarVoiceId: r.avatar_voice_id,
+        avatarIconId: r.avatar_icon_id || '',
         rating: r.rating,
         tierCode: r.tier_code as TierCode,
         status: r.status,
         presence: r.status === 'accepted' ? p.status : 'offline',
         activeMatchId: r.status === 'accepted' ? p.activeMatchId : null,
+        activeMatchSummary: r.status === 'accepted' ? (p.activeMatchSummary ?? null) : null,
         friendRoomCode: r.status === 'accepted' ? p.friendRoomCode : null,
       };
     });
+  }
+
+  listGuestbookEntries(ownerUserId: string, limit = 30): GuestbookEntry[] {
+    const rows = this.store.db
+      .prepare(`
+        SELECT g.id, g.owner_user_id, g.author_user_id, g.message, g.created_at,
+               u.nickname, u.nickname_tag, u.tier_code, u.avatar_icon_id, u.avatar_voice_id
+        FROM guestbook_entries g
+        JOIN users u ON u.id = g.author_user_id
+        WHERE g.owner_user_id = ?
+        ORDER BY g.created_at DESC, g.id DESC
+        LIMIT ?
+      `)
+      .all(ownerUserId, Math.max(1, Math.min(50, limit))) as Array<{
+      id: number;
+      owner_user_id: string;
+      author_user_id: string;
+      message: string;
+      created_at: number;
+      nickname: string;
+      nickname_tag: string;
+      tier_code: string;
+      avatar_icon_id?: string;
+      avatar_voice_id?: string;
+    }>;
+
+    return rows.map((r) => ({
+      id: Number(r.id),
+      ownerUserId: r.owner_user_id,
+      authorUserId: r.author_user_id,
+      authorNickname: r.nickname,
+      authorNicknameTag: r.nickname_tag,
+      authorTierCode: r.tier_code as TierCode,
+      authorAvatarIconId: r.avatar_icon_id || '',
+      authorAvatarVoiceId: r.avatar_voice_id || 'zundamon',
+      message: r.message,
+      createdAt: Number(r.created_at),
+    }));
+  }
+
+  getFriendProfileDetail(viewerId: string, targetUserId: string): FriendProfileDetailResponse | null {
+    const u = this.store.db
+      .prepare(`
+        SELECT id, friend_code, nickname, nickname_tag, avatar_voice_id, avatar_icon_id,
+               rating, peak_rating, tier_code, ranked_games, full_games,
+               rank1_count, rank2_count, rank3_count, rank4_count, total_table_points, account_status
+        FROM users
+        WHERE id = ?
+      `)
+      .get(targetUserId) as
+      | {
+          id: string;
+          friend_code: string;
+          nickname: string;
+          nickname_tag: string;
+          avatar_voice_id: string;
+          avatar_icon_id?: string;
+          rating: number;
+          peak_rating: number;
+          tier_code: string;
+          ranked_games: number;
+          full_games: number;
+          rank1_count: number;
+          rank2_count: number;
+          rank3_count: number;
+          rank4_count: number;
+          total_table_points?: number;
+          account_status: string;
+        }
+      | undefined;
+    if (!u || u.account_status === 'banned') return null;
+
+    let friendshipStatus: FriendProfileDetailResponse['friendshipStatus'] = 'none';
+    if (viewerId === targetUserId) {
+      friendshipStatus = 'self';
+    } else {
+      const f = this.store.db
+        .prepare('SELECT status FROM friendships WHERE user_id = ? AND peer_id = ?')
+        .get(viewerId, targetUserId) as { status: string } | undefined;
+      if (f?.status === 'accepted' || f?.status === 'pending_in' || f?.status === 'pending_out') {
+        friendshipStatus = f.status;
+      }
+    }
+
+    const canSeePresence = friendshipStatus === 'self' || friendshipStatus === 'accepted';
+    const pres = canSeePresence
+      ? this.presence?.getPresence(targetUserId) ?? { status: 'offline' as const }
+      : { status: 'offline' as const };
+
+    const avgTablePoints =
+      u.ranked_games > 0
+        ? Math.round((Number(u.total_table_points ?? 0) / u.ranked_games) * 100) / 100
+        : 0;
+
+    return {
+      userId: u.id,
+      friendCode: u.friend_code,
+      nickname: u.nickname,
+      nicknameTag: u.nickname_tag,
+      avatarVoiceId: u.avatar_voice_id,
+      avatarIconId: u.avatar_icon_id || '',
+      rating: u.rating,
+      peakRating: u.peak_rating,
+      tierCode: u.tier_code as TierCode,
+      rankedGames: u.ranked_games,
+      fullGames: u.full_games,
+      rankCounts: [u.rank1_count, u.rank2_count, u.rank3_count, u.rank4_count],
+      avgTablePoints,
+      friendshipStatus,
+      presence: pres.status,
+      activeMatch: pres.activeMatchSummary ?? null,
+      friendRoomCode: pres.friendRoomCode ?? null,
+      guestbook: this.listGuestbookEntries(targetUserId, 30),
+    };
+  }
+
+  postGuestbookMessage(
+    ownerUserId: string,
+    authorUserId: string,
+    rawMessage: string,
+  ): { ok: true; entry: GuestbookEntry } | { ok: false; error: string } {
+    const msg = String(rawMessage || '').trim().replace(/\s+/g, ' ');
+    if (msg.length < 1 || msg.length > 160) {
+      return { ok: false, error: '방명록은 1~160자 사이로 작성해 주세요.' };
+    }
+    const owner = this.store.db
+      .prepare('SELECT id, account_status FROM users WHERE id = ?')
+      .get(ownerUserId) as { id: string; account_status: string } | undefined;
+    if (!owner || owner.account_status === 'banned') {
+      return { ok: false, error: '대상 유저를 찾을 수 없어요.' };
+    }
+    if (ownerUserId !== authorUserId) {
+      const f = this.store.db
+        .prepare('SELECT status FROM friendships WHERE user_id = ? AND peer_id = ?')
+        .get(ownerUserId, authorUserId) as { status: string } | undefined;
+      if (f?.status === 'blocked') {
+        return { ok: false, error: '방명록을 작성할 수 없는 대상이에요.' };
+      }
+      if (f?.status !== 'accepted') {
+        return { ok: false, error: '등록된 친구의 방명록에만 글을 남길 수 있어요.' };
+      }
+    }
+    // Lightweight anti-spam: max 1 post per 3 seconds by same author
+    const recent = this.store.db
+      .prepare('SELECT created_at FROM guestbook_entries WHERE author_user_id = ? ORDER BY created_at DESC LIMIT 1')
+      .get(authorUserId) as { created_at: number } | undefined;
+    const now = Date.now();
+    if (recent && now - Number(recent.created_at) < 3_000) {
+      return { ok: false, error: '잠시 후 다시 작성해 주세요.' };
+    }
+
+    const res = this.store.db
+      .prepare('INSERT INTO guestbook_entries (owner_user_id, author_user_id, message, created_at) VALUES (?, ?, ?, ?)')
+      .run(ownerUserId, authorUserId, msg, now);
+    // Keep table lean: retain newest 80 entries per owner
+    this.store.db
+      .prepare(`
+        DELETE FROM guestbook_entries
+        WHERE owner_user_id = ? AND id NOT IN (
+          SELECT id FROM guestbook_entries WHERE owner_user_id = ? ORDER BY created_at DESC, id DESC LIMIT 80
+        )
+      `)
+      .run(ownerUserId, ownerUserId);
+
+    const insertedId = Number(res.lastInsertRowid);
+    const list = this.listGuestbookEntries(ownerUserId, 5);
+    const entry = list.find((e) => e.id === insertedId) ?? list[0];
+    return { ok: true, entry };
+  }
+
+  deleteGuestbookMessage(requesterId: string, entryId: number): { ok: true } | { ok: false; error: string } {
+    const row = this.store.db
+      .prepare('SELECT id, owner_user_id, author_user_id FROM guestbook_entries WHERE id = ?')
+      .get(entryId) as { id: number; owner_user_id: string; author_user_id: string } | undefined;
+    if (!row) return { ok: false, error: '방명록 글을 찾을 수 없어요.' };
+    if (row.owner_user_id !== requesterId && row.author_user_id !== requesterId) {
+      return { ok: false, error: '삭제 권한이 없어요.' };
+    }
+    this.store.db.prepare('DELETE FROM guestbook_entries WHERE id = ?').run(entryId);
+    return { ok: true };
   }
 
   getAcceptedFriendIds(userId: string): string[] {

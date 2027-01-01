@@ -7,6 +7,7 @@ import { MATCH_LENGTH_LABELS } from '../mcr/mcrGame.ts';
 import { onlineClient } from '../online/onlineClient.ts';
 import {
   resolveProfileIconUrl,
+  type FriendProfileDetailResponse,
   type OnlinePaipuDetailResponse,
   type SpectateMatchSummary,
 } from '../online/protocol.ts';
@@ -21,6 +22,7 @@ import {
 } from '../online/tierMeta.ts';
 import { CHARACTER_VOICES, playAudio } from '../render/playAudio.ts';
 import { bindProfileIconPicker, renderProfileIconPickerHtml } from './avatarPickerUi.ts';
+import { openOnlineStatsModal } from './onlineStatsPanel.ts';
 
 function esc(s: unknown): string {
   return String(s ?? '')
@@ -124,11 +126,305 @@ export function openTierLadderModal(opts?: {
   });
 }
 
+/**
+ * Friend Profile, Live Match Spectate & Guestbook Modal (`친구 프로필 · 방명록`).
+ * Opens whenever clicking a friend in the Friends list (or clicking `내 방명록`).
+ */
+export async function openFriendProfileModal(opts: {
+  userId: string;
+  canInvite?: boolean;
+  onInviteToRoom?: (userId: string) => Promise<void>;
+  onSpectateMatch?: (matchId: string) => void;
+  onUpdated?: () => void;
+}): Promise<void> {
+  installTierEmblemClickDelegate();
+  const me = onlineClient.getState().user;
+  const modal = mountModal(
+    'mp-friend-profile-modal',
+    `<div class="mp-modal mp-online-modal is-wide is-ripple-modal fp-modal">
+      <div class="mp-modal-head">
+        <h3>${renderRippleIcon('profile', 18)} 프로필 · 방명록</h3>
+        <button type="button" class="mp-icon-btn" data-close-modal aria-label="닫기">×</button>
+      </div>
+      <div class="mp-modal-body" id="fp-body">
+        <div class="oms-loading">프로필과 방명록을 불러오는 중이에요…</div>
+      </div>
+    </div>`,
+  );
+
+  const body = modal.querySelector<HTMLElement>('#fp-body')!;
+  let profile: FriendProfileDetailResponse | null = null;
+  let submitting = false;
+  let errText = '';
+
+  const presLabel = (p: FriendProfileDetailResponse['presence']): string => {
+    if (p === 'in_match') return '<span class="of-dot is-match"></span> 대국 중';
+    if (p === 'queue') return '<span class="of-dot is-wait"></span> 매칭 대기';
+    if (p === 'friend_room') return '<span class="of-dot is-live"></span> 우인전 대기';
+    if (p === 'lobby') return '<span class="of-dot is-live"></span> 온라인 로비';
+    return '<span class="of-dot"></span> 오프라인';
+  };
+
+  const renderContent = () => {
+    if (!profile) {
+      body.innerHTML = `<div class="mp-empty-box">프로필 정보를 불러오지 못했어요.</div>`;
+      return;
+    }
+    const p = profile;
+    const prog = computeTierProgress(p.rating, p.tierCode);
+    const totalRankGames = Math.max(1, p.rankCounts.reduce((a, b) => a + b, 0));
+    const avgRank =
+      p.rankedGames > 0
+        ? (
+            (p.rankCounts[0] + p.rankCounts[1] * 2 + p.rankCounts[2] * 3 + p.rankCounts[3] * 4) /
+            totalRankGames
+          ).toFixed(2)
+        : '-';
+    const isSelf = p.friendshipStatus === 'self';
+    const canWriteGb = isSelf || p.friendshipStatus === 'accepted';
+    const now = onlineClient.getServerNow();
+
+    let liveMatchHtml = '';
+    if (p.activeMatch) {
+      const m = p.activeMatch;
+      const modeKo =
+        m.mode === 'ranked' ? '단위전' : m.mode === 'tournament' ? '대회전' : '우인전';
+      const lenKo = MATCH_LENGTH_LABELS[m.matchLength] || '일장전';
+      const remSec =
+        m.spectatable && m.availableAt ? Math.max(0, Math.ceil((m.availableAt - now) / 1000)) : 0;
+      const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+      const ss = String(remSec % 60).padStart(2, '0');
+      const specBtnHtml = m.spectatable
+        ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="fp-spectate-btn">
+            ${renderRippleIcon('spectate', 14)} ${remSec > 0 ? `관전 가능까지 ${mm}:${ss}` : '실시간 관전 입장'}
+          </button>`
+        : `<span class="mp-pill">관전 비허용 대국</span>`;
+
+      liveMatchHtml = `
+        <div class="fp-live-match">
+          <div class="fp-lm-head">
+            <div class="fp-lm-title">
+              <span class="of-dot is-match"></span>
+              <strong>현재 대국 중 · ${modeKo} · ${lenKo}</strong>
+              <span class="mp-pill">${m.roundIndex + 1}/${m.totalRounds}국 진행</span>
+            </div>
+            ${specBtnHtml}
+          </div>
+          <div class="fp-lm-players">
+            ${m.playerNames.map((n) => `<span class="fp-lm-seat">${esc(n)}</span>`).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    body.innerHTML = `
+      <div class="fp-hero-card">
+        <span class="osp-corner tl" aria-hidden="true"></span>
+        <span class="osp-corner tr" aria-hidden="true"></span>
+        <span class="osp-corner bl" aria-hidden="true"></span>
+        <span class="osp-corner br" aria-hidden="true"></span>
+        <div class="op-hero-avatar-box">
+          <img src="${esc(resolveProfileIconUrl(p.avatarIconId, p.avatarVoiceId))}" alt="" class="op-hero-avatar-img" draggable="false" />
+        </div>
+        <div class="op-emblem">${renderTierEmblemSvg(p.tierCode, 58)}</div>
+        <div class="op-meta">
+          <div class="op-nick-line">
+            <strong>${esc(p.nickname)}</strong><span class="op-tag">#${esc(p.nicknameTag)}</span>
+            <span class="oms-tier-seal" data-open-tier-ladder="1" data-tier-code="${esc(p.tierCode)}" style="--tier-col:${prog.tier.accentColor}" title="클릭해 등급 기준표 보기">${esc(prog.tier.labelKo)}</span>
+            <span class="fp-pres-badge">${presLabel(p.presence)}</span>
+          </div>
+          <div class="op-rating-line">
+            <b>${p.rating} R</b>
+            <small>최고 ${p.peakRating} R · 친구 코드 <button type="button" class="mp-friend-code-chip is-sm" data-copy-friend-code="${esc(p.friendCode)}" title="클릭해 친구 코드 복사"><span>${esc(p.friendCode)}</span>${renderRippleIcon('copy', 11)}</button></small>
+          </div>
+          <div class="fp-quick-stats">
+            <span>단위전 <b>${p.rankedGames}전</b></span>
+            <span>평순 <b>${avgRank}위</b></span>
+            <span>평균 MP <b>${p.rankedGames > 0 ? p.avgTablePoints.toFixed(2) : '-'}</b></span>
+            <span>1·2·3·4위 <b>${p.rankCounts.join('/')}</b></span>
+          </div>
+        </div>
+      </div>
+
+      ${liveMatchHtml}
+
+      <div class="fp-actions-row">
+        <button type="button" class="mp-btn mp-btn-sm" id="fp-open-stats-btn">대전 상세 스탯 · 레이팅 그래프</button>
+        ${
+          !isSelf && opts.canInvite && p.presence !== 'offline'
+            ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="fp-invite-btn">우인전 초대</button>`
+            : ''
+        }
+        ${
+          p.friendshipStatus === 'none'
+            ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="fp-add-friend-btn">친구 요청</button>`
+            : ''
+        }
+      </div>
+
+      <div class="fp-guestbook">
+        <div class="fp-gb-head">
+          <h4>${isSelf ? '내 방명록' : `${esc(p.nickname)}님의 방명록`} <span class="mp-pill">${p.guestbook.length}</span></h4>
+          <small class="mp-sub">${canWriteGb ? '한 줄 인사나 대국 후기를 남겨 보세요 (최대 160자)' : '등록된 친구가 되면 방명록을 남길 수 있어요'}</small>
+        </div>
+        ${
+          canWriteGb
+            ? `<div class="fp-gb-form">
+                <input id="fp-gb-input" class="mp-input" maxlength="160" placeholder="방명록 메시지 입력…" />
+                <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="fp-gb-submit" ${submitting ? 'disabled' : ''}>남기기</button>
+              </div>`
+            : ''
+        }
+        ${errText ? `<div class="mp-form-msg is-err" style="margin-bottom:6px">${esc(errText)}</div>` : ''}
+        <div class="fp-gb-list">
+          ${
+            p.guestbook.length === 0
+              ? `<div class="mp-empty-box">아직 방명록 글이 없어요. 첫 인사를 남겨 보세요!</div>`
+              : p.guestbook
+                  .map((g) => {
+                    const canDel = Boolean(me && (me.id === g.authorUserId || me.id === p.userId));
+                    const authorTier = getTierByCode(g.authorTierCode);
+                    return `<div class="fp-gb-row">
+                      <img src="${esc(resolveProfileIconUrl(g.authorAvatarIconId, g.authorAvatarVoiceId))}" alt="" class="fp-gb-avatar" draggable="false" />
+                      <div class="fp-gb-main">
+                        <div class="fp-gb-meta">
+                          <strong>${esc(g.authorNickname)}</strong>
+                          <small>#${esc(g.authorNicknameTag)}</small>
+                          <span class="fp-gb-tier" style="color:${authorTier.accentColor}">${esc(authorTier.shortKo)}</span>
+                          <time>${fmtDate(g.createdAt)}</time>
+                          ${canDel ? `<button type="button" class="fp-gb-del" data-gb-del="${g.id}" title="삭제">삭제</button>` : ''}
+                        </div>
+                        <div class="fp-gb-msg">${esc(g.message)}</div>
+                      </div>
+                    </div>`;
+                  })
+                  .join('')
+          }
+        </div>
+      </div>
+    `;
+
+    body.querySelector('#fp-open-stats-btn')?.addEventListener('click', () => {
+      openOnlineStatsModal({
+        userId: p.userId,
+        fallbackName: p.nickname,
+        initialMode: 'ranked',
+        initialLength: 'all',
+      });
+    });
+
+    body.querySelector('#fp-spectate-btn')?.addEventListener('click', () => {
+      if (!p.activeMatch) return;
+      if (opts.onSpectateMatch) {
+        modal.remove();
+        opts.onSpectateMatch(p.activeMatch.matchId);
+      }
+    });
+
+    body.querySelector('#fp-invite-btn')?.addEventListener('click', async (ev) => {
+      if (!opts.onInviteToRoom) return;
+      const btn = ev.currentTarget as HTMLButtonElement;
+      btn.disabled = true;
+      await opts.onInviteToRoom(p.userId);
+      btn.textContent = '초대됨';
+    });
+
+    body.querySelector('#fp-add-friend-btn')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget as HTMLButtonElement;
+      btn.disabled = true;
+      const r = await onlineClient.sendFriendRequest(p.userId);
+      if (r.ok) {
+        btn.textContent = '요청 보냄';
+        opts.onUpdated?.();
+      } else {
+        errText = r.error || '요청 실패';
+        renderContent();
+      }
+    });
+
+    const submitGb = async () => {
+      const inp = body.querySelector<HTMLInputElement>('#fp-gb-input');
+      const txt = inp?.value.trim() || '';
+      if (!txt || submitting) return;
+      submitting = true;
+      errText = '';
+      renderContent();
+      const r = await onlineClient.postGuestbook(p.userId, txt);
+      submitting = false;
+      if (r.ok) {
+        profile = await onlineClient.getFriendProfile(p.userId);
+      } else {
+        errText = r.error;
+      }
+      renderContent();
+    };
+
+    body.querySelector('#fp-gb-submit')?.addEventListener('click', () => void submitGb());
+    body.querySelector<HTMLInputElement>('#fp-gb-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        void submitGb();
+      }
+    });
+    body.querySelectorAll<HTMLButtonElement>('[data-gb-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = Number(btn.dataset.gbDel);
+        if (!Number.isFinite(id)) return;
+        const r = await onlineClient.deleteGuestbook(id);
+        if (r.ok) {
+          profile = await onlineClient.getFriendProfile(p.userId);
+          renderContent();
+        }
+      });
+    });
+  };
+
+  profile = await onlineClient.getFriendProfile(opts.userId);
+  if (modal.isConnected) renderContent();
+}
+
 let tierDelegateInstalled = false;
 
+async function copyTextWithFallback(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function showInlineCopyToast(msg: string): void {
+  const existing = document.getElementById('mp-quick-toast');
+  existing?.remove();
+  const el = document.createElement('div');
+  el.id = 'mp-quick-toast';
+  el.className = 'mp-quick-toast';
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2200);
+}
+
 /**
- * Install one global click delegate so clicking ANY rank emblem (`.mp-tier-emblem`)
- * or `[data-open-tier-ladder]` badge immediately pops open the 등급 기준표 modal!
+ * Install one global click delegate so:
+ *  - Clicking ANY rank emblem (`.mp-tier-emblem`) or `[data-open-tier-ladder]` opens the 등급 기준표 modal!
+ *  - Clicking ANY `[data-copy-friend-code]` chip immediately copies the friend code & shows feedback!
  */
 export function installTierEmblemClickDelegate(): void {
   if (tierDelegateInstalled || typeof document === 'undefined') return;
@@ -138,6 +434,22 @@ export function installTierEmblemClickDelegate(): void {
     (ev) => {
       const target = ev.target as Element | null;
       if (!target || typeof target.closest !== 'function') return;
+
+      const copyHit = target.closest('[data-copy-friend-code]') as HTMLElement | null;
+      if (copyHit) {
+        const code = copyHit.getAttribute('data-copy-friend-code') || '';
+        if (code) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          void copyTextWithFallback(code).then((ok) => {
+            copyHit.classList.add('is-copied');
+            setTimeout(() => copyHit.classList.remove('is-copied'), 1200);
+            showInlineCopyToast(ok ? `친구 코드 복사됨: ${code}` : `친구 코드: ${code}`);
+          });
+        }
+        return;
+      }
+
       const hit = target.closest('.mp-tier-emblem, [data-open-tier-ladder]') as HTMLElement | null;
       if (!hit) return;
       // Ignore emblems inside the tier ladder grid itself
@@ -259,7 +571,7 @@ export async function openOnlineProfileModal(onUpdated?: () => void): Promise<vo
             </div>
             <div class="op-rating-line">
               <b>${user.rating} R</b>
-              <small>최고 ${user.peakRating} R · 친구 코드 <code>${esc(user.friendCode)}</code></small>
+              <small>최고 ${user.peakRating} R · 친구 코드 <button type="button" class="mp-friend-code-chip" data-copy-friend-code="${esc(user.friendCode)}" title="클릭해 친구 코드 복사"><span>${esc(user.friendCode)}</span>${renderRippleIcon('copy', 12)}</button></small>
             </div>
             <div class="op-progress-bar"><span style="width:${prog.progressPct}%;background:${prog.tier.color}"></span></div>
             <small class="mp-sub">${prog.nextTier ? `${prog.nextTier.labelKo} 승급까지 ${prog.pointsToNext} R` : '최고 등급 달성'}</small>
@@ -412,7 +724,13 @@ export async function openOnlineFriendsModal(opts: {
         <input id="of-search-input" class="mp-input" placeholder="친구 코드 (예: JK-482910) 또는 닉네임 입력" />
         <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="of-add-btn">친구 요청</button>
       </div>
-      <div class="mp-sub" style="margin-bottom:10px">내 친구 코드: <b>${esc(me?.friendCode ?? '')}</b> <span id="of-msg" style="margin-left:8px;color:var(--accent)"></span></div>
+      <div class="mp-sub of-my-code-row" style="margin-bottom:10px">
+        <span>내 친구 코드</span>
+        <button type="button" class="mp-friend-code-chip" data-copy-friend-code="${esc(me?.friendCode ?? '')}" title="클릭해 친구 코드 복사">
+          <span>${esc(me?.friendCode ?? '')}</span>${renderRippleIcon('copy', 12)}
+        </button>
+        <span id="of-msg" style="margin-left:6px;color:var(--accent)"></span>
+      </div>
 
       ${
         incoming.length > 0

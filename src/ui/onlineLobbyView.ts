@@ -63,7 +63,7 @@ import {
   renderTierEmblemSvg,
   tierForRatingRaw,
 } from '../online/tierMeta.ts';
-import { installTierEmblemClickDelegate } from './onlineSocialModals.ts';
+import { installTierEmblemClickDelegate, openFriendProfileModal } from './onlineSocialModals.ts';
 import { CHARACTER_VOICES, playAudio } from '../render/playAudio.ts';
 import type { OnlineMatchMode } from '../session/types.ts';
 
@@ -146,6 +146,8 @@ export class OnlineLobbyController {
   private unsubMsg: (() => void) | null = null;
   private onNativeDiscordAuth: ((ev: Event) => void) | null = null;
   private onOpenRulesEvent: (() => void) | null = null;
+  private onKeyDown: ((ev: KeyboardEvent) => void) | null = null;
+  private returnScene: OnlineLobbyScene = 'home';
   private clockTimer: ReturnType<typeof setInterval> | null = null;
 
   private clientState: OnlineClientState = onlineClient.getState();
@@ -287,6 +289,19 @@ export class OnlineLobbyController {
       void this.navigateScene('rules');
     };
     window.addEventListener('mp-open-online-rules', this.onOpenRulesEvent);
+    this.onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      if (document.querySelector('.mp-modal-overlay')) return;
+      if (this.scene === 'home' || this.scene === 'friend_room') return;
+      const target =
+        this.scene === 'profile' || this.scene === 'rules' || this.scene === 'settings'
+          ? this.returnScene
+          : this.scene === 'tournament_create'
+            ? 'tournament'
+            : 'home';
+      void this.navigateScene(target);
+    };
+    window.addEventListener('keydown', this.onKeyDown);
     this.clockTimer = setInterval(() => this.tickDynamicTimers(), 500);
 
     void this.bootstrap(opts?.initialRoomCode);
@@ -346,6 +361,13 @@ export class OnlineLobbyController {
   private async navigateScene(next: OnlineLobbyScene): Promise<void> {
     const seq = ++this.navSeq;
     const isStale = () => seq !== this.navSeq || this.scene !== next;
+    const isPopupNext = next === 'profile' || next === 'rules' || next === 'settings';
+    const isPopupCur = this.scene === 'profile' || this.scene === 'rules' || this.scene === 'settings';
+    if (isPopupNext && !isPopupCur) {
+      this.returnScene = this.scene;
+    } else if (!isPopupNext) {
+      this.returnScene = 'home';
+    }
     this.scene = next;
     this.render();
     if (next === 'ranked' || next === 'friend_room') {
@@ -543,6 +565,40 @@ export class OnlineLobbyController {
       this.friendInvites = this.friendInvites.slice(0, 5);
       playAudio.playCallPrompt(false);
       this.render();
+      return;
+    }
+
+    if (msg.type === 'friends_updated') {
+      // Zero-load instant sync pushed over existing WS strictly when a friendship or guestbook event occurs!
+      if (msg.reason === 'accepted' && msg.fromNickname) {
+        this.showToast(`${msg.fromNickname}님이 친구 요청을 수락했어요!`);
+        playAudio.playCallPrompt(false);
+      } else if (msg.reason === 'request' && msg.fromNickname) {
+        this.showToast(`${msg.fromNickname}님에게서 친구 요청이 왔어요!`);
+        playAudio.playCallPrompt(false);
+      } else if (msg.reason === 'guestbook' && msg.fromNickname) {
+        this.showToast(`${msg.fromNickname}님이 내 방명록에 글을 남겼어요!`);
+      }
+      void this.refreshFriendsData().then(() => {
+        if (this.scene === 'friends' || this.scene === 'home') {
+          this.render();
+        }
+      });
+      return;
+    }
+
+    if (msg.type === 'friend_presence') {
+      const target = this.friendsList.find((f) => f.userId === msg.userId);
+      if (target) {
+        target.presence = msg.presence;
+        target.activeMatchId = msg.activeMatchId ?? null;
+        if (msg.activeMatchSummary !== undefined) {
+          target.activeMatchSummary = msg.activeMatchSummary;
+        }
+        if (this.scene === 'friends') {
+          this.render();
+        }
+      }
       return;
     }
 
@@ -1534,7 +1590,7 @@ export class OnlineLobbyController {
         <div class="ol-scene-card">
           <div class="ol-scene-title-row">
             <h3>${renderRippleIcon('friends', 18)} 친구 목록</h3>
-            <span class="mp-sub">내 친구 코드 <code>${esc(user.friendCode)}</code></span>
+            <span class="mp-sub of-my-code-row">내 친구 코드 <button type="button" class="mp-friend-code-chip" data-copy-friend-code="${esc(user.friendCode)}" title="클릭해 친구 코드 복사"><span>${esc(user.friendCode)}</span>${renderRippleIcon('copy', 12)}</button></span>
           </div>
           <div class="of-add-row" style="margin-bottom:12px">
             <input id="of-search-input" class="mp-input" placeholder="친구 코드 (예: JK-482910) 또는 닉네임 입력" />
@@ -1558,24 +1614,32 @@ export class OnlineLobbyController {
               : ''
           }
           <div class="of-sec">
-            <h4>등록된 친구 (${accepted.length})</h4>
+            <h4>등록된 친구 (${accepted.length}) <small class="mp-sub" style="font-weight:500">· 클릭하면 프로필 · 대국 정보 · 방명록 보기</small></h4>
             ${
               accepted.length === 0
                 ? '<div class="mp-empty-box">아직 등록된 친구가 없어요. 친구 코드를 교환해 우인전과 관전을 즐겨 보세요.</div>'
                 : accepted
-                    .map(
-                      (f) => `<div class="of-row">
-                        <div>
-                          <b>${esc(f.nickname)}</b> <small>#${esc(f.nicknameTag)} · ${getTierByCode(f.tierCode).shortKo} ${f.rating}R</small>
-                          <div class="of-pres">${presHtml(f.presence)}</div>
+                    .map((f) => {
+                      const ms = f.activeMatchSummary;
+                      const matchDesc = ms
+                        ? `${ms.mode === 'ranked' ? '단위전' : ms.mode === 'tournament' ? '대회전' : '우인전'} · ${MATCH_LENGTH_LABELS[ms.matchLength]} (${ms.roundIndex + 1}/${ms.totalRounds}국)`
+                        : '';
+                      return `<div class="of-row is-clickable" data-open-friend-profile="${esc(f.userId)}" role="button" tabindex="0" title="${esc(f.nickname)} 프로필 · 방명록 열기">
+                        <div class="of-row-left">
+                          <img src="${esc(resolveProfileIconUrl(f.avatarIconId, f.avatarVoiceId))}" alt="" class="of-row-avatar" draggable="false" />
+                          <div class="of-row-info">
+                            <div><b>${esc(f.nickname)}</b> <small>#${esc(f.nicknameTag)} · ${getTierByCode(f.tierCode).shortKo} ${f.rating}R</small></div>
+                            <div class="of-pres">${presHtml(f.presence)}${matchDesc ? ` <span class="of-match-chip">${esc(matchDesc)}</span>` : ''}</div>
+                          </div>
                         </div>
                         <div class="of-actions">
                           ${this.currentFriendRoom && f.presence !== 'offline' ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-xs" data-fr-inv="${esc(f.userId)}">우인전 초대</button>` : ''}
-                          ${f.activeMatchId ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-spec="${esc(f.activeMatchId)}">${renderRippleIcon('spectate', 13)} 관전</button>` : ''}
+                          ${f.activeMatchId && (!ms || ms.spectatable) ? `<button type="button" class="mp-btn mp-btn-xs" data-fr-spec="${esc(f.activeMatchId)}">${renderRippleIcon('spectate', 13)} 관전</button>` : ''}
+                          <button type="button" class="mp-btn mp-btn-xs" data-fr-profile="${esc(f.userId)}">방명록</button>
                           <button type="button" class="mp-btn mp-btn-xs" data-fr-del="${esc(f.userId)}">삭제</button>
                         </div>
-                      </div>`,
-                    )
+                      </div>`;
+                    })
                     .join('')
             }
           </div>
@@ -1751,7 +1815,7 @@ export class OnlineLobbyController {
               </div>
               <div class="op-rating-line">
                 <b>${user.rating} R</b>
-                <small>최고 ${user.peakRating} R · 친구 코드 <code>${esc(user.friendCode)}</code></small>
+                <small>최고 ${user.peakRating} R · 친구 코드 <button type="button" class="mp-friend-code-chip" data-copy-friend-code="${esc(user.friendCode)}" title="클릭해 친구 코드 복사"><span>${esc(user.friendCode)}</span>${renderRippleIcon('copy', 12)}</button></small>
               </div>
               <div class="op-progress-bar"><span style="width:${prog.progressPct}%;background:${prog.tier.accentColor}"></span></div>
               <small class="mp-sub">${prog.nextTier ? `${prog.nextTier.labelKo} 승급까지 ${prog.pointsToNext} R` : '최고 등급 달성'}</small>
@@ -1797,6 +1861,7 @@ export class OnlineLobbyController {
             <div class="op-btn-row">
               <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="prof-save-btn">저장하기</button>
               <button type="button" class="mp-btn mp-btn-sm" id="prof-copy-code">${renderRippleIcon('copy', 14)} 친구 코드 복사</button>
+              <button type="button" class="mp-btn mp-btn-sm" id="prof-my-guestbook">내 방명록 보기</button>
             </div>
           </div>
 
@@ -1968,7 +2033,18 @@ export class OnlineLobbyController {
                     </div>
                   </button>`
                 : `<div class="ol-scene-nav">
-                    <button type="button" class="ol-back-scene-btn" data-go-scene="${this.scene === 'tournament_create' ? 'tournament' : 'home'}">← 로비</button>
+                    <button type="button" class="ol-back-scene-btn" data-go-scene="${
+                      this.scene === 'tournament_create'
+                        ? 'tournament'
+                        : this.scene === 'profile' || this.scene === 'rules' || this.scene === 'settings'
+                          ? this.returnScene
+                          : 'home'
+                    }">← ${
+                      (this.scene === 'profile' || this.scene === 'rules' || this.scene === 'settings') &&
+                      this.returnScene !== 'home'
+                        ? '돌아가기'
+                        : '로비'
+                    }</button>
                     <img src="${this.getLogoSrc()}" alt="작연" class="ol-mini-logo" />
                     <span class="ol-scene-sep">/</span>
                     <h2 class="ol-scene-heading">${esc(SCENE_TITLES[this.scene])}</h2>
@@ -1981,7 +2057,7 @@ export class OnlineLobbyController {
               <span class="ol-dot ${this.clientState.connected ? 'is-on' : ''}" id="ol-conn-dot"></span>
               <span>접속 <b id="ol-online-cnt">${this.clientState.onlineCount}</b> · 대국 <b id="ol-playing-cnt">${this.clientState.playingCount}</b></span>
             </div>
-            <button type="button" class="ol-top-ico-btn" data-go-scene="rules" title="단위전 규칙 · 레이팅 변동 상세 안내">
+            <button type="button" class="ol-top-ico-btn ${this.scene === 'rules' ? 'is-active' : ''}" id="ol-top-rules" title="단위전 규칙 · 레이팅 변동 상세 안내">
               <span>규칙 · 레이팅</span>
             </button>
             <button type="button" class="ol-top-ico-btn" id="ol-top-feedback" title="버그 제보 · 대국 진단 로그 전달">
@@ -2005,7 +2081,7 @@ export class OnlineLobbyController {
           ${
             isHome
               ? this.renderHomeSceneHtml().replace('class="ol-home-stage"', `class="ol-home-stage${sceneChanged ? ' is-entering' : ''}"`)
-              : `<div class="ol-scene-scroll${sceneChanged ? ' is-entering' : ''}">${this.renderSubSceneHtml()}</div>`
+              : `<div class="ol-scene-scroll${sceneChanged ? ' is-entering' : ''}${this.scene !== 'friend_room' ? ' is-popup-backdrop' : ''}" id="ol-scene-scroll">${this.renderSubSceneHtml()}</div>`
           }
         </main>
 
@@ -2072,9 +2148,26 @@ export class OnlineLobbyController {
     if (!user) return;
 
     this.container.querySelector('#ol-top-ai')?.addEventListener('click', () => this.cb.onBackToAiLobby());
-    this.container.querySelector('#ol-top-settings')?.addEventListener('click', () => {
-      void this.navigateScene(this.scene === 'settings' ? 'home' : 'settings');
+    this.container.querySelector('#ol-top-rules')?.addEventListener('click', () => {
+      void this.navigateScene(this.scene === 'rules' ? this.returnScene : 'rules');
     });
+    this.container.querySelector('#ol-top-settings')?.addEventListener('click', () => {
+      void this.navigateScene(this.scene === 'settings' ? this.returnScene : 'settings');
+    });
+    // Popup-style backdrop dismiss: clicking outside `.ol-scene-card` returns smoothly to the previous screen!
+    const sceneScroll = this.container.querySelector<HTMLElement>('#ol-scene-scroll');
+    if (sceneScroll && this.scene !== 'friend_room') {
+      sceneScroll.addEventListener('click', (ev) => {
+        if (ev.target !== sceneScroll) return;
+        const backTarget =
+          this.scene === 'profile' || this.scene === 'rules' || this.scene === 'settings'
+            ? this.returnScene
+            : this.scene === 'tournament_create'
+              ? 'tournament'
+              : 'home';
+        void this.navigateScene(backTarget);
+      });
+    }
     this.container.querySelector('#ol-top-feedback')?.addEventListener('click', () => {
       openFeedbackModal({
         currentView: `online:${this.scene}`,
@@ -2522,15 +2615,65 @@ export class OnlineLobbyController {
         this.render();
       });
     });
+    const spectateByMatchId = async (matchId: string) => {
+      const all = await onlineClient.listSpectateMatches();
+      const found = all.find((m) => m.matchId === matchId);
+      if (!found) {
+        this.showToast('관전 가능한 대국 정보를 찾을 수 없어요.');
+        return;
+      }
+      const remSec = Math.max(0, Math.ceil((found.availableAt - onlineClient.getServerNow()) / 1000));
+      if (remSec > 0) {
+        const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+        const ss = String(remSec % 60).padStart(2, '0');
+        this.showToast(`${mm}:${ss} 후부터 관전 입장할 수 있어요.`);
+        return;
+      }
+      this.cb.onEnterSpectate(found);
+    };
+
+    const openFriendModal = (targetUserId: string) => {
+      void openFriendProfileModal({
+        userId: targetUserId,
+        canInvite: Boolean(this.currentFriendRoom),
+        onInviteToRoom: async (uid) => {
+          if (!this.currentFriendRoom) return;
+          await onlineClient.inviteFriendToRoom(uid, this.currentFriendRoom.roomCode);
+          this.showToast('우인전 초대를 보냈어요.');
+        },
+        onSpectateMatch: (mid) => {
+          void spectateByMatchId(mid);
+        },
+        onUpdated: () => {
+          void this.refreshFriendsData().then(() => this.render());
+        },
+      });
+    };
+
+    this.container.querySelectorAll<HTMLElement>('[data-open-friend-profile]').forEach((row) => {
+      row.addEventListener('click', (ev) => {
+        if ((ev.target as HTMLElement).closest('button')) return;
+        const uid = row.dataset.openFriendProfile;
+        if (uid) openFriendModal(uid);
+      });
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-fr-profile]').forEach((b) => {
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (b.dataset.frProfile) openFriendModal(b.dataset.frProfile);
+      });
+    });
     this.container.querySelectorAll<HTMLButtonElement>('[data-fr-del]').forEach((b) => {
-      b.addEventListener('click', async () => {
+      b.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
         await onlineClient.removeFriend(b.dataset.frDel!);
         await this.refreshFriendsData();
         this.render();
       });
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-fr-inv]').forEach((b) => {
-      b.addEventListener('click', async () => {
+      b.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
         if (!this.currentFriendRoom) return;
         await onlineClient.inviteFriendToRoom(b.dataset.frInv!, this.currentFriendRoom.roomCode);
         b.textContent = '초대됨';
@@ -2538,12 +2681,13 @@ export class OnlineLobbyController {
       });
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-fr-spec]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        const all = await onlineClient.listSpectateMatches();
-        const found = all.find((m) => m.matchId === b.dataset.frSpec);
-        if (found) this.cb.onEnterSpectate(found);
-        else this.showToast('관전 가능한 대국 정보를 찾을 수 없어요.');
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (b.dataset.frSpec) void spectateByMatchId(b.dataset.frSpec);
       });
+    });
+    this.container.querySelector('#prof-my-guestbook')?.addEventListener('click', () => {
+      openFriendModal(user.id);
     });
 
     // Spectate Scene
@@ -2698,6 +2842,10 @@ export class OnlineLobbyController {
     if (this.onOpenRulesEvent) {
       window.removeEventListener('mp-open-online-rules', this.onOpenRulesEvent);
       this.onOpenRulesEvent = null;
+    }
+    if (this.onKeyDown) {
+      window.removeEventListener('keydown', this.onKeyDown);
+      this.onKeyDown = null;
     }
     this.tcRangePicker?.dispose();
     this.tcRangePicker = null;

@@ -2628,8 +2628,8 @@ export class McrTableViewController {
             </div>
             <div class="spop-meta">
               <span>${WIND_NAMES_KO[st.seat]}가</span>
-              ${tier ? `<span class="mp-pill" style="border-color:${tier.color}">${tier.labelKo} · ${st.rating ?? 1500}R</span>` : ''}
-              ${st.friendCode ? `<small>코드: ${esc(st.friendCode)}</small>` : ''}
+              ${tier ? `<span class="mp-pill" data-open-tier-ladder="1" data-tier-code="${esc(tier.code)}" title="클릭해 등급 기준표 보기" style="border-color:${tier.color}">${tier.labelKo} · ${st.rating ?? 1500}R</span>` : ''}
+              ${st.friendCode ? `<button type="button" class="mp-friend-code-chip is-sm" data-copy-friend-code="${esc(st.friendCode)}" title="클릭해 친구 코드 복사"><span>${esc(st.friendCode)}</span>${renderRippleIcon('copy', 11)}</button>` : ''}
             </div>
             ${
               canStats

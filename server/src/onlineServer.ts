@@ -331,10 +331,29 @@ export class OnlinePartyServer {
   getUserPresence(userId: string): {
     status: PresenceStatus;
     activeMatchId?: string | null;
+    activeMatchSummary?: import('../../src/online/protocol.ts').FriendActiveMatchSummary | null;
     friendRoomCode?: string | null;
   } {
     const activeMatchId = this.userToActiveMatch.get(userId) ?? null;
-    if (activeMatchId) return { status: 'in_match', activeMatchId };
+    if (activeMatchId) {
+      const room = this.activeMatches.get(activeMatchId);
+      let activeMatchSummary: import('../../src/online/protocol.ts').FriendActiveMatchSummary | null = null;
+      if (room && !room.isFinished()) {
+        const s = room.getSummaryForSpectatorList();
+        activeMatchSummary = {
+          matchId: s.matchId,
+          mode: s.mode,
+          matchLength: s.matchLength,
+          roundIndex: s.roundIndex,
+          totalRounds: s.totalRounds,
+          playerNames: s.players.map((p) => p.name),
+          spectatable: s.spectateDelaySec >= 0,
+          availableAt: s.availableAt,
+          spectateDelaySec: s.spectateDelaySec,
+        };
+      }
+      return { status: 'in_match', activeMatchId, activeMatchSummary };
+    }
     if (!this.userToSockets.has(userId)) return { status: 'offline' };
     if (this.matchmaker.isUserQueued(userId)) return { status: 'queue' };
     const roomCode = this.friendRooms.getRoomCodeForUser(userId);
@@ -351,6 +370,7 @@ export class OnlinePartyServer {
         userId,
         presence: pres.status,
         activeMatchId: pres.activeMatchId ?? null,
+        activeMatchSummary: pres.activeMatchSummary ?? null,
       });
     }
   }
@@ -1583,19 +1603,69 @@ export class OnlinePartyServer {
       if (method === 'POST' && url.pathname === '/api/friends/request') {
         const body = await this.readJsonBody(req);
         const r = this.social.sendFriendRequest(user.id, body.target);
+        if (r.ok) {
+          // Zero-load instant WS sync strictly to the 2 involved users!
+          this.sendToUser(r.peerId, { type: 'friends_updated', reason: 'request', fromNickname: user.nickname });
+          this.sendToUser(user.id, { type: 'friends_updated', reason: 'request' });
+        }
         this.sendJson(req, res, r.ok ? 200 : 400, r);
         return;
       }
       if (method === 'POST' && url.pathname === '/api/friends/respond') {
         const body = await this.readJsonBody(req);
-        const r = this.social.respondFriendRequest(user.id, body.peerId, Boolean(body.accept));
+        const accept = Boolean(body.accept);
+        const peerId = String(body.peerId || '');
+        const r = this.social.respondFriendRequest(user.id, peerId, accept);
+        if (r.ok) {
+          const reason = accept ? 'accepted' : 'declined';
+          this.sendToUser(peerId, { type: 'friends_updated', reason, fromNickname: user.nickname });
+          this.sendToUser(user.id, { type: 'friends_updated', reason });
+        }
         this.sendJson(req, res, r.ok ? 200 : 400, r);
         return;
       }
       if (method === 'DELETE' && url.pathname.startsWith('/api/friends/')) {
         const peerId = decodeURIComponent(url.pathname.slice('/api/friends/'.length));
         this.social.removeFriend(user.id, peerId);
+        this.sendToUser(peerId, { type: 'friends_updated', reason: 'removed' });
+        this.sendToUser(user.id, { type: 'friends_updated', reason: 'removed' });
         this.sendJson(req, res, 200, { ok: true });
+        return;
+      }
+      if (method === 'GET' && url.pathname.startsWith('/api/users/') && url.pathname.endsWith('/profile')) {
+        const targetId = decodeURIComponent(
+          url.pathname.slice('/api/users/'.length, -'/profile'.length),
+        );
+        const profile = this.social.getFriendProfileDetail(user.id, targetId);
+        this.sendJson(
+          req,
+          res,
+          profile ? 200 : 404,
+          profile ? { ok: true, profile } : { ok: false, error: '프로필을 찾을 수 없어요.' },
+        );
+        return;
+      }
+      if (method === 'POST' && url.pathname.startsWith('/api/users/') && url.pathname.endsWith('/guestbook')) {
+        const ownerId = decodeURIComponent(
+          url.pathname.slice('/api/users/'.length, -'/guestbook'.length),
+        );
+        const body = await this.readJsonBody(req);
+        const r = this.social.postGuestbookMessage(ownerId, user.id, body.message);
+        if (r.ok && ownerId !== user.id) {
+          this.sendToUser(ownerId, {
+            type: 'friends_updated',
+            reason: 'guestbook',
+            fromNickname: user.nickname,
+            ownerUserId: ownerId,
+          });
+        }
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
+        return;
+      }
+      if (method === 'DELETE' && url.pathname.startsWith('/api/guestbook/')) {
+        const entryId = Number(url.pathname.slice('/api/guestbook/'.length));
+        const r = this.social.deleteGuestbookMessage(user.id, entryId);
+        this.sendJson(req, res, r.ok ? 200 : 400, r);
         return;
       }
       if (method === 'POST' && url.pathname === '/api/friends/block') {

@@ -103,6 +103,18 @@ export interface OnlineUserProfile {
 
 export type PresenceStatus = 'offline' | 'lobby' | 'queue' | 'friend_room' | 'in_match' | 'spectating';
 
+export interface FriendActiveMatchSummary {
+  matchId: string;
+  mode: OnlineMatchMode;
+  matchLength: MatchLength;
+  roundIndex: number;
+  totalRounds: number;
+  playerNames: string[];
+  spectatable: boolean;
+  availableAt?: number;
+  spectateDelaySec?: number;
+}
+
 export interface FriendSummary {
   userId: string;
   friendCode: string;
@@ -115,7 +127,42 @@ export interface FriendSummary {
   status: 'accepted' | 'pending_out' | 'pending_in' | 'blocked';
   presence: PresenceStatus;
   activeMatchId?: string | null;
+  activeMatchSummary?: FriendActiveMatchSummary | null;
   friendRoomCode?: string | null;
+}
+
+export interface GuestbookEntry {
+  id: number;
+  ownerUserId: string;
+  authorUserId: string;
+  authorNickname: string;
+  authorNicknameTag: string;
+  authorTierCode: TierCode;
+  authorAvatarIconId?: string;
+  authorAvatarVoiceId?: string;
+  message: string;
+  createdAt: number;
+}
+
+export interface FriendProfileDetailResponse {
+  userId: string;
+  friendCode: string;
+  nickname: string;
+  nicknameTag: string;
+  avatarVoiceId: string;
+  avatarIconId?: string;
+  rating: number;
+  peakRating: number;
+  tierCode: TierCode;
+  rankedGames: number;
+  fullGames: number;
+  rankCounts: [number, number, number, number];
+  avgTablePoints: number;
+  friendshipStatus: 'self' | 'accepted' | 'pending_in' | 'pending_out' | 'none';
+  presence: PresenceStatus;
+  activeMatch: FriendActiveMatchSummary | null;
+  friendRoomCode: string | null;
+  guestbook: GuestbookEntry[];
 }
 
 export interface FriendRoomSeatView {
@@ -376,7 +423,13 @@ export type ServerWsMessage =
     }
   | { type: 'friend_room_update'; room: FriendRoomView }
   | { type: 'friend_invite'; fromUser: { id: string; nickname: string; tierCode: TierCode }; roomCode: string; title: string }
-  | { type: 'friend_presence'; userId: string; presence: PresenceStatus; activeMatchId?: string | null }
+  | { type: 'friend_presence'; userId: string; presence: PresenceStatus; activeMatchId?: string | null; activeMatchSummary?: FriendActiveMatchSummary | null }
+  | {
+      type: 'friends_updated';
+      reason: 'request' | 'accepted' | 'declined' | 'removed' | 'guestbook';
+      fromNickname?: string;
+      ownerUserId?: string;
+    }
   | {
       type: 'spectate_waiting';
       matchId: string;

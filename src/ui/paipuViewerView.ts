@@ -566,8 +566,33 @@ export class PaipuViewerController {
   private jumpTurn(turnDelta: number): void {
     const cur = this.curFrame;
     if (!cur) return;
-    const targetTurn = Math.max(0, cur.turnNumber + turnDelta);
+    if (turnDelta < 0 && cur.turnNumber === 0 && this.roundIdx > 0) {
+      // Pressing `이전 순` at 0순 seamlessly jumps to the previous round's last turn!
+      this.roundIdx--;
+      const prevFrames = this.curFrames;
+      const lastTurn = prevFrames[prevFrames.length - 1]?.turnNumber ?? 0;
+      const firstOfLastTurn = prevFrames.findIndex((f) => f.turnNumber === lastTurn);
+      this.stepIdx = firstOfLastTurn >= 0 ? firstOfLastTurn : Math.max(0, prevFrames.length - 1);
+      this.showRoundPicker = false;
+      this.showTurnPicker = false;
+      this.render();
+      return;
+    }
     const frames = this.curFrames;
+    if (
+      turnDelta > 0 &&
+      this.stepIdx >= frames.length - 1 &&
+      this.roundIdx + 1 < this.match.rounds.length
+    ) {
+      // Pressing `다음 순` at the end of a round jumps cleanly to the next round's 0순!
+      this.roundIdx++;
+      this.stepIdx = 0;
+      this.showRoundPicker = false;
+      this.showTurnPicker = false;
+      this.render();
+      return;
+    }
+    const targetTurn = Math.max(0, cur.turnNumber + turnDelta);
     if (turnDelta > 0) {
       const idx = frames.findIndex((f, i) => i > this.stepIdx && f.turnNumber >= targetTurn);
       this.stepIdx = idx >= 0 ? idx : frames.length - 1;

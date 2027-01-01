@@ -13,8 +13,10 @@ import { isDesktopNativeApp, isNativeApp } from '../native/androidBridge.ts';
 import { diagLog } from '../storage/diagLogger.ts';
 import type {
   ClientWsMessage,
+  FriendProfileDetailResponse,
   FriendRoomView,
   FriendSummary,
+  GuestbookEntry,
   OnlinePaipuDetailResponse,
   OnlinePaipuSummary,
   OnlineUserProfile,
@@ -829,6 +831,31 @@ export class OnlineClient {
   invalidateStatsCache(userId?: string): void {
     if (userId) this.statsCache.delete(userId);
     else this.statsCache.clear();
+  }
+
+  async getFriendProfile(userId: string): Promise<FriendProfileDetailResponse | null> {
+    const res = await this.apiRequest<{ ok: boolean; profile?: FriendProfileDetailResponse }>(
+      `/api/users/${encodeURIComponent(userId)}/profile`,
+    );
+    return res.ok && res.profile ? res.profile : null;
+  }
+
+  async postGuestbook(
+    ownerUserId: string,
+    message: string,
+  ): Promise<{ ok: true; entry: GuestbookEntry } | { ok: false; error: string }> {
+    const res = await this.apiRequest<{ ok: boolean; entry?: GuestbookEntry; error?: string }>(
+      `/api/users/${encodeURIComponent(ownerUserId)}/guestbook`,
+      { method: 'POST', body: { message } },
+    );
+    if (res.ok && res.entry) return { ok: true, entry: res.entry };
+    return { ok: false, error: res.error || '방명록을 작성하지 못했어요.' };
+  }
+
+  async deleteGuestbook(entryId: number): Promise<{ ok: boolean; error?: string }> {
+    return this.apiRequest(`/api/guestbook/${encodeURIComponent(String(entryId))}`, {
+      method: 'DELETE',
+    });
   }
 
   async submitReport(body: {

@@ -69,6 +69,17 @@ export class OnlineDatabase {
     safeAlter("ALTER TABLE tournaments ADD COLUMN min_tier_code TEXT NOT NULL DEFAULT 'bronze_3'");
     safeAlter("ALTER TABLE tournaments ADD COLUMN max_tier_code TEXT NOT NULL DEFAULT 'grandmaster'");
     safeAlter('ALTER TABLE tournaments ADD COLUMN max_games_per_player INTEGER NOT NULL DEFAULT 0');
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS guestbook_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        author_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        message TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_guestbook_owner_ts
+        ON guestbook_entries(owner_user_id, created_at DESC);
+    `);
     // Ensure Season 0 ('S0' · 프리시즌) exists as active season
     this.db
       .prepare(`
