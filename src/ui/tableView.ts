@@ -190,6 +190,12 @@ export class McrTableViewController {
   private handBeamPortalHost: HTMLDivElement | null = null;
   private handBeamClearTimer: ReturnType<typeof setTimeout> | null = null;
   private lastDrawnAnimKey = '';
+  private tedashiGap: {
+    tiles: Array<number | null>;
+    drawnIdx: number;
+    roundIndex: number;
+  } | null = null;
+  private tedashiGapTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingSelfHandFlip: {
     before: Map<string, DOMRect>;
     drawnKey: string | null;
@@ -371,6 +377,11 @@ export class McrTableViewController {
       this.waitPopPinned = false;
       this.manualHand = [];
       this.lastDrawnAnimKey = '';
+      if (this.tedashiGapTimer) {
+        clearTimeout(this.tedashiGapTimer);
+        this.tedashiGapTimer = null;
+      }
+      this.tedashiGap = null;
       this.pendingSelfHandFlip = null;
       this.afterFeedback = null;
       this.lastAfterReview = null;
@@ -863,15 +874,66 @@ export class McrTableViewController {
           null;
       }
       const skipIdx = discardBtnEl ? Number(discardBtnEl.dataset.hidx ?? -1) : -1;
-      const cap = this.captureSelfHandRects(skipIdx >= 0 ? skipIdx : undefined);
-      if (cap.rects.size > 0) {
-        this.pendingSelfHandFlip = {
-          before: cap.rects,
-          drawnKey: cap.drawnKey,
-          durationMs: 265,
-          liftArc: false,
-          staggerMs: 0,
+      const allHandBtns = Array.from(
+        this.container.querySelectorAll<HTMLElement>('#self-hand-strip .hand-tile-btn[data-tid]'),
+      );
+      const drawnBtnIdx = allHandBtns.findIndex((b) => b.classList.contains('is-drawn-gap'));
+      const isTedashi =
+        snap &&
+        snap.phase === 'turn' &&
+        skipIdx >= 0 &&
+        drawnBtnIdx >= 0 &&
+        skipIdx !== drawnBtnIdx &&
+        allHandBtns.length >= 2;
+
+      if (this.tedashiGapTimer) {
+        clearTimeout(this.tedashiGapTimer);
+        this.tedashiGapTimer = null;
+      }
+
+      if (isTedashi && snap) {
+        // Exact paipu-review 2-beat tedashi choreography:
+        // Beat 1 (~115ms): discarded inner tile turns into an empty gap while drawn tile stays out!
+        // Beat 2 (~245ms): capture live DOM rects, close gap, and arc the drawn tile into its sorted slot!
+        const beforeTiles = allHandBtns.map((b, i) => (i === skipIdx ? null : Number(b.dataset.tid ?? -1)));
+        const roundIdxAtDiscard = snap.roundIndex;
+        this.tedashiGap = {
+          tiles: beforeTiles,
+          drawnIdx: drawnBtnIdx,
+          roundIndex: roundIdxAtDiscard,
         };
+        this.pendingSelfHandFlip = null;
+        this.tedashiGapTimer = setTimeout(() => {
+          this.tedashiGapTimer = null;
+          if (!this.tedashiGap || !this.lastSnap || this.lastSnap.roundIndex !== roundIdxAtDiscard) {
+            this.tedashiGap = null;
+            return;
+          }
+          const cap = this.captureSelfHandRects();
+          this.tedashiGap = null;
+          if (cap.rects.size > 0) {
+            this.pendingSelfHandFlip = {
+              before: cap.rects,
+              drawnKey: cap.drawnKey,
+              durationMs: 245,
+              liftArc: false,
+              staggerMs: 0,
+            };
+          }
+          this.render();
+        }, 115);
+      } else {
+        this.tedashiGap = null;
+        const cap = this.captureSelfHandRects(skipIdx >= 0 ? skipIdx : undefined);
+        if (cap.rects.size > 0) {
+          this.pendingSelfHandFlip = {
+            before: cap.rects,
+            drawnKey: cap.drawnKey,
+            durationMs: 245,
+            liftArc: false,
+            staggerMs: 0,
+          };
+        }
       }
     }
 
@@ -2822,77 +2884,98 @@ export class McrTableViewController {
       this.lastDrawnAnimKey = drawAnimKey;
     }
 
+    // If a new draw arrived or round ended, cancel any active tedashi gap immediately
+    if (this.tedashiGap && (isRoundOver || selfSeat.hasDrawn || this.tedashiGap.roundIndex !== snap.roundIndex)) {
+      if (this.tedashiGapTimer) {
+        clearTimeout(this.tedashiGapTimer);
+        this.tedashiGapTimer = null;
+      }
+      this.tedashiGap = null;
+    }
+
+    const idleProbSpacerHtml = aiMode === 'always' ? `<span class="mcr-prob-bar is-idle" aria-hidden="true"></span>` : '';
     const occHandMap = new Map<number, number>();
-    const handTilesHtml = displayHand
-      .map((t, idx) => {
-        const occ = (occHandMap.get(t) ?? 0) + 1;
-        occHandMap.set(t, occ);
-        const isWinEndTile = idx === winHandIdx;
-        const isLastDrawn = isWinEndTile || (idx === displayHand.length - 1 && selfSeat.hasDrawn);
-        const isFreshDrawAnim = isLastDrawn && !isWinEndTile && shouldAnimateDraw;
-        const isSelected = this.selectedTileIdx === idx;
-        const isTenpaiDiscard = this.lobbyPrefs.showTenpaiAssist && snap.discardTenpaiMap.has(t);
-        const has8Fan = isTenpaiDiscard && snap.discardTenpaiMap.get(t)!.hasEligible8FanWait;
-        const canReorder = !this.lobbyPrefs.autoSort && !isLastDrawn && !isRoundOver;
+    const handTilesHtml = this.tedashiGap
+      ? this.tedashiGap.tiles
+          .map((t, idx) => {
+            const isGapDrawn = idx === this.tedashiGap!.drawnIdx;
+            if (t === null || t < 0) {
+              return `<span class="hand-tile-btn is-tedashi-gap${isGapDrawn ? ' is-drawn-gap' : ''}" aria-hidden="true">${idleProbSpacerHtml}<span class="hand-tile-wrap"><span class="mj-tile hd" aria-hidden="true"></span></span></span>`;
+            }
+            const occ = (occHandMap.get(t) ?? 0) + 1;
+            occHandMap.set(t, occ);
+            return `<span class="hand-tile-btn${isGapDrawn ? ' is-drawn-gap' : ''}" data-hidx="${idx}" data-tid="${t}" data-hand-key="${t}#${occ}">${idleProbSpacerHtml}<span class="hand-tile-wrap">${renderTileSvg(t, 'hd')}</span></span>`;
+          })
+          .join('')
+      : displayHand
+          .map((t, idx) => {
+            const occ = (occHandMap.get(t) ?? 0) + 1;
+            occHandMap.set(t, occ);
+            const isWinEndTile = idx === winHandIdx;
+            const isLastDrawn = isWinEndTile || (idx === displayHand.length - 1 && selfSeat.hasDrawn);
+            const isFreshDrawAnim = isLastDrawn && !isWinEndTile && shouldAnimateDraw;
+            const isSelected = this.selectedTileIdx === idx;
+            const isTenpaiDiscard = this.lobbyPrefs.showTenpaiAssist && snap.discardTenpaiMap.has(t);
+            const has8Fan = isTenpaiDiscard && snap.discardTenpaiMap.get(t)!.hasEligible8FanWait;
+            const canReorder = !this.lobbyPrefs.autoSort && !isLastDrawn && !isRoundOver;
 
-        // paipu-review hand-top vertical AI probability bar
-        const prob = probByTile.get(t) ?? 0;
-        const probPct = Math.round(prob * 100);
-        const barH = probPct >= 1 ? Math.max(3, Math.round(Math.min(1, prob) * 34)) : 0;
-        const isBest = Boolean(canDiscard && bestDiscardTile !== null && bestDiscardTile === t);
-        const probBarHtml =
-          aiMode === 'always'
-            ? canDiscard
-              ? `<span class="mcr-prob-bar ${isBest ? 'is-best' : ''}">${probPct >= 1 ? `<span class="mcr-prob-lbl">${probPct}%</span><span class="mcr-prob-fill" style="height:${barH}px"></span>` : ''}</span>`
-              : `<span class="mcr-prob-bar is-idle" aria-hidden="true"></span>`
-            : '';
+            // paipu-review hand-top vertical AI probability bar
+            const prob = probByTile.get(t) ?? 0;
+            const probPct = Math.round(prob * 100);
+            const barH = probPct >= 1 ? Math.max(3, Math.round(Math.min(1, prob) * 34)) : 0;
+            const isBest = Boolean(canDiscard && bestDiscardTile !== null && bestDiscardTile === t);
+            const probBarHtml =
+              aiMode === 'always'
+                ? canDiscard
+                  ? `<span class="mcr-prob-bar ${isBest ? 'is-best' : ''}">${probPct >= 1 ? `<span class="mcr-prob-lbl">${probPct}%</span><span class="mcr-prob-fill" style="height:${barH}px"></span>` : ''}</span>`
+                  : `<span class="mcr-prob-bar is-idle" aria-hidden="true"></span>`
+                : '';
 
-        // paipu-review hand-under 8-fan Ron deal-in risk bar
-        let dealInHtml = '';
-        if (hasDealInRow && handDealIn) {
-          const di = handDealIn[t];
-          if (di !== undefined) {
-            const diPct = di * 100;
-            const diTxt = diPct < 0.1 ? '0%' : diPct < 10 ? `${diPct.toFixed(1)}%` : `${Math.round(diPct)}%`;
-            const tone = diPct >= 7 ? 'is-danger' : diPct >= 2 ? 'is-warn' : 'is-safe';
-            const fillW = Math.max(4, Math.min(100, Math.round((diPct / 15) * 100)));
-            dealInHtml = `<span class="mcr-di-under ${tone}" title="8점 론 방총률 ${diTxt}"><span class="di-track"><span class="di-fill" style="width:${fillW}%"></span></span><span class="di-pct">${diTxt}</span></span>`;
-          } else {
-            dealInHtml = `<span class="mcr-di-under is-empty"></span>`;
-          }
-        }
+            // paipu-review hand-under 8-fan Ron deal-in risk bar
+            let dealInHtml = '';
+            if (hasDealInRow && handDealIn) {
+              const di = handDealIn[t];
+              if (di !== undefined) {
+                const diPct = di * 100;
+                const diTxt = diPct < 0.1 ? '0%' : diPct < 10 ? `${diPct.toFixed(1)}%` : `${Math.round(diPct)}%`;
+                const tone = diPct >= 7 ? 'is-danger' : diPct >= 2 ? 'is-warn' : 'is-safe';
+                const fillW = Math.max(4, Math.min(100, Math.round((diPct / 15) * 100)));
+                dealInHtml = `<span class="mcr-di-under ${tone}" title="8점 론 방총률 ${diTxt}"><span class="di-track"><span class="di-fill" style="width:${fillW}%"></span></span><span class="di-pct">${diTxt}</span></span>`;
+              } else {
+                dealInHtml = `<span class="mcr-di-under is-empty"></span>`;
+              }
+            }
 
-        const cls = [
-          canDiscard ? 'is-clickable' : '',
-          canReorder ? 'is-draggable' : '',
-          isLastDrawn ? 'is-drawn-gap' : '',
-          isFreshDrawAnim ? 'is-drawn-anim' : '',
-          isWinEndTile ? 'is-win-end-btn' : '',
-          isWinEndTile && this.ronLandingPending ? 'is-ron-landing-hidden' : '',
-          isSelected ? 'is-selected' : '',
-          isTenpaiDiscard ? (has8Fan ? 'is-tp-8' : 'is-tp-low') : '',
-          isBest ? 'is-ai-rec' : '',
-        ]
-          .filter(Boolean)
-          .join(' ');
-        const dot = isTenpaiDiscard
-          ? `<span class="tp-dot ${has8Fan ? 'ok' : 'low'}" title="${has8Fan ? '최소 8점 충족 텐파이' : '8점 미만 텐파이'}"></span>`
-          : '';
-        const tileSvgHtml = renderTileSvg(t, 'hd', isWinEndTile ? 'is-win-tile' : '');
-        const tileInnerHtml = isLastDrawn && !isWinEndTile
-          ? `<span class="mcr-draw-clip">${tileSvgHtml}</span>`
-          : tileSvgHtml;
-        return `<button class="hand-tile-btn ${cls}" data-hidx="${idx}" data-tid="${t}" data-hand-key="${t}#${occ}" data-can-click="${canDiscard ? '1' : '0'}" data-can-reorder="${canReorder ? '1' : '0'}" type="button">
-          ${probBarHtml}
-          <span class="hand-tile-wrap">${dot}${tileInnerHtml}</span>
-          ${dealInHtml}
-        </button>`;
-      })
-      .join('');
+            const cls = [
+              canDiscard ? 'is-clickable' : '',
+              canReorder ? 'is-draggable' : '',
+              isLastDrawn ? 'is-drawn-gap' : '',
+              isFreshDrawAnim ? 'is-drawn-anim' : '',
+              isWinEndTile ? 'is-win-end-btn' : '',
+              isWinEndTile && this.ronLandingPending ? 'is-ron-landing-hidden' : '',
+              isSelected ? 'is-selected' : '',
+              isTenpaiDiscard ? (has8Fan ? 'is-tp-8' : 'is-tp-low') : '',
+              isBest ? 'is-ai-rec' : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            const dot = isTenpaiDiscard
+              ? `<span class="tp-dot ${has8Fan ? 'ok' : 'low'}" title="${has8Fan ? '최소 8점 충족 텐파이' : '8점 미만 텐파이'}"></span>`
+              : '';
+            const tileSvgHtml = renderTileSvg(t, 'hd', isWinEndTile ? 'is-win-tile' : '');
+            const tileInnerHtml = isLastDrawn && !isWinEndTile
+              ? `<span class="mcr-draw-clip">${tileSvgHtml}</span>`
+              : tileSvgHtml;
+            return `<button class="hand-tile-btn ${cls}" data-hidx="${idx}" data-tid="${t}" data-hand-key="${t}#${occ}" data-can-click="${canDiscard ? '1' : '0'}" data-can-reorder="${canReorder ? '1' : '0'}" type="button">
+              ${probBarHtml}
+              <span class="hand-tile-wrap">${dot}${tileInnerHtml}</span>
+              ${dealInHtml}
+            </button>`;
+          })
+          .join('');
 
     // Reserve exact pixel-identical drawn-tile slot when not holding a drawn tile (0.000px horizontal drift!)
-    const idleProbSpacerHtml = aiMode === 'always' ? `<span class="mcr-prob-bar is-idle" aria-hidden="true"></span>` : '';
-    const needDrawnSpacer = !selfSeat.hasDrawn && !isSelfWinner && displayHand.length % 3 === 1;
+    const needDrawnSpacer = !this.tedashiGap && !selfSeat.hasDrawn && !isSelfWinner && displayHand.length % 3 === 1;
     const handHtml = needDrawnSpacer
       ? `${handTilesHtml}<span class="hand-tile-btn is-drawn-gap is-spacer" aria-hidden="true">${idleProbSpacerHtml}<span class="hand-tile-wrap"><span class="mj-tile hd" aria-hidden="true"></span></span></span>`
       : handTilesHtml;
@@ -4290,6 +4373,8 @@ export class McrTableViewController {
     if (this.callShoutTimer) clearTimeout(this.callShoutTimer);
     if (this.afterFeedbackTimer) clearTimeout(this.afterFeedbackTimer);
     if (this.handBeamClearTimer) clearTimeout(this.handBeamClearTimer);
+    if (this.tedashiGapTimer) clearTimeout(this.tedashiGapTimer);
+    this.tedashiGap = null;
     if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
     if (this.ronLandingTimer) clearTimeout(this.ronLandingTimer);
     if (this.pendingNoCallFallbackTimer) clearTimeout(this.pendingNoCallFallbackTimer);

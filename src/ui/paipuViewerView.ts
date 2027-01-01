@@ -2170,12 +2170,17 @@ export class PaipuViewerController {
   }
 
   /**
-   * paipu-review style Mobile-only Floating Control Bar for Detail UI (`<= 760px` & `uiMode === 'detail'`).
-   * Keeps 1-tap `단순` switch, expandable quick drawer (`⚙`), turn/blunder jump (`‹ 순 | ‹ 악수 | 악수 › | 순 ›`),
-   * and a collapse toggle (`▾` -> compact `조작 ▴` pill) pinned at the bottom while scrolling analysis cards.
+   * paipu-review style Mobile Floating Control Bar (`.rv-mob-fab`):
+   * - Portrait Detail UI (`<= 760px portrait`): pinned floating bar while scrolling analysis cards.
+   * - Landscape Simple UI (`<= 540px height landscape`): replaces the bulky bottom deck so the 3D board
+   *   fills nearly 100% of the screen, with 1-tap `산(패산) / ‹ 순 / ‹ 악수 / 악수 › / 순 › / 패널(우측패널)`!
    */
   private renderMobileDetailFabHtml(frame: ReplayStepFrame, viewerSeat: number): string {
-    if (this.uiMode !== 'detail') return '';
+    const isMinimal = this.uiMode === 'minimal';
+    const modeCls = isMinimal ? 'is-mode-minimal' : 'is-mode-detail';
+    const toggleTargetMode = isMinimal ? 'detail' : 'minimal';
+    const toggleLabel = isMinimal ? '패널' : '단순';
+    const toggleTitle = isMinimal ? '우측 분석 패널 열기 (보드 / 우측패널)' : '단순 UI로 전환';
     const rev = this.getActiveReviewForPov();
     const filterMeta = this.getBlunderFilterMeta();
     const hasNeural = this.availableModels.length > 0;
@@ -2184,9 +2189,9 @@ export class PaipuViewerController {
 
     if (this.mobFabMinimized) {
       return `
-        <div class="rv-mob-fab-wrap is-minimized" id="rv-mob-fab-wrap" aria-label="모바일 플로팅 조작 바">
+        <div class="rv-mob-fab-wrap is-minimized ${modeCls}" id="rv-mob-fab-wrap" aria-label="모바일 플로팅 조작 바">
           <div class="rv-mob-fab is-min">
-            <button type="button" class="rv-fab-btn is-simple" data-rv-uimode="minimal" title="단순 UI로 전환">단순</button>
+            <button type="button" class="rv-fab-btn is-simple" data-rv-uimode="${toggleTargetMode}" title="${toggleTitle}">${toggleLabel}</button>
             <button type="button" class="rv-fab-btn is-expand" id="rv-fab-expand" title="플로팅 조작 바 펼치기">조작 ▴</button>
           </div>
         </div>
@@ -2214,10 +2219,11 @@ export class PaipuViewerController {
       : '';
 
     return `
-      <div class="rv-mob-fab-wrap" id="rv-mob-fab-wrap" aria-label="모바일 플로팅 조작 바">
+      <div class="rv-mob-fab-wrap ${modeCls}" id="rv-mob-fab-wrap" aria-label="모바일 플로팅 조작 바">
         ${drawerHtml}
         <div class="rv-mob-fab">
-          <button type="button" class="rv-fab-btn is-simple" data-rv-uimode="minimal" title="단순 UI로 전환">단순</button>
+          <button type="button" class="rv-fab-btn is-simple" data-rv-uimode="${toggleTargetMode}" title="${toggleTitle}">${toggleLabel}</button>
+          <button type="button" class="rv-fab-btn is-wall ${this.showWallOpen ? 'is-open' : ''}" id="rv-fab-wall" title="남은 패산 · 향후 쯔모 보기">패산</button>
           <button type="button" class="rv-fab-btn is-more ${this.mobFabDrawerOpen ? 'is-open' : ''}" id="rv-fab-more" title="국 이동 · AI 복기 · 편집 · 이미지" aria-expanded="${this.mobFabDrawerOpen ? 'true' : 'false'}">⚙</button>
           <span class="rv-fab-sep" aria-hidden="true"></span>
           <button type="button" class="rv-fab-btn" id="rv-fab-prev-turn" title="이전 순">‹ 순</button>
@@ -2873,7 +2879,11 @@ export class PaipuViewerController {
       });
     });
 
-    // Mobile Detail UI Floating Control Bar (`.rv-mob-fab`) actions
+    // Mobile Floating Control Bar (`.rv-mob-fab`) actions
+    this.container.querySelector('#rv-fab-wall')?.addEventListener('click', () => {
+      this.showWallOpen = !this.showWallOpen;
+      this.render();
+    });
     this.container.querySelector('#rv-fab-more')?.addEventListener('click', () => {
       this.mobFabDrawerOpen = !this.mobFabDrawerOpen;
       this.render();

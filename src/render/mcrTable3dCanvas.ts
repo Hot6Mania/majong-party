@@ -251,22 +251,21 @@ function createCamera(width: number, height: number): Camera {
   //    and the near felt stretches seamlessly behind the floating self hand!
   //  - Narrow / Portrait mobile: smoothly adapt vertical FOV so full table width fits edge-to-edge
   //    with maximum river & compass legibility (never tiny!)
-  const baseFov = 40.5;
-  let eyeY = 448;
-  let eyeZ = 685;
-  let targetY = 34;
+  const baseFov = 42.5;
+  let eyeY = 482;
+  let eyeZ = 748;
+  let targetY = 8;
   let fovDeg = baseFov;
 
   if (aspect < 1.15) {
-    // Keep horizontal coverage >= ~1.12 * tan(baseFov/2) so left/right hands stay inside the frame
-    const wantHalfTanH = Math.tan((baseFov * Math.PI) / 360) * 1.12;
+    // Keep horizontal coverage >= ~1.14 * tan(baseFov/2) so left/right & top hands stay fully inside the frame
+    const wantHalfTanH = Math.tan((baseFov * Math.PI) / 360) * 1.14;
     const reqHalfTanV = wantHalfTanH / Math.max(0.46, aspect);
     const computedFov = (Math.atan(reqHalfTanV) * 360) / Math.PI;
-    fovDeg = Math.min(68, Math.max(baseFov, computedFov));
-    // Slight upward framing shift on tall portrait so floating bottom hand doesn't crowd bottom river
-    targetY = 54;
-    eyeY = 435;
-    eyeZ = 710;
+    fovDeg = Math.min(70, Math.max(baseFov, computedFov));
+    targetY = 26;
+    eyeY = 472;
+    eyeZ = 760;
   }
 
   return {
@@ -2438,36 +2437,36 @@ export class McrTable3DRenderer {
     const cam = createCamera(cssW, cssH);
     const b = computeCameraBasis(cam);
     const compact = cssW < 760 || cssH < 480;
-    const badgeHalfW = compact ? 34 : 44;
-    const selfReserveH = compact ? 84 : 112;
+    const badgeHalfW = compact ? 34 : 54;
+    const selfReserveH = compact ? 84 : 114;
 
     // Project exact outer rail edges of the 3D trapezoid so square badges NEVER overlap
     // any opponent hand, river, open meld, flower pocket, left auto-dock, or top-right exit button!
-    const pTopRight = projectWithBasis(b, 278, -342, 14);
-    const pLeftRailMid = projectWithBasis(b, -402, -95, 14);
-    const pRightRailMid = projectWithBasis(b, 402, -95, 14);
-    const pLeftTopCorner = projectWithBasis(b, -386, -345, 14);
-    const pRightTopCorner = projectWithBasis(b, 386, -345, 14);
-    const pSelfCorner = projectWithBasis(b, -315, 292, 8);
+    const pTopOuterRight = projectWithBasis(b, 392, -395, 16);
+    const pLeftRailMid = projectWithBasis(b, -406, -95, 14);
+    const pRightRailMid = projectWithBasis(b, 406, -95, 14);
+    const pLeftTopCorner = projectWithBasis(b, -392, -355, 14);
+    const pRightTopCorner = projectWithBasis(b, 392, -355, 14);
+    const pSelfCorner = projectWithBasis(b, -345, 298, 8);
 
-    // 1) Top seat (대면): Mahjong Soul style — cleanly to the RIGHT of the top opponent's hand
-    const topMaxX = cssW - (compact ? 74 : 108);
-    const topX = Math.max(cssW * 0.62, Math.min(topMaxX, Math.round(pTopRight.sx + (compact ? 10 : 22))));
-    const topY = Math.max(6, Math.min(compact ? 10 : 18, Math.round(pTopRight.sy - (compact ? 16 : 24))));
+    // 1) Top seat (대면): strictly in the outer TOP-RIGHT wood corner (clear of top hand AND right melds!)
+    const topMaxX = cssW - (compact ? 72 : 108);
+    const topX = Math.max(cssW * 0.66, Math.min(topMaxX, Math.round(pTopOuterRight.sx + (compact ? 14 : 20))));
+    const topY = Math.max(4, Math.min(compact ? 8 : 14, Math.round(pTopOuterRight.sy - (compact ? 6 : 10))));
 
     // 2) Left seat (상가): outer LEFT gutter if wide enough, else upper-left empty trapezoid corner
     const leftGutterW = pLeftRailMid.sx;
     const leftAnchor: SeatPlateAnchor =
-      leftGutterW >= badgeHalfW * 2 + 10
+      leftGutterW >= badgeHalfW * 2 + 8
         ? {
-            x: Math.max(badgeHalfW + 6, Math.min(Math.round(leftGutterW - badgeHalfW - 6), Math.round(leftGutterW * 0.5))),
-            y: Math.max(58, Math.min(Math.round(cssH * 0.42), Math.round(pLeftRailMid.sy))),
+            x: Math.max(badgeHalfW + 4, Math.min(Math.round(leftGutterW - badgeHalfW - 4), Math.round(leftGutterW * 0.5))),
+            y: Math.max(44, Math.min(Math.round(cssH * 0.3), Math.round(pLeftRailMid.sy))),
             tx: '-50%',
             ty: '-50%',
           }
         : {
             x: 6,
-            y: Math.max(6, Math.min(Math.round(cssH * 0.24), Math.round(pLeftTopCorner.sy))),
+            y: Math.max(6, Math.min(Math.round(cssH * 0.2), Math.round(pLeftTopCorner.sy))),
             tx: '0%',
             ty: '0%',
           };
@@ -2475,11 +2474,11 @@ export class McrTable3DRenderer {
     // 3) Right seat (하가): outer RIGHT gutter if wide enough, else upper-right empty trapezoid corner
     const rightGutterW = cssW - pRightRailMid.sx;
     const rightAnchor: SeatPlateAnchor =
-      rightGutterW >= badgeHalfW * 2 + 10
+      rightGutterW >= badgeHalfW * 2 + 8
         ? {
             x: Math.min(
-              cssW - badgeHalfW - 6,
-              Math.max(Math.round(pRightRailMid.sx + badgeHalfW + 6), Math.round((pRightRailMid.sx + cssW) * 0.5)),
+              cssW - badgeHalfW - 4,
+              Math.max(Math.round(pRightRailMid.sx + badgeHalfW + 4), Math.round((pRightRailMid.sx + cssW) * 0.5)),
             ),
             y: Math.max(58, Math.min(Math.round(cssH * 0.42), Math.round(pRightRailMid.sy))),
             tx: '-50%',
@@ -2487,20 +2486,19 @@ export class McrTable3DRenderer {
           }
         : {
             x: cssW - 6,
-            y: Math.max(40, Math.min(Math.round(cssH * 0.26), Math.round(pRightTopCorner.sy + 10))),
+            y: Math.max(44, Math.min(Math.round(cssH * 0.26), Math.round(pRightTopCorner.sy + 14))),
             tx: '-100%',
             ty: '0%',
           };
 
-    // 4) Self seat (나): bottom-left just above left end of self hand & clear of left auto-dock (left >= 52px)
-    //    and strictly below left opponent's flowers (wy <= 252) & left of bottom river (wx >= -102)!
-    const selfMinLeftEdge = compact ? 50 : 58;
+    // 4) Self seat (나): bottom-left just above left end of self hand & clear of compact left dock (32px)
+    const selfMinLeftEdge = compact ? 38 : 54;
     const selfX = Math.max(
       selfMinLeftEdge + badgeHalfW,
-      Math.min(Math.round(cssW * 0.24), Math.round(pSelfCorner.sx)),
+      Math.min(Math.round(cssW * 0.22), Math.round(pSelfCorner.sx)),
     );
     const selfY = Math.max(
-      Math.round(cssH * 0.58),
+      Math.round(cssH * 0.56),
       Math.min(Math.round(cssH - selfReserveH), Math.round(pSelfCorner.sy)),
     );
 
