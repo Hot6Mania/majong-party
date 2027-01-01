@@ -20543,14 +20543,16 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   gap: 3px;
 }
 
-/* PC-Style Mobile Floating Bar Gold-on-Navy Harmony */
+/* PC-Style Mobile Floating Bar Gold-on-Navy Harmony (Airy Translucent Glass) */
 .rv-mob-fab.is-pc-style {
-  background: rgba(18, 27, 48, 0.48) !important;
-  border: 1.1px solid rgba(226, 174, 82, 0.55) !important;
+  background: rgba(14, 21, 38, 0.24) !important;
+  backdrop-filter: blur(4px) !important;
+  -webkit-backdrop-filter: blur(4px) !important;
+  border: 1px solid rgba(226, 174, 82, 0.38) !important;
   border-radius: 8px !important;
   padding: 2.5px 4.5px !important;
   gap: 2px !important;
-  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.32), inset 0 0 8px rgba(8, 13, 24, 0.35) !important;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.22) !important;
   max-width: calc(100vw - 10px);
   overflow-x: auto;
   scrollbar-width: none;
@@ -20568,15 +20570,15 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
 }
 
 .rv-mob-fab.is-pc-style .rv-fab-btn.is-gold {
-  background: linear-gradient(180deg, rgba(240, 178, 77, 0.86) 0%, rgba(216, 144, 42, 0.86) 100%) !important;
-  border: 1px solid rgba(255, 226, 148, 0.62) !important;
+  background: linear-gradient(180deg, rgba(240, 178, 77, 0.72) 0%, rgba(216, 144, 42, 0.72) 100%) !important;
+  border: 1px solid rgba(255, 226, 148, 0.52) !important;
   color: #161008 !important;
   font-weight: 800;
   text-shadow: none !important;
   border-radius: 4.5px !important;
   padding: 0 5.5px !important;
   font-variant-numeric: tabular-nums;
-  box-shadow: inset 0 1px 0 rgba(255, 250, 220, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 250, 220, 0.3);
 }
 
 .rv-mob-fab.is-pc-style .rv-fab-btn.is-gold.is-open {
@@ -20617,7 +20619,10 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
 
 @media (max-height: 540px) and (orientation: landscape) {
   .rv-mob-fab-wrap.is-mode-minimal .rv-mob-fab.is-pc-style {
-    background: rgba(14, 21, 38, 0.36) !important;
+    background: rgba(12, 18, 32, 0.18) !important;
+    backdrop-filter: blur(3px) !important;
+    -webkit-backdrop-filter: blur(3px) !important;
+    border-color: rgba(226, 174, 82, 0.32) !important;
     padding: 2px 4px !important;
     gap: 1.5px !important;
   }
@@ -20638,7 +20643,8 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
     height: 11px;
   }
   .rv-mob-fab-wrap.is-mode-minimal .rv-fab-blunder-bar {
-    background: rgba(14, 21, 38, 0.38);
+    background: rgba(12, 18, 32, 0.22);
+    border-color: rgba(245, 158, 11, 0.36);
     padding: 1.5px 4px;
   }
   .rv-mob-fab-wrap.is-mode-minimal .rv-fab-blunder-bar .rv-fab-btn {
@@ -20646,6 +20652,64 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
     min-height: 18px;
     font-size: 9px;
     padding: 0 4.5px;
+  }
+
+  /* Prevent desktop `.rv-ms-toolbar-wrap` from EVER overlapping floating self hand in mobile landscape! */
+  .rv-viewer-shell .rv-ms-toolbar-wrap {
+    bottom: 54px !important;
+    max-width: calc(100% - 10px) !important;
+    gap: 4px !important;
+  }
+  .rv-viewer-shell .rv-ms-toolbar {
+    gap: 3px !important;
+    padding: 3px 6px !important;
+    background: rgba(14, 21, 38, 0.36) !important;
+    backdrop-filter: blur(4px) !important;
+    -webkit-backdrop-filter: blur(4px) !important;
+    border-width: 1px !important;
+    border-color: rgba(226, 174, 82, 0.45) !important;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .rv-viewer-shell .rv-ms-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .rv-viewer-shell .rv-ms-sep {
+    height: 15px !important;
+    margin: 0 1px !important;
+  }
+  .rv-viewer-shell .rv-ms-gold-btn,
+  .rv-viewer-shell .rv-ms-gold-pill {
+    min-width: 36px !important;
+    height: 21px !important;
+    padding: 0 6px !important;
+    font-size: 10px !important;
+    background: linear-gradient(180deg, rgba(240, 178, 77, 0.78) 0%, rgba(216, 144, 42, 0.78) 100%) !important;
+  }
+  .rv-viewer-shell .rv-ms-round-btn {
+    min-width: 44px !important;
+  }
+  .rv-viewer-shell .rv-ms-turn-btn {
+    min-width: 36px !important;
+  }
+  .rv-viewer-shell .rv-ms-icon {
+    width: 19px !important;
+    height: 19px !important;
+  }
+  .rv-viewer-shell .rv-ms-icon svg {
+    width: 12px !important;
+    height: 12px !important;
+  }
+  .rv-viewer-shell .rv-ms-blunder-bar {
+    padding: 2px 6px !important;
+    background: rgba(14, 21, 38, 0.34) !important;
+  }
+  .rv-viewer-shell .rv-ms-bl-flt,
+  .rv-viewer-shell .rv-ms-bl-btn {
+    height: 19px !important;
+    padding: 0 6px !important;
+    font-size: 9.5px !important;
   }
 }
 

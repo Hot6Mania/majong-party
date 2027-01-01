@@ -481,10 +481,11 @@ export function renderOnlineStatsPanelHtml(
     filtered.sort((a, b) => {
       if (state.yakuSort === 'count') {
         if (b.count !== a.count) return b.count - a.count;
-        if (b.info.points !== a.info.points) return b.info.points - a.info.points;
+        if (a.info.points !== b.info.points) return a.info.points - b.info.points;
         return a.info.id - b.info.id;
       }
-      if (b.info.points !== a.info.points) return b.info.points - a.info.points;
+      // Smallest yakus (1~8 pts) at the top; scroll down for bigger yakus (12~88 pts)
+      if (a.info.points !== b.info.points) return a.info.points - b.info.points;
       if (b.count !== a.count) return b.count - a.count;
       return a.info.id - b.info.id;
     });
