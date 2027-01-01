@@ -10,6 +10,7 @@
 
 import type { MatchLength } from '../mcr/mcrGame.ts';
 import { isDesktopNativeApp, isNativeApp } from '../native/androidBridge.ts';
+import { openDesktopExternalUrl } from '../native/desktopBridge.ts';
 import { diagLog } from '../storage/diagLogger.ts';
 import type {
   ClientWsMessage,
@@ -540,7 +541,7 @@ export class OnlineClient {
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('focus', onFocus);
     };
-    this.activeHandoffTimer = setInterval(() => void checkOnce(), 1500);
+    this.activeHandoffTimer = setInterval(() => void checkOnce(), 1000);
   }
 
   /** Redirect user to OCI Server Discord OAuth2 start endpoint (login or upgrade guest account). */
@@ -567,8 +568,13 @@ export class OnlineClient {
         // Triggers MainActivity.shouldOverrideUrlLoading -> opens external Chrome while WebView stays alive!
         window.location.href = authUrl;
       } else {
-        const opened = window.open(authUrl, '_blank', 'noopener,noreferrer');
-        if (!opened) window.location.href = authUrl;
+        // Desktop Tauri app: open ONLY the user's system browser via Rust shell command
+        // and NEVER navigate the Tauri WebView away so handoff polling completes automatically!
+        void openDesktopExternalUrl(authUrl).then((ok) => {
+          if (!ok) {
+            window.open(authUrl, '_blank', 'noopener,noreferrer');
+          }
+        });
       }
       return;
     }

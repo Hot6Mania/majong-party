@@ -1829,12 +1829,12 @@ export class OnlinePartyServer {
     const autoScript =
       opts.clientKind === 'android'
         ? `<script>setTimeout(function(){try{window.location.href=${JSON.stringify(deepLink)};}catch(e){}},120);</script>`
-        : '';
+        : `<script>setTimeout(function(){try{window.close();}catch(e){}},1400);</script>`;
     const actionHtml =
       opts.clientKind === 'android'
         ? `<a class="btn" href="${escHtml(deepLink)}">작연 앱으로 돌아가기</a>
            <p class="sub">앱이 자동으로 열리지 않으면 최근 앱 전환으로 작연 앱에 돌아와 주세요.</p>`
-        : `<p class="sub">이 창은 닫으셔도 돼요.</p>`;
+        : `<p class="sub">작연 PC 앱에 자동으로 로그인됩니다. 이 브라우저 탭은 닫으셔도 돼요.</p>`;
 
     const html = `<!doctype html>
 <html lang="ko">
@@ -1844,13 +1844,13 @@ export class OnlinePartyServer {
 <title>${title} · 작연</title>
 <style>
   *{box-sizing:border-box}
-  body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(circle at 50% 20%,#16322b 0%,#0b141c 70%);color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif}
-  .card{width:min(420px,100%);padding:28px 24px;border-radius:20px;background:rgba(15,23,42,.88);border:1px solid rgba(148,163,184,.24);box-shadow:0 20px 50px rgba(0,0,0,.5);text-align:center}
-  .badge{display:inline-flex;align-items:center;justify-content:center;width:54px;height:54px;border-radius:999px;font-size:26px;font-weight:900;margin-bottom:14px;background:${isErr ? 'rgba(239,68,68,.2)' : 'rgba(16,185,129,.2)'};color:${isErr ? '#fca5a5' : '#6ee7b7'};border:1px solid ${isErr ? 'rgba(248,113,113,.45)' : 'rgba(52,211,153,.45)'}}
-  h1{margin:0 0 8px;font-size:20px;font-weight:800}
-  p{margin:0 0 18px;font-size:14px;line-height:1.55;color:#cbd5e1}
-  .btn{display:inline-flex;align-items:center;justify-content:center;width:100%;padding:13px 18px;border-radius:12px;background:#3b82f6;color:#fff;font-size:15px;font-weight:800;text-decoration:none;box-shadow:0 8px 22px rgba(59,130,246,.38)}
-  .sub{margin:14px 0 0;font-size:12px;color:#94a3b8}
+  body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(155deg,#f5f9ff 0%,#eaf3fe 52%,#dcebfb 100%);color:#182742;font-family:'Noto Serif KR','Malgun Gothic',serif}
+  .card{width:min(420px,100%);padding:28px 24px;border-radius:4px;background:#ffffff;border:2px solid #182742;border-left:7px solid ${isErr ? '#dc2626' : '#128afa'};box-shadow:0 6px 0 #c5d6ea,0 20px 50px rgba(24,39,66,.16);text-align:center}
+  .badge{display:inline-flex;align-items:center;justify-content:center;width:54px;height:54px;border-radius:4px;transform:skewX(-10deg);font-size:26px;font-weight:900;margin-bottom:14px;background:${isErr ? '#fee2e2' : '#dcf8ef'};color:${isErr ? '#b91c1c' : '#065f46'};border:2px solid #182742}
+  h1{margin:0 0 8px;font-size:20px;font-weight:900;color:#182742}
+  p{margin:0 0 18px;font-size:14px;line-height:1.55;color:#364b68}
+  .btn{display:inline-flex;align-items:center;justify-content:center;width:100%;padding:13px 18px;border-radius:3px;background:linear-gradient(180deg,#ffec68 0%,#ffe249 52%,#f2be1a 100%);color:#182742;border:2px solid #182742;font-size:15px;font-weight:900;text-decoration:none;box-shadow:0 4px 0 #b58506}
+  .sub{margin:14px 0 0;font-size:12.5px;color:#526785;font-weight:600}
 </style>
 </head>
 <body>

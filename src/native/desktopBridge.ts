@@ -371,6 +371,16 @@ export function resolveDesktopExternalUrl(
   }
 }
 
+export async function openDesktopExternalUrl(url: string): Promise<boolean> {
+  if (typeof window === 'undefined' || !window.__TAURI_INTERNALS__) return false;
+  try {
+    await desktopInvoke('desktop_open_external_url', { url });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function installDesktopExternalLinkHandler(): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
@@ -395,7 +405,9 @@ function installDesktopExternalLinkHandler(): void {
       const externalUrl = resolveDesktopExternalUrl(raw, window.location.href);
       if (externalUrl) {
         void desktopInvoke('desktop_open_external_url', { url: externalUrl }).catch(() => {});
-        return null;
+        // Return a truthy handle so callers checking `if (!opened)` never fall back to `window.location.href`
+        // and accidentally navigate the Tauri WebView away from the app!
+        return { closed: false, close() {} } as unknown as Window;
       }
       return origOpen(url, target, features);
     }) as typeof window.open;

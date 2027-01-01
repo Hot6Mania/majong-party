@@ -712,7 +712,6 @@ export class OnlineLobbyController {
         <div class="ol-auth-card">
           <div class="ol-auth-brand">
             <img src="${this.getLogoSrc()}" alt="작연 雀宴" class="ol-auth-logo" />
-            <span class="ol-seal-tag">${esc(CURRENT_SEASON.fullLabelKo)} · 5+20초 단위전</span>
           </div>
           ${offlineBanner}
 
@@ -2331,6 +2330,10 @@ export class OnlineLobbyController {
     this.container.querySelector('#ol-retry-health')?.addEventListener('click', () => void this.bootstrap());
     this.container.querySelector('#ol-discord-login')?.addEventListener('click', () => {
       onlineClient.startDiscordAuth('login');
+      const btn = this.container.querySelector<HTMLButtonElement>('#ol-discord-login');
+      if (btn && (window.location.origin.includes('tauri.localhost') || window.location.protocol === 'tauri:' || window.location.origin === 'https://appassets.androidplatform.net')) {
+        btn.textContent = '브라우저에서 Discord 로그인 대기 중…';
+      }
     });
     const guestAvatarPicker = bindProfileIconPicker(this.container, 'ol-guest-avatar', {
       getVoiceId: () =>
