@@ -895,7 +895,7 @@ export class OnlineLobbyController {
           const missingCnt = this.rankedReadiness.missingEntries.length;
           const aiReadinessHtml = this.rankedReadiness.allReady
             ? `<button type="button" class="ol-mui-ai-ok" data-open-mui-info="ranked" title="클릭해 로컬 분산 연산 안내 보기">
-                <i class="dot"></i>고급 AI ${this.rankedReadiness.totalRequired}/${this.rankedReadiness.totalRequired} 준비됨
+                <span class="ol-mui-ai-ok-inner"><i class="dot" aria-hidden="true"></i>고급 AI ${this.rankedReadiness.totalRequired}/${this.rankedReadiness.totalRequired} 준비됨</span>
               </button>`
             : `<div class="ol-mui-ai-missing">
                 <button type="button" class="ol-mui-dl-btn" id="ol-batch-dl-models" ${this.batchDownloading ? 'disabled' : ''}>
@@ -1110,11 +1110,11 @@ export class OnlineLobbyController {
                   const isMine = t.code === myTierCode;
                   const demoteTxt = t.demoteBelow < 0 ? '강등 없음' : `${t.demoteBelow} R 미만 시 강등`;
                   const lanternCnt = TIER_GROUP_LANTERN_COUNTS[t.group] ?? 4;
-                  return `<div class="ol-tier-row-card ${isMine ? 'is-mine' : ''}">
+                  return `<div class="ol-tier-row-card ${isMine ? 'is-mine' : ''}" data-tier-group="${t.group}">
                     <div class="otrc-emblem">${renderTierEmblemSvg(t.code, 34)}</div>
                     <div class="otrc-body">
                       <div class="otrc-top">
-                        <strong style="color:${t.accentColor}">${esc(t.labelKo)}</strong>
+                        <strong class="otrc-tier-name">${esc(t.labelKo)}</strong>
                         ${isMine ? '<span class="mp-pill is-ok">내 등급</span>' : ''}
                       </div>
                       <div class="otrc-meta">
@@ -1128,9 +1128,9 @@ export class OnlineLobbyController {
             </div>
           </section>
 
-          <div class="ol-scene-actions">
-            <button type="button" class="mp-btn" data-go-scene="home">← 온라인 로비로</button>
-            <button type="button" class="mp-btn mp-btn-primary" data-go-scene="ranked">단위전 시작하기</button>
+          <div class="ol-scene-actions mui-arch-actions">
+            <button type="button" class="mui-arch-btn" data-go-scene="home"><span>← 온라인 로비로</span></button>
+            <button type="button" class="mui-arch-btn is-primary" data-go-scene="ranked"><span>단위전 시작하기 ▶</span></button>
           </div>
           </div>
         </div>
@@ -1896,9 +1896,9 @@ export class OnlineLobbyController {
                 </div>
                 <form class="mui-gb-form" id="ol-my-gb-form">
                   <div class="mui-gb-input-row">
-                    <input type="text" class="mp-input" id="ol-my-gb-input" maxlength="160" placeholder="방명록에 남길 말을 입력해 주세요…" ${this.myGbSubmitting ? 'disabled' : ''} />
-                    <button type="button" class="mp-btn mp-btn-sm ${this.myGbPickerOpen ? 'is-on' : ''}" id="ol-my-gb-toggle-emo" title="이모티콘 · 스탬프 선택"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg> 스탬프</button>
-                    <button type="submit" class="mp-btn mp-btn-primary mp-btn-sm" ${this.myGbSubmitting ? 'disabled' : ''}>남기기</button>
+                    <input type="text" class="mp-input" id="ol-my-gb-input" maxlength="160" placeholder="방명록 메시지를 입력해 주세요…" ${this.myGbSubmitting ? 'disabled' : ''} />
+                    <button type="button" class="mui-gb-act-btn ${this.myGbPickerOpen ? 'is-on' : ''}" id="ol-my-gb-toggle-emo" title="이모티콘 · 스탬프 선택"><span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg> 스탬프</span></button>
+                    <button type="submit" class="mui-gb-act-btn is-submit" ${this.myGbSubmitting ? 'disabled' : ''}><span>남기기</span></button>
                   </div>
                   ${
                     this.myGbStampId
@@ -2058,7 +2058,13 @@ export class OnlineLobbyController {
     if (this.scene === 'settings') {
       return `
         <div class="ol-scene-card ol-settings-card">
-          <div id="ol-embedded-settings-host"></div>
+          <div class="mui-modal-head">
+            <h2><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg> 설정 · 화면 · 계정 · 탁자</h2>
+            <button type="button" class="mui-close-btn" data-go-scene="${this.returnScene}" aria-label="닫기"><span>✕</span></button>
+          </div>
+          <div class="ol-settings-body">
+            <div id="ol-embedded-settings-host"></div>
+          </div>
         </div>
       `;
     }
@@ -2395,13 +2401,58 @@ export class OnlineLobbyController {
       void this.navigateScene(this.currentFriendRoom ? 'friend_room' : 'friend_hub');
     });
     const crestEl = this.container.querySelector<HTMLElement>('#ol-center-crest');
-    crestEl?.addEventListener('click', (ev) => {
-      playAudio.playDraw();
-      crestEl.classList.remove('is-pulsing');
-      void crestEl.offsetWidth;
-      crestEl.classList.add('is-pulsing');
-      this.rippleCanvas?.emitCrestBurst(ev.clientX, ev.clientY);
-    });
+    if (crestEl) {
+      let pressAnim: Animation | null = null;
+      const emitTapRing = () => {
+        const ring = document.createElement('span');
+        ring.className = 'ol-crest-tap-ring';
+        ring.setAttribute('aria-hidden', 'true');
+        crestEl.appendChild(ring);
+        window.setTimeout(() => ring.remove(), 680);
+      };
+      crestEl.addEventListener('pointerdown', () => {
+        crestEl.classList.add('is-pressing');
+        pressAnim?.cancel();
+        if (typeof crestEl.animate === 'function') {
+          pressAnim = crestEl.animate(
+            [{ transform: 'scale(0.952)' }],
+            { duration: 90, easing: 'cubic-bezier(0.25, 0.8, 0.35, 1)', fill: 'forwards' },
+          );
+        }
+      });
+      const releaseCancel = () => {
+        if (!crestEl.classList.contains('is-pressing')) return;
+        crestEl.classList.remove('is-pressing');
+        if (typeof crestEl.animate === 'function') {
+          pressAnim?.cancel();
+          pressAnim = crestEl.animate(
+            [{ transform: 'scale(0.952)' }, { transform: 'scale(1)' }],
+            { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+          );
+        }
+      };
+      crestEl.addEventListener('pointerleave', releaseCancel);
+      crestEl.addEventListener('pointercancel', releaseCancel);
+      crestEl.addEventListener('click', (ev) => {
+        crestEl.classList.remove('is-pressing');
+        playAudio.playDraw();
+        emitTapRing();
+        this.rippleCanvas?.emitCrestBurst(ev.clientX, ev.clientY);
+        if (typeof crestEl.animate === 'function') {
+          pressAnim?.cancel();
+          pressAnim = crestEl.animate(
+            [
+              { transform: 'scale(0.952)', offset: 0 },
+              { transform: 'scale(1.032)', offset: 0.42 },
+              { transform: 'scale(0.992)', offset: 0.72 },
+              { transform: 'scale(1.005)', offset: 0.88 },
+              { transform: 'scale(1)', offset: 1 },
+            ],
+            { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+          );
+        }
+      });
+    }
 
     // Active match resume & invite banners
     this.container.querySelector('#ol-resume-active-match')?.addEventListener('click', () => {

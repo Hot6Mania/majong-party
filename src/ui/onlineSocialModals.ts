@@ -93,11 +93,11 @@ export function openTierLadderModal(opts?: {
               const isClicked = Boolean(focusCode && t.code === focusCode && !isMine);
               const demoteTxt = t.demoteBelow < 0 ? '강등 없음' : `${t.demoteBelow} R 미만 시 강등`;
               const lanternCnt = TIER_GROUP_LANTERN_COUNTS[t.group] ?? 4;
-              return `<div class="ol-tier-row-card ${isMine ? 'is-mine' : ''}${isClicked ? ' is-focus-tier' : ''}">
+              return `<div class="ol-tier-row-card ${isMine ? 'is-mine' : ''}${isClicked ? ' is-focus-tier' : ''}" data-tier-group="${t.group}">
                 <div class="otrc-emblem">${renderTierEmblemSvg(t.code, 34)}</div>
                 <div class="otrc-body">
                   <div class="otrc-top">
-                    <strong style="color:${t.accentColor}">${esc(t.labelKo)}</strong>
+                    <strong class="otrc-tier-name">${esc(t.labelKo)}</strong>
                     ${isMine ? '<span class="mp-pill is-ok">내 등급</span>' : isClicked ? '<span class="mp-pill">선택 등급</span>' : ''}
                   </div>
                   <div class="otrc-meta">
@@ -110,9 +110,9 @@ export function openTierLadderModal(opts?: {
             .join('')}
         </div>
       </div>
-      <div class="mp-modal-foot">
-        <button type="button" class="mp-btn mp-btn-sm" id="tl-go-rules-btn">${renderRippleIcon('shield', 13)} 규칙 · 레이팅 전체 안내</button>
-        <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-close-modal>닫기</button>
+      <div class="mp-modal-foot mui-arch-actions">
+        <button type="button" class="mui-arch-btn" id="tl-go-rules-btn"><span>${renderRippleIcon('shield', 13)} 규칙 · 레이팅 전체 안내</span></button>
+        <button type="button" class="mui-arch-btn is-primary" data-close-modal><span>닫기</span></button>
       </div>
     </div>`,
   );
@@ -235,7 +235,7 @@ export async function openFriendProfileModal(opts: {
         <div class="op-meta">
           <div class="op-nick-line">
             <strong>${esc(p.nickname)}</strong><span class="op-tag">#${esc(p.nicknameTag)}</span>
-            <span class="oms-tier-seal" data-open-tier-ladder="1" data-tier-code="${esc(p.tierCode)}" style="--tier-col:${prog.tier.accentColor}" title="클릭해 등급 기준표 보기">${esc(prog.tier.labelKo)}</span>
+            <span class="oms-tier-seal" data-open-tier-ladder="1" data-tier-code="${esc(p.tierCode)}" data-tier-group="${prog.tier.group}" title="클릭해 등급 기준표 보기">${esc(prog.tier.labelKo)}</span>
             <span class="fp-pres-badge">${presLabel(p.presence)}</span>
           </div>
           <div class="op-rating-line">
@@ -277,9 +277,9 @@ export async function openFriendProfileModal(opts: {
           canWriteGb
             ? `<div class="fp-gb-form-wrap">
                 <div class="fp-gb-form">
-                  <input id="fp-gb-input" class="mp-input" maxlength="160" value="${esc(draftText)}" placeholder="방명록 메시지 입력 (또는 스탬프만 전송)…" />
-                  <button type="button" class="mp-btn mp-btn-sm ${pickerOpen ? 'is-on' : ''}" id="fp-gb-emo-toggle" title="이모티콘 · 스탬프"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg> 스탬프</button>
-                  <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="fp-gb-submit" ${submitting ? 'disabled' : ''}>남기기</button>
+                  <input id="fp-gb-input" class="mp-input" maxlength="160" value="${esc(draftText)}" placeholder="방명록 메시지를 입력해 주세요…" />
+                  <button type="button" class="mui-gb-act-btn ${pickerOpen ? 'is-on' : ''}" id="fp-gb-emo-toggle" title="이모티콘 · 스탬프"><span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg> 스탬프</span></button>
+                  <button type="button" class="mui-gb-act-btn is-submit" id="fp-gb-submit" ${submitting ? 'disabled' : ''}><span>남기기</span></button>
                 </div>
                 ${
                   selectedStampId
@@ -320,7 +320,7 @@ export async function openFriendProfileModal(opts: {
                         <div class="fp-gb-meta">
                           <strong>${esc(g.authorNickname)}</strong>
                           <small>#${esc(g.authorNicknameTag)}</small>
-                          <span class="fp-gb-tier" style="color:${authorTier.accentColor}">${esc(authorTier.shortKo)}</span>
+                          <span class="fp-gb-tier" data-tier-group="${authorTier.group}">${esc(authorTier.shortKo)}</span>
                           <time>${fmtDate(g.createdAt)}</time>
                           ${canDel ? `<button type="button" class="fp-gb-del" data-gb-del="${g.id}" title="삭제">삭제</button>` : ''}
                         </div>

@@ -214,8 +214,8 @@ function renderRatingLineChartHtml(
         .map((t) => {
           const y = yAt(t.minRating);
           return `
-            <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" class="oms-rc-tier-line" stroke="${t.accentColor}" />
-            <text x="${W - padR - 4}" y="${(y - 4).toFixed(1)}" text-anchor="end" class="oms-rc-tier-lbl" fill="${t.accentColor}">${esc(t.labelKo)} ${t.minRating}R</text>
+            <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" class="oms-rc-tier-line" stroke="${t.color}" />
+            <text x="${W - padR - 4}" y="${(y - 4).toFixed(1)}" text-anchor="end" class="oms-rc-tier-lbl" fill="${t.color}">${esc(t.labelKo)} ${t.minRating}R</text>
           `;
         })
         .join('')
@@ -450,9 +450,9 @@ export function renderOnlineStatsPanelHtml(
           <span class="oms-banner-sub">달성 종류 <b>${achievedTypes}</b> / 81역</span>
         </div>
         <div class="oms-yaku-tools">
-          <button type="button" class="oms-mini-btn ${state.yakuSort === 'points' ? 'is-active' : ''}" data-oms-ysort="points">번수 순</button>
-          <button type="button" class="oms-mini-btn ${state.yakuSort === 'count' ? 'is-active' : ''}" data-oms-ysort="count">달성 순</button>
-          <button type="button" class="oms-mini-btn ${state.hideZeroYaku ? 'is-active' : ''}" data-oms-yhide="1">달성 역만</button>
+          <button type="button" class="oms-mini-btn ${state.yakuSort === 'points' ? 'is-active' : ''}" data-oms-ysort="points"><span>점수 순</span></button>
+          <button type="button" class="oms-mini-btn ${state.yakuSort === 'count' ? 'is-active' : ''}" data-oms-ysort="count"><span>달성 순</span></button>
+          <button type="button" class="oms-mini-btn ${state.hideZeroYaku ? 'is-active' : ''}" data-oms-yhide="1"><span>달성 역만</span></button>
         </div>
       </div>
       <div class="oms-yaku-list">
