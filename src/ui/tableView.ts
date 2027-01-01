@@ -3040,7 +3040,7 @@ export class McrTableViewController {
                 : ''
             }
             <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="tb-toggle-3d">${is3d ? '3D' : '2D'}</button>
-            <button class="mp-btn mp-btn-sm hud-desk-only ${isSidebarUi ? 'is-on' : ''}" id="tb-layout-btn" title="우측 AI·설정 패널 UI ↔ 전체 화면 UI 전환">${isSidebarUi ? '패널' : '전체'}</button>
+            <button class="mp-btn mp-btn-sm ${isSidebarUi ? 'is-on' : ''}" id="tb-layout-btn" title="우측 AI·설정 패널 UI ↔ 전체 화면 UI 전환">${isSidebarUi ? '패널' : '전체'}</button>
             <button class="mp-btn mp-btn-sm mp-btn-yaku hud-desk-only" id="tb-yaku-guide" title="단축키 Y">역 도감</button>
             ${
               isOnline && !isSpectator && selfSeat.userId
@@ -3069,7 +3069,7 @@ export class McrTableViewController {
 
               ${
                 this.immersiveMode
-                  ? `<button type="button" class="mcr-immersive-exit-btn" id="tb-exit-immersive" title="몰입 모드 해제 (ESC)">${svgExitImmersive}<span>몰입 해제</span></button>`
+                  ? `<button type="button" class="mcr-immersive-exit-btn" id="tb-exit-immersive" title="몰입 모드 해제 (ESC)" aria-label="몰입 모드 해제">${svgExitImmersive}</button>`
                   : ''
               }
 
