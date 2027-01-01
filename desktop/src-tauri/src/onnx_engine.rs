@@ -173,10 +173,9 @@ fn ensure_ort_initialized() -> Result<(), String> {
                 return Err("onnxruntime 동적 라이브러리를 찾을 수 없습니다.".to_string());
             };
             std::env::set_var("ORT_DYLIB_PATH", &dylib_path);
+            let dylib_str = dylib_path.to_string_lossy().into_owned();
             let res = catch_unwind(AssertUnwindSafe(|| {
-                let builder = ort::init_from(&dylib_path)
-                    .map_err(|e| format!("ONNX Runtime 초기화 실패 ({}): {e}", dylib_path.display()))?;
-                let _ = builder.commit();
+                let _ = ort::init_from(dylib_str.as_str()).commit();
                 // Verify Session::builder() succeeds against the loaded ORT ABI version
                 let _ = Session::builder()
                     .map_err(|e| format!("ONNX Runtime API 확인 실패: {e}"))?;

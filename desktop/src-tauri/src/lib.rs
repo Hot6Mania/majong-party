@@ -792,6 +792,7 @@ pub fn run() {
             }
             match event {
                 WindowEvent::Resized(size) => {
+                    let _ = size;
                     let fs = window.is_fullscreen().unwrap_or(false);
                     emit_fullscreen_state(window.app_handle(), fs);
                     #[cfg(not(target_os = "windows"))]
