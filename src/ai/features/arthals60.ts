@@ -1,36 +1,36 @@
 /**
- * TypeScript port of `MCR-Masters-Agents/agents/models/feature.py` (Arthals SelfVecModel).
+ * Exact 1:1 TypeScript port of `MCR-Masters-Agents/agents/models/feature.py` (Arthals SelfVecModel).
  *
  * Observation tensor: 60 x 4 x 9 (2160 floats)
- *   0..3   : KE (Pon melds per relative seat)
- *   4..7   : SHUN (Chi melds per relative seat, placed at middle tile)
- *   8..11  : GANG (Open kongs per relative seat)
- *   12..15 : ANGANG (Concealed kongs per relative seat; tile=34 for opponent)
+ *   0..3   : KE (Pon melds per relative seat; value = 3)
+ *   4..7   : SHUN (Chi melds per relative seat; +2 on all 3 tiles of each sequence)
+ *   8..11  : GANG (Open/added kongs per relative seat; value = 4)
+ *   12..15 : ANGANG (Concealed kongs per relative seat; 0 for self, += 4 at col 34 for opponents)
  *   16..19 : PLAY (Discards per relative seat, counts)
- *   20     : LAST (Last discarded tile)
+ *   20     : LAST (Kamicha / rel=3 most recent discarded tile)
  *   21     : UNKNOWN (Remaining unknown tiles 0..4)
  *   22     : HAND (Own concealed hand counts)
  *   23     : PREVALENT_WIND
  *   24     : SEAT_WIND
- *   25     : SHANTEN_PASS (Effective draw mask for 13-tile hand)
- *   26..59 : SHANTEN_PLAY (Effective draw mask after discarding each of 34 tiles)
+ *   25     : SHANTEN_PASS (All theoretical effective draw mask for 13-tile hand)
+ *   26..59 : SHANTEN_PLAY (All theoretical effective draw mask after discarding each of 34 tiles)
  *
  * Vector tensor: 117 floats
- *   0..3   : Players concealed hand counts (relative)
+ *   0..3   : Players concealed hand counts (relative, tracked from roundEvents)
  *   4      : Unknown tile count
  *   5      : Prevalent wind (0..3)
  *   6      : Seat wind (0..3)
- *   7..10  : Tile wall remaining per seat (approx wallRemaining / 4)
- *   11     : Step count
- *   12     : HU_PROB_PASS
- *   13..46 : HU_PROB_PLAY (34)
- *   47     : SHAN_EXP_PASS
- *   48..81 : SHAN_EXP_PLAY (34)
+ *   7..10  : Tile wall remaining per relative seat (21 minus seat draws)
+ *   11     : Step count (own draw count)
+ *   12     : HU_PROB_PASS (always 0 in checkpoint.pkl training distribution)
+ *   13..46 : HU_PROB_PLAY (always 0 in checkpoint.pkl training distribution)
+ *   47     : SHAN_EXP_PASS (shanten - couldUseProb when shanten > 0; 10 at tenpai/illegal)
+ *   48..81 : SHAN_EXP_PLAY (shanten - couldUseProb when shanten > 0; 10 at tenpai/illegal)
  *   82     : SHAN_DIS_PASS
  *   83..116: SHAN_DIS_PLAY (34)
  */
 
-import { getEffectiveDraws, mcrShanten } from '../../mcr/shanten.ts';
+import { getEffectiveDraws } from '../../mcr/shanten.ts';
 import { botzoneIdxToTileId, isFlowerTile, tileIdToBotzoneIdx } from '../../mcr/tiles.ts';
 import type { AiDecisionContext } from '../../session/types.ts';
 import { ARTHALS_OFFSETS, buildActionMask235 } from './action235.ts';
@@ -51,7 +51,6 @@ export function encodeArthals60(ctx: AiDecisionContext): Arthals60Encoded {
 
   // Initialize unknown counts = 4 for 0..33
   const unknownBz = new Int8Array(34).fill(4);
-  const knownInternal = new Int8Array(34);
 
   const addCell = (ch: number, col: number, delta: number) => {
     obs[ch * 36 + col] += delta;
@@ -64,7 +63,7 @@ export function encodeArthals60(ctx: AiDecisionContext): Arthals60Encoded {
   setCell(23, 27 + ctx.roundWind, 1);
   setCell(24, 27 + ctx.seat, 1);
 
-  // Hand
+  // Own concealed hand
   const handInternal = new Array<number>(34).fill(0);
   for (const t of ctx.hand) {
     if (isFlowerTile(t)) continue;
@@ -72,64 +71,99 @@ export function encodeArthals60(ctx: AiDecisionContext): Arthals60Encoded {
     const bz = tileIdToBotzoneIdx(t);
     addCell(22, bz, 1);
     unknownBz[bz] = Math.max(0, unknownBz[bz] - 1);
-    knownInternal[t]++;
   }
 
   // Discards & Melds per relative seat
-  let totalDiscards = 0;
   for (let rel = 0; rel < 4; rel++) {
     const absSeat = (ctx.seat + rel) % 4;
     for (const r of ctx.rivers[absSeat]) {
-      totalDiscards++;
       if (isFlowerTile(r.tile)) continue;
       const bz = tileIdToBotzoneIdx(r.tile);
       addCell(16 + rel, bz, 1);
       if (!r.claimed) {
         unknownBz[bz] = Math.max(0, unknownBz[bz] - 1);
-        knownInternal[r.tile]++;
       }
     }
     for (const m of ctx.melds[absSeat]) {
       if (m.type === 'pon') {
         const bz = tileIdToBotzoneIdx(m.firstTile);
-        addCell(0 + rel, bz, 1);
+        setCell(0 + rel, bz, 3);
         unknownBz[bz] = Math.max(0, unknownBz[bz] - 3);
-        knownInternal[m.firstTile] += 3;
       } else if (m.type === 'chi') {
-        const midBz = tileIdToBotzoneIdx(m.firstTile + 1);
-        addCell(4 + rel, midBz, 1);
+        // feature.py increments SHUN twice (+2) on all 3 tiles of each sequence
         for (const t of m.tiles) {
           const bz = tileIdToBotzoneIdx(t);
+          addCell(4 + rel, bz, 2);
           unknownBz[bz] = Math.max(0, unknownBz[bz] - 1);
-          knownInternal[t]++;
         }
       } else if (m.type === 'daiminkan' || m.type === 'shominkan') {
         const bz = tileIdToBotzoneIdx(m.firstTile);
-        addCell(8 + rel, bz, 1);
+        setCell(8 + rel, bz, 4);
         unknownBz[bz] = Math.max(0, unknownBz[bz] - 4);
-        knownInternal[m.firstTile] += 4;
       } else if (m.type === 'ankan') {
         if (rel === 0 && m.firstTile >= 0) {
+          // feature.py does not populate ANGANG channel for self, only marks tiles known
           const bz = tileIdToBotzoneIdx(m.firstTile);
-          addCell(12 + rel, bz, 1);
           unknownBz[bz] = Math.max(0, unknownBz[bz] - 4);
-          knownInternal[m.firstTile] += 4;
         } else {
-          addCell(12 + rel, 34, 1); // CONCEALED slot
+          // feature.py adds +4 at CONCEALED slot (col 34) for opponent concealed kong
+          addCell(12 + rel, 34, 4);
         }
       }
     }
-
-    // Player hand count estimate
-    const meldsCount = ctx.melds[absSeat].length;
-    const estHand = absSeat === ctx.seat ? ctx.hand.length : Math.max(1, 13 - meldsCount * 3);
-    vec[0 + rel] = estHand;
-    vec[7 + rel] = Math.floor(ctx.wallRemaining / 4);
   }
 
-  // Last discarded tile
-  if (ctx.lastDiscardedTile !== null && !isFlowerTile(ctx.lastDiscardedTile)) {
-    setCell(20, tileIdToBotzoneIdx(ctx.lastDiscardedTile), 1);
+  // LAST channel (ch 20): kamicha (rel = 3) most recent non-flower discard only
+  const kamichaRiver = ctx.rivers[(ctx.seat + 3) % 4];
+  for (let i = kamichaRiver.length - 1; i >= 0; i--) {
+    const t = kamichaRiver[i].tile;
+    if (!isFlowerTile(t)) {
+      setCell(20, tileIdToBotzoneIdx(t), 1);
+      break;
+    }
+  }
+
+  // Replay roundEvents for exact PLAYERS_HAND[0..3], REST[0..3], STEP parity
+  const playersHand = [13, 13, 13, 13];
+  const tileWall = [21, 21, 21, 21];
+  let selfStep = 0;
+
+  if (ctx.roundEvents.length > 0) {
+    for (const ev of ctx.roundEvents) {
+      const rel = (ev.seat + 4 - ctx.seat) % 4;
+      if (ev.type === 'draw') {
+        tileWall[rel] = Math.max(0, tileWall[rel] - 1);
+        if (rel === 0) {
+          selfStep++;
+        } else {
+          playersHand[rel]++;
+        }
+      } else if (ev.type === 'play') {
+        if (rel !== 0) playersHand[rel] = Math.max(1, playersHand[rel] - 1);
+      } else if (ev.type === 'chi' || ev.type === 'pon') {
+        if (rel !== 0) playersHand[rel] = Math.max(1, playersHand[rel] - 2);
+      } else if (ev.type === 'daiminkan') {
+        if (rel !== 0) playersHand[rel] = Math.max(1, playersHand[rel] - 3);
+      } else if (ev.type === 'ankan') {
+        if (rel !== 0) playersHand[rel] = Math.max(1, playersHand[rel] - 4);
+      } else if (ev.type === 'shominkan') {
+        if (rel !== 0) playersHand[rel] = Math.max(1, playersHand[rel] - 1);
+      }
+    }
+  } else {
+    // Fallback when synthetic contexts omit roundEvents
+    for (let rel = 0; rel < 4; rel++) {
+      const absSeat = (ctx.seat + rel) % 4;
+      playersHand[rel] = Math.max(1, 13 - ctx.melds[absSeat].length * 3);
+      tileWall[rel] = Math.min(21, Math.max(0, Math.floor(ctx.wallRemaining / 4)));
+    }
+    selfStep = ctx.rivers[ctx.seat].length + (ctx.phase === 'turn' ? 1 : 0);
+  }
+  playersHand[0] = ctx.hand.length;
+
+  for (let rel = 0; rel < 4; rel++) {
+    vec[0 + rel] = playersHand[rel];
+    vec[7 + rel] = tileWall[rel];
   }
 
   // Unknown channel & sum
@@ -141,24 +175,27 @@ export function encodeArthals60(ctx: AiDecisionContext): Arthals60Encoded {
   vec[4] = totalUnknown;
   vec[5] = ctx.roundWind;
   vec[6] = ctx.seat;
-  vec[11] = totalDiscards;
+  vec[11] = selfStep;
 
-  // Initialize shanten vec defaults to 10 (illegal)
+  // Initialize shanten vec defaults to 10 (illegal/tenpai default)
   for (let i = 47; i < 117; i++) vec[i] = 10;
 
   const selfMeldsCount = ctx.melds[ctx.seat].length;
-  const knownArr = Array.from(knownInternal);
   const denomUnknown = Math.max(1, totalUnknown);
 
   if (ctx.phase === 'claim' || ctx.phase === 'robbing_kong') {
-    // 13-tile hand state -> SHANTEN_PASS
-    const eff = getEffectiveDraws(handInternal, selfMeldsCount, knownArr);
+    // 13-tile hand state -> SHANTEN_PASS (unfiltered theoretical effective draws, live prob via unknownBz)
+    const eff = getEffectiveDraws(handInternal, selfMeldsCount);
     vec[82] = eff.baseShanten;
-    const probImprove = Math.min(1, eff.effectiveCount / denomUnknown);
-    vec[47] = eff.baseShanten - probImprove;
-    if (eff.baseShanten === 0) vec[12] = probImprove;
+    let liveEff = 0;
     for (const t of eff.effectiveTiles) {
-      setCell(25, tileIdToBotzoneIdx(t), 1);
+      const bz = tileIdToBotzoneIdx(t);
+      setCell(25, bz, 1);
+      liveEff += unknownBz[bz];
+    }
+    // Exact feature.py parity: at shanten == 0, HU_PROB stays 0 and SHAN_EXP stays 10
+    if (eff.baseShanten > 0) {
+      vec[47] = eff.baseShanten - liveEff / denomUnknown;
     }
   } else if (ctx.phase === 'turn') {
     // 14-tile hand state -> SHANTEN_PLAY per discardable tile
@@ -166,18 +203,20 @@ export function encodeArthals60(ctx: AiDecisionContext): Arthals60Encoded {
       const tid = botzoneIdxToTileId(bz);
       if (handInternal[tid] <= 0) continue;
       handInternal[tid]--;
-      const eff = getEffectiveDraws(handInternal, selfMeldsCount, knownArr);
+      const eff = getEffectiveDraws(handInternal, selfMeldsCount);
       handInternal[tid]++;
       vec[83 + bz] = eff.baseShanten;
-      const probImprove = Math.min(1, eff.effectiveCount / denomUnknown);
-      vec[48 + bz] = eff.baseShanten - probImprove;
-      if (eff.baseShanten === 0) vec[13 + bz] = probImprove;
+      let liveEff = 0;
       for (const t of eff.effectiveTiles) {
-        setCell(26 + bz, tileIdToBotzoneIdx(t), 1);
+        const wbz = tileIdToBotzoneIdx(t);
+        setCell(26 + bz, wbz, 1);
+        liveEff += unknownBz[wbz];
+      }
+      // Exact feature.py parity: at shanten == 0, HU_PROB stays 0 and SHAN_EXP stays 10
+      if (eff.baseShanten > 0) {
+        vec[48 + bz] = eff.baseShanten - liveEff / denomUnknown;
       }
     }
-    // Keep mcrShanten referenced for future extensions
-    void mcrShanten;
   }
 
   const { mask, idxToAction } = buildActionMask235(ctx.legalActions, ARTHALS_OFFSETS);
