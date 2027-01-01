@@ -579,7 +579,7 @@ class MainActivity : AppCompatActivity() {
                         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
                             "script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
                             "font-src 'self' data: https://cdn.jsdelivr.net; worker-src 'self' blob:; " +
-                            "connect-src 'self' https: http://127.0.0.1:* http://localhost:*; " +
+                            "connect-src 'self' https: wss: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:* blob: data:; " +
                             "img-src 'self' data: blob:; media-src 'self' data: blob:; " +
                             "object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
                 }

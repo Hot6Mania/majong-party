@@ -45,7 +45,7 @@ export function resolveOnlineApiBaseUrl(): string {
   if (envUrl && /^https?:\/\//i.test(envUrl)) {
     return envUrl.replace(/\/+$/, '');
   }
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && !isNativeApp()) {
     const host = window.location.hostname;
     if (host === 'localhost' || host === '127.0.0.1') {
       return 'http://localhost:8780';
@@ -117,6 +117,25 @@ export class OnlineClient {
       this.token = localStorage.getItem(TOKEN_STORAGE_KEY);
     } catch {
       this.token = null;
+    }
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const wakeReconnect = () => {
+        if (!this.shouldMaintainConnection || !this.token || this.kickedBySessionReplace) return;
+        if (!this.ws || this.ws.readyState === WebSocket.CLOSED || this.ws.readyState === WebSocket.CLOSING) {
+          this.reconnectAttempt = 0;
+          if (this.reconnectTimer) {
+            clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = null;
+          }
+          this.openSocket();
+        } else if (this.ws.readyState === WebSocket.OPEN) {
+          this.sendWs({ type: 'ping', clientTs: Date.now() });
+        }
+      };
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') wakeReconnect();
+      });
+      window.addEventListener('online', wakeReconnect);
     }
   }
 
