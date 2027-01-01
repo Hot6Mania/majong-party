@@ -71,11 +71,24 @@ export interface OnlinePlayerStatsProfileSummary {
   peakRating: number;
   friendCode: string;
   seasonLabel: string;
+  avatarIconId?: string;
+  avatarVoiceId?: string;
+}
+
+export interface OnlineRatingHistoryPoint {
+  matchId: string;
+  matchLength: StatsMatchLength;
+  ratingBefore: number;
+  ratingAfter: number;
+  delta: number;
+  placement: number; // 1..4
+  finishedAt: number;
 }
 
 export interface OnlinePlayerStatsResponse {
   profile: OnlinePlayerStatsProfileSummary;
   buckets: Record<OnlineMatchMode, Record<StatsMatchLength, UserModeStatsBucket>>;
+  ratingHistory?: OnlineRatingHistoryPoint[];
 }
 
 export function createEmptyStatsBucket(): UserModeStatsBucket {

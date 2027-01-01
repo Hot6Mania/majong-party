@@ -32,10 +32,20 @@ export interface TierDefinition {
   kanji: string;
   stars: number; // 1..3 for division tiers, 4 for master, 5 for grandmaster
   minRating: number;
-  demoteBelow: number; // 25R~40R hysteresis shield
+  demoteBelow: number; // 50R~80R hysteresis shield (prevents instant 1-game demotion)
   color: string;
   accentColor: string;
 }
+
+export const TIER_GROUP_LANTERN_COUNTS: Record<TierDefinition['group'], number> = {
+  bronze: 4,
+  silver: 5,
+  gold: 6,
+  platinum: 7,
+  diamond: 8,
+  master: 9,
+  grandmaster: 10,
+};
 
 export const CURRENT_SEASON = {
   id: 'S0',
@@ -121,27 +131,27 @@ export function pickRankedAiModelsForRating(avgHumanRating: number, count: numbe
 
 export const TIER_LADDER: readonly TierDefinition[] = [
   { code: 'bronze_3', index: 0, group: 'bronze', labelKo: '브론즈 III', shortKo: '브론즈3', kanji: '銅', stars: 1, minRating: 0, demoteBelow: -9999, color: '#b45309', accentColor: '#f59e0b' },
-  { code: 'bronze_2', index: 1, group: 'bronze', labelKo: '브론즈 II', shortKo: '브론즈2', kanji: '銅', stars: 2, minRating: 1200, demoteBelow: 1175, color: '#b45309', accentColor: '#f59e0b' },
-  { code: 'bronze_1', index: 2, group: 'bronze', labelKo: '브론즈 I', shortKo: '브론즈1', kanji: '銅', stars: 3, minRating: 1300, demoteBelow: 1275, color: '#c2410c', accentColor: '#fb923c' },
+  { code: 'bronze_2', index: 1, group: 'bronze', labelKo: '브론즈 II', shortKo: '브론즈2', kanji: '銅', stars: 2, minRating: 1200, demoteBelow: 1150, color: '#b45309', accentColor: '#f59e0b' },
+  { code: 'bronze_1', index: 2, group: 'bronze', labelKo: '브론즈 I', shortKo: '브론즈1', kanji: '銅', stars: 3, minRating: 1300, demoteBelow: 1250, color: '#c2410c', accentColor: '#fb923c' },
 
-  { code: 'silver_3', index: 3, group: 'silver', labelKo: '실버 III', shortKo: '실버3', kanji: '銀', stars: 1, minRating: 1400, demoteBelow: 1375, color: '#64748b', accentColor: '#cbd5e1' },
-  { code: 'silver_2', index: 4, group: 'silver', labelKo: '실버 II', shortKo: '실버2', kanji: '銀', stars: 2, minRating: 1500, demoteBelow: 1475, color: '#64748b', accentColor: '#e2e8f0' },
-  { code: 'silver_1', index: 5, group: 'silver', labelKo: '실버 I', shortKo: '실버1', kanji: '銀', stars: 3, minRating: 1600, demoteBelow: 1575, color: '#475569', accentColor: '#f1f5f9' },
+  { code: 'silver_3', index: 3, group: 'silver', labelKo: '실버 III', shortKo: '실버3', kanji: '銀', stars: 1, minRating: 1400, demoteBelow: 1350, color: '#64748b', accentColor: '#cbd5e1' },
+  { code: 'silver_2', index: 4, group: 'silver', labelKo: '실버 II', shortKo: '실버2', kanji: '銀', stars: 2, minRating: 1500, demoteBelow: 1450, color: '#64748b', accentColor: '#e2e8f0' },
+  { code: 'silver_1', index: 5, group: 'silver', labelKo: '실버 I', shortKo: '실버1', kanji: '銀', stars: 3, minRating: 1600, demoteBelow: 1550, color: '#475569', accentColor: '#f1f5f9' },
 
-  { code: 'gold_3', index: 6, group: 'gold', labelKo: '골드 III', shortKo: '골드3', kanji: '金', stars: 1, minRating: 1700, demoteBelow: 1675, color: '#ca8a04', accentColor: '#fde047' },
-  { code: 'gold_2', index: 7, group: 'gold', labelKo: '골드 II', shortKo: '골드2', kanji: '金', stars: 2, minRating: 1800, demoteBelow: 1775, color: '#ca8a04', accentColor: '#fef08a' },
-  { code: 'gold_1', index: 8, group: 'gold', labelKo: '골드 I', shortKo: '골드1', kanji: '金', stars: 3, minRating: 1900, demoteBelow: 1875, color: '#eab308', accentColor: '#fef9c3' },
+  { code: 'gold_3', index: 6, group: 'gold', labelKo: '골드 III', shortKo: '골드3', kanji: '金', stars: 1, minRating: 1700, demoteBelow: 1650, color: '#ca8a04', accentColor: '#fde047' },
+  { code: 'gold_2', index: 7, group: 'gold', labelKo: '골드 II', shortKo: '골드2', kanji: '金', stars: 2, minRating: 1800, demoteBelow: 1750, color: '#ca8a04', accentColor: '#fef08a' },
+  { code: 'gold_1', index: 8, group: 'gold', labelKo: '골드 I', shortKo: '골드1', kanji: '金', stars: 3, minRating: 1900, demoteBelow: 1850, color: '#eab308', accentColor: '#fef9c3' },
 
-  { code: 'platinum_3', index: 9, group: 'platinum', labelKo: '플래티넘 III', shortKo: '플래3', kanji: '玉', stars: 1, minRating: 2000, demoteBelow: 1975, color: '#0891b2', accentColor: '#67e8f9' },
-  { code: 'platinum_2', index: 10, group: 'platinum', labelKo: '플래티넘 II', shortKo: '플래2', kanji: '玉', stars: 2, minRating: 2100, demoteBelow: 2075, color: '#06b6d4', accentColor: '#a5f3fc' },
-  { code: 'platinum_1', index: 11, group: 'platinum', labelKo: '플래티넘 I', shortKo: '플래1', kanji: '玉', stars: 3, minRating: 2200, demoteBelow: 2175, color: '#0e7490', accentColor: '#cffafe' },
+  { code: 'platinum_3', index: 9, group: 'platinum', labelKo: '플래티넘 III', shortKo: '플래3', kanji: '玉', stars: 1, minRating: 2000, demoteBelow: 1950, color: '#0891b2', accentColor: '#67e8f9' },
+  { code: 'platinum_2', index: 10, group: 'platinum', labelKo: '플래티넘 II', shortKo: '플래2', kanji: '玉', stars: 2, minRating: 2100, demoteBelow: 2050, color: '#06b6d4', accentColor: '#a5f3fc' },
+  { code: 'platinum_1', index: 11, group: 'platinum', labelKo: '플래티넘 I', shortKo: '플래1', kanji: '玉', stars: 3, minRating: 2200, demoteBelow: 2150, color: '#0e7490', accentColor: '#cffafe' },
 
-  { code: 'diamond_3', index: 12, group: 'diamond', labelKo: '다이아 III', shortKo: '다이아3', kanji: '豪', stars: 1, minRating: 2300, demoteBelow: 2275, color: '#4f46e5', accentColor: '#a5b4fc' },
-  { code: 'diamond_2', index: 13, group: 'diamond', labelKo: '다이아 II', shortKo: '다이아2', kanji: '豪', stars: 2, minRating: 2400, demoteBelow: 2375, color: '#6366f1', accentColor: '#c7d2fe' },
-  { code: 'diamond_1', index: 14, group: 'diamond', labelKo: '다이아 I', shortKo: '다이아1', kanji: '豪', stars: 3, minRating: 2500, demoteBelow: 2475, color: '#4338ca', accentColor: '#e0e7ff' },
+  { code: 'diamond_3', index: 12, group: 'diamond', labelKo: '다이아 III', shortKo: '다이아3', kanji: '豪', stars: 1, minRating: 2300, demoteBelow: 2250, color: '#4f46e5', accentColor: '#a5b4fc' },
+  { code: 'diamond_2', index: 13, group: 'diamond', labelKo: '다이아 II', shortKo: '다이아2', kanji: '豪', stars: 2, minRating: 2400, demoteBelow: 2350, color: '#6366f1', accentColor: '#c7d2fe' },
+  { code: 'diamond_1', index: 14, group: 'diamond', labelKo: '다이아 I', shortKo: '다이아1', kanji: '豪', stars: 3, minRating: 2500, demoteBelow: 2450, color: '#4338ca', accentColor: '#e0e7ff' },
 
-  { code: 'master', index: 15, group: 'master', labelKo: '마스터', shortKo: '마스터', kanji: '傑', stars: 4, minRating: 2600, demoteBelow: 2575, color: '#9333ea', accentColor: '#e9d5ff' },
-  { code: 'grandmaster', index: 16, group: 'grandmaster', labelKo: '연주 (宴主)', shortKo: '연주', kanji: '宴', stars: 5, minRating: 2800, demoteBelow: 2760, color: '#dc2626', accentColor: '#fde047' },
+  { code: 'master', index: 15, group: 'master', labelKo: '마스터', shortKo: '마스터', kanji: '傑', stars: 4, minRating: 2600, demoteBelow: 2540, color: '#9333ea', accentColor: '#e9d5ff' },
+  { code: 'grandmaster', index: 16, group: 'grandmaster', labelKo: '연주 (宴主)', shortKo: '연주', kanji: '宴', stars: 5, minRating: 2800, demoteBelow: 2720, color: '#dc2626', accentColor: '#fde047' },
 ] as const;
 
 export const TIER_MAP = new Map<TierCode, TierDefinition>(
@@ -166,7 +176,7 @@ export function tierForRatingRaw(rating: number): TierDefinition {
 }
 
 /**
- * Compute updated tier applying 25R (40R for Grandmaster) demotion hysteresis shield.
+ * Compute updated tier applying 50R (60R Master / 80R Grandmaster) demotion hysteresis shield.
  * - Promotes immediately when `newRating >= nextTier.minRating`.
  * - Demotes only when `newRating < currentTier.demoteBelow`.
  */
@@ -224,7 +234,8 @@ export function renderTierEmblemSvg(tierCode: string | undefined | null, size = 
       : `<polygon points="32,45.5 38.5,52.5 32,59.5 25.5,52.5" fill="#170d2e" stroke="${t.accentColor}" stroke-width="1.4"/>
          <polygon points="32,49 35,52.5 32,56 29,52.5" fill="${t.accentColor}"/>`;
 
-  return `<svg class="mp-tier-emblem" width="${size}" height="${size}" viewBox="0 0 64 64" aria-label="${t.labelKo}">
+  return `<svg class="mp-tier-emblem" data-tier-code="${t.code}" width="${size}" height="${size}" viewBox="0 0 64 64" role="button" aria-label="${t.labelKo} · 등급 기준표 보기">
+    <title>${t.labelKo} · 클릭해 등급 기준표 보기</title>
     <defs>
       <linearGradient id="tg-${t.code}" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0%" stop-color="${t.accentColor}"/>

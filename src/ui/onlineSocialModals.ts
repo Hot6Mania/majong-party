@@ -11,7 +11,14 @@ import {
   type SpectateMatchSummary,
 } from '../online/protocol.ts';
 import { renderRippleIcon } from '../online/rippleIcons.ts';
-import { CURRENT_SEASON, computeTierProgress, getTierByCode, renderTierEmblemSvg } from '../online/tierMeta.ts';
+import {
+  CURRENT_SEASON,
+  TIER_GROUP_LANTERN_COUNTS,
+  TIER_LADDER,
+  computeTierProgress,
+  getTierByCode,
+  renderTierEmblemSvg,
+} from '../online/tierMeta.ts';
 import { CHARACTER_VOICES, playAudio } from '../render/playAudio.ts';
 import { bindProfileIconPicker, renderProfileIconPickerHtml } from './avatarPickerUi.ts';
 
@@ -48,6 +55,103 @@ function mountModal(id: string, html: string): HTMLElement {
   document.body.appendChild(wrap);
   wrap.querySelector('[data-close-modal]')?.addEventListener('click', () => wrap.remove());
   return wrap;
+}
+
+/**
+ * Tier Ladder Modal (`등급 기준표 & 강등 완충 시스템`):
+ * Opens immediately when clicking ANY rank emblem (`.mp-tier-emblem`) or rank badge across the app!
+ */
+export function openTierLadderModal(opts?: {
+  highlightTierCode?: string | null;
+  myTierCode?: string | null;
+  onGoRules?: () => void;
+}): void {
+  const myTierCode = opts?.myTierCode ?? onlineClient.getState().user?.tierCode ?? null;
+  const focusCode = opts?.highlightTierCode ?? null;
+
+  const modal = mountModal(
+    'mp-tier-ladder-modal',
+    `<div class="mp-modal mp-online-modal is-wide is-ripple-modal mp-tier-ladder-modal">
+      <div class="mp-modal-head">
+        <h3>${renderRippleIcon('shield', 18)} 등급 기준표 &amp; 강등 완충 시스템</h3>
+        <button type="button" class="mp-icon-btn" data-close-modal aria-label="닫기">×</button>
+      </div>
+      <div class="mp-modal-body">
+        <div class="ol-rule-sec-head" style="margin-bottom:8px">
+          <span class="mp-pill">승급 즉시 반영 · 강등 50R 완충 (마스터 60R · 연주 80R)</span>
+          <span class="mp-pill">${esc(CURRENT_SEASON.fullLabelKo)}</span>
+        </div>
+        <p class="mp-sub" style="margin:0 0 12px">승급 기준 레이팅에 도달하면 즉시 승급하며, 승급 직후 1~2판 패배로 바로 떨어지지 않도록 <b>50 R(마스터 60 R · 연주 80 R) 강등 보호 구간</b>이 적용됩니다. 또한 등급이 오를수록 온라인 로비 연못에 떠다니는 <b>유등(灯籠)</b>이 브론즈 4개에서 연주 10개까지 하나씩 늘어납니다.</p>
+        <div class="ol-tier-grid">
+          ${TIER_LADDER.slice()
+            .reverse()
+            .map((t) => {
+              const isMine = t.code === myTierCode;
+              const isClicked = Boolean(focusCode && t.code === focusCode && !isMine);
+              const demoteTxt = t.demoteBelow < 0 ? '강등 없음' : `${t.demoteBelow} R 미만 시 강등`;
+              const lanternCnt = TIER_GROUP_LANTERN_COUNTS[t.group] ?? 4;
+              return `<div class="ol-tier-row-card ${isMine ? 'is-mine' : ''}${isClicked ? ' is-focus-tier' : ''}">
+                <div class="otrc-emblem">${renderTierEmblemSvg(t.code, 34)}</div>
+                <div class="otrc-body">
+                  <div class="otrc-top">
+                    <strong style="color:${t.accentColor}">${esc(t.labelKo)}</strong>
+                    ${isMine ? '<span class="mp-pill is-ok">내 등급</span>' : isClicked ? '<span class="mp-pill">선택 등급</span>' : ''}
+                  </div>
+                  <div class="otrc-meta">
+                    <span>승급 <b>${t.minRating === 0 ? '시작' : `${t.minRating} R+`}</b> · 유등 ${lanternCnt}개</span>
+                    <small>${demoteTxt}</small>
+                  </div>
+                </div>
+              </div>`;
+            })
+            .join('')}
+        </div>
+      </div>
+      <div class="mp-modal-foot">
+        <button type="button" class="mp-btn mp-btn-sm" id="tl-go-rules-btn">${renderRippleIcon('shield', 13)} 규칙 · 레이팅 전체 안내</button>
+        <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-close-modal>닫기</button>
+      </div>
+    </div>`,
+  );
+
+  modal.querySelector('#tl-go-rules-btn')?.addEventListener('click', () => {
+    modal.remove();
+    if (opts?.onGoRules) {
+      opts.onGoRules();
+    } else if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mp-open-online-rules'));
+    }
+  });
+}
+
+let tierDelegateInstalled = false;
+
+/**
+ * Install one global click delegate so clicking ANY rank emblem (`.mp-tier-emblem`)
+ * or `[data-open-tier-ladder]` badge immediately pops open the 등급 기준표 modal!
+ */
+export function installTierEmblemClickDelegate(): void {
+  if (tierDelegateInstalled || typeof document === 'undefined') return;
+  tierDelegateInstalled = true;
+  document.addEventListener(
+    'click',
+    (ev) => {
+      const target = ev.target as Element | null;
+      if (!target || typeof target.closest !== 'function') return;
+      const hit = target.closest('.mp-tier-emblem, [data-open-tier-ladder]') as HTMLElement | null;
+      if (!hit) return;
+      // Ignore emblems inside the tier ladder grid itself
+      if (hit.closest('.ol-tier-grid')) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const tierCode = hit.getAttribute('data-tier-code') || null;
+      openTierLadderModal({
+        highlightTierCode: tierCode,
+        myTierCode: onlineClient.getState().user?.tierCode ?? null,
+      });
+    },
+    true,
+  );
 }
 
 /** 1. Player Report Modal (`신고하기`) */

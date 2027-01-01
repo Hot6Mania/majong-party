@@ -362,7 +362,7 @@ export class OnlineDatabase {
   getUserStatsResponse(userId: string): OnlinePlayerStatsResponse | null {
     const u = this.db
       .prepare(`
-        SELECT id, nickname, nickname_tag, tier_code, rating, peak_rating, friend_code
+        SELECT id, nickname, nickname_tag, tier_code, rating, peak_rating, friend_code, avatar_icon_id, avatar_voice_id
         FROM users
         WHERE id = ?
       `)
@@ -375,6 +375,8 @@ export class OnlineDatabase {
           rating: number;
           peak_rating: number;
           friend_code: string;
+          avatar_icon_id?: string;
+          avatar_voice_id?: string;
         }
       | undefined;
     if (!u) return null;
@@ -438,6 +440,38 @@ export class OnlineDatabase {
       buckets[mode][len] = b;
     }
 
+    const histRows = this.db
+      .prepare(`
+        SELECT mp.match_id, m.match_length, mp.rating_before, mp.rating_after, mp.rating_delta, mp.placement, COALESCE(m.finished_at, m.started_at) AS finished_at
+        FROM match_players mp
+        JOIN matches m ON m.id = mp.match_id
+        WHERE mp.user_id = ? AND m.mode = 'ranked' AND m.status = 'finished' AND mp.rating_after IS NOT NULL
+        ORDER BY COALESCE(m.finished_at, m.started_at) DESC
+        LIMIT 40
+      `)
+      .all(userId) as Array<{
+      match_id: string;
+      match_length: string;
+      rating_before: number | null;
+      rating_after: number;
+      rating_delta: number | null;
+      placement: number | null;
+      finished_at: number | null;
+    }>;
+
+    const ratingHistory = histRows
+      .slice()
+      .reverse()
+      .map((hr) => ({
+        matchId: hr.match_id,
+        matchLength: toStatsMatchLength(hr.match_length),
+        ratingBefore: Number(hr.rating_before ?? hr.rating_after),
+        ratingAfter: Number(hr.rating_after),
+        delta: Number(hr.rating_delta ?? 0),
+        placement: Math.max(1, Math.min(4, Number(hr.placement ?? 2))),
+        finishedAt: Number(hr.finished_at ?? 0),
+      }));
+
     return {
       profile: {
         userId: u.id,
@@ -448,8 +482,11 @@ export class OnlineDatabase {
         peakRating: u.peak_rating,
         friendCode: u.friend_code,
         seasonLabel: CURRENT_SEASON.labelKo,
+        avatarIconId: u.avatar_icon_id || '',
+        avatarVoiceId: u.avatar_voice_id || 'zundamon',
       },
       buckets,
+      ratingHistory,
     };
   }
 

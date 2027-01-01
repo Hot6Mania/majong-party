@@ -11,16 +11,19 @@
 import type { MatchLength } from '../mcr/mcrGame.ts';
 import { YAKU_CATALOG, Yaku } from '../mcr/yakuCatalog.ts';
 import { onlineClient } from '../online/onlineClient.ts';
+import { resolveProfileIconUrl } from '../online/protocol.ts';
 import {
   computeDerivedMcrStats,
   mergeStatsBuckets,
   toStatsMatchLength,
   type OnlinePlayerStatsResponse,
+  type OnlineRatingHistoryPoint,
   type StatsMatchLength,
   type UserModeStatsBucket,
 } from '../online/statsTypes.ts';
-import { getTierByCode, renderTierEmblemSvg, type TierCode } from '../online/tierMeta.ts';
+import { TIER_LADDER, getTierByCode, renderTierEmblemSvg, type TierCode } from '../online/tierMeta.ts';
 import type { OnlineMatchMode } from '../session/types.ts';
+import { installTierEmblemClickDelegate } from './onlineSocialModals.ts';
 
 export type StatsLengthFilter = 'all' | StatsMatchLength;
 export type StatsSubTab = 'basic' | 'extra' | 'yaku';
@@ -114,6 +117,217 @@ function modeTotalGames(stats: OnlinePlayerStatsResponse, mode: OnlineMatchMode)
 }
 
 /**
+ * Clean lacquer-and-gold SVG rating trajectory polyline chart (`레이팅 추이 꺾은선 그래프`).
+ * Shown both in the full stats panel / in-game stats modal AND as a compact sparkline in the seat popover.
+ */
+function renderRatingLineChartHtml(
+  stats: OnlinePlayerStatsResponse,
+  opts?: { compact?: boolean; lengthFilter?: StatsLengthFilter },
+): string {
+  const rawHist: OnlineRatingHistoryPoint[] = stats.ratingHistory ?? [];
+  const filteredHist =
+    opts?.lengthFilter && opts.lengthFilter !== 'all'
+      ? rawHist.filter((p) => p.matchLength === opts.lengthFilter)
+      : rawHist;
+  const hist = filteredHist.length > 0 ? filteredHist : rawHist;
+  const isCompact = Boolean(opts?.compact);
+
+  const W = isCompact ? 260 : 640;
+  const H = isCompact ? 76 : 168;
+  const padL = isCompact ? 34 : 48;
+  const padR = isCompact ? 10 : 18;
+  const padT = isCompact ? 10 : 16;
+  const padB = isCompact ? 14 : 24;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  // Build plotted rating sequence: include initial ratingBefore of first match as starting anchor
+  const points: Array<{
+    rating: number;
+    delta?: number;
+    placement?: number;
+    length?: StatsMatchLength;
+    label: string;
+  }> = [];
+
+  if (hist.length > 0) {
+    points.push({
+      rating: hist[0].ratingBefore,
+      label: `시작 ${hist[0].ratingBefore} R`,
+    });
+    hist.forEach((h, idx) => {
+      const sign = h.delta > 0 ? `+${h.delta}` : String(h.delta);
+      const lenKo = LENGTH_LABELS[h.matchLength];
+      points.push({
+        rating: h.ratingAfter,
+        delta: h.delta,
+        placement: h.placement,
+        length: h.matchLength,
+        label: `${idx + 1}전 · ${lenKo} · ${h.placement}위 · ${h.ratingAfter} R (${sign})`,
+      });
+    });
+  } else {
+    points.push({ rating: stats.profile.rating, label: `현재 ${stats.profile.rating} R` });
+  }
+
+  const ratings = points.map((p) => p.rating);
+  let minR = Math.min(...ratings);
+  let maxR = Math.max(...ratings);
+  const spread = Math.max(40, maxR - minR);
+  const padY = Math.max(18, Math.round(spread * 0.22));
+  minR = Math.floor((minR - padY) / 10) * 10;
+  maxR = Math.ceil((maxR + padY) / 10) * 10;
+  if (maxR - minR < 60) {
+    minR -= 20;
+    maxR += 20;
+  }
+
+  const xAt = (i: number) =>
+    points.length <= 1 ? padL + plotW * 0.5 : padL + (i / (points.length - 1)) * plotW;
+  const yAt = (r: number) => padT + (1 - (r - minR) / Math.max(1, maxR - minR)) * plotH;
+
+  const coords = points.map((p, i) => ({ x: xAt(i), y: yAt(p.rating), ...p }));
+  const polyPoints = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+  const areaPath =
+    coords.length >= 2
+      ? `M ${coords[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} ` +
+        coords.map((c) => `L ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ') +
+        ` L ${coords[coords.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`
+      : '';
+
+  // Y-axis guide ticks (3 ticks for compact, 4 for full)
+  const tickCount = isCompact ? 3 : 4;
+  const gridHtml = Array.from({ length: tickCount }, (_, i) => {
+    const frac = i / (tickCount - 1);
+    const val = Math.round((minR + (maxR - minR) * (1 - frac)) / 5) * 5;
+    const y = yAt(val);
+    return `
+      <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" class="oms-rc-grid" />
+      <text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" class="oms-rc-axis">${val}</text>
+    `;
+  }).join('');
+
+  // Optional tier promotion threshold dashed guide inside visible Y-range
+  const tierGuidesHtml = !isCompact
+    ? TIER_LADDER.filter((t) => t.minRating > minR + 8 && t.minRating < maxR - 8)
+        .slice(0, 2)
+        .map((t) => {
+          const y = yAt(t.minRating);
+          return `
+            <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" class="oms-rc-tier-line" stroke="${t.accentColor}" />
+            <text x="${W - padR - 4}" y="${(y - 4).toFixed(1)}" text-anchor="end" class="oms-rc-tier-lbl" fill="${t.accentColor}">${esc(t.labelKo)} ${t.minRating}R</text>
+          `;
+        })
+        .join('')
+    : '';
+
+  const nodeColor = (placement?: number): string => {
+    if (placement === 1) return '#f5c768';
+    if (placement === 2) return '#6ee7b7';
+    if (placement === 3) return '#cbd5e1';
+    if (placement === 4) return '#f87171';
+    return '#e6c88a';
+  };
+
+  const dotsHtml = coords
+    .map((c, idx) => {
+      const isLast = idx === coords.length - 1;
+      const r = isCompact ? (isLast ? 3.1 : 2) : isLast ? 4.4 : coords.length > 22 ? 2.6 : 3.3;
+      const fill = nodeColor(c.placement);
+      return `
+        ${isLast ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${(r + 4.5).toFixed(1)}" class="oms-rc-halo" />` : ''}
+        <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${r}" fill="${fill}" class="oms-rc-dot ${isLast ? 'is-last' : ''}">
+          <title>${esc(c.label)}</title>
+        </circle>
+      `;
+    })
+    .join('');
+
+  const netDelta =
+    hist.length > 0 ? hist[hist.length - 1].ratingAfter - hist[0].ratingBefore : 0;
+  const netTxt =
+    hist.length > 0
+      ? `${netDelta > 0 ? `+${netDelta}` : netDelta} R`
+      : '기록 대기';
+  const netCls = netDelta > 0 ? 'is-pos' : netDelta < 0 ? 'is-neg' : '';
+  const gradId = `oms-rc-fill-${isCompact ? 's' : 'f'}`;
+
+  if (isCompact) {
+    return `
+      <div class="spop-rc-card">
+        <div class="spop-rc-head">
+          <span>레이팅 추이${hist.length > 0 ? ` (${hist.length}전)` : ''}</span>
+          <b class="spop-rc-delta ${netCls}">${stats.profile.rating}R · ${netTxt}</b>
+        </div>
+        ${
+          hist.length === 0
+            ? `<div class="spop-rc-empty">단위전 완료 후 꺾은선 그래프가 표시돼요</div>`
+            : `<svg class="oms-rc-svg is-compact" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="최근 단위전 레이팅 추이 꺾은선 그래프">
+                <defs>
+                  <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#e6c88a" stop-opacity="0.32" />
+                    <stop offset="100%" stop-color="#e6c88a" stop-opacity="0.01" />
+                  </linearGradient>
+                </defs>
+                ${gridHtml}
+                ${areaPath ? `<path d="${areaPath}" fill="url(#${gradId})" />` : ''}
+                ${coords.length >= 2 ? `<polyline points="${polyPoints}" class="oms-rc-line" />` : ''}
+                ${dotsHtml}
+              </svg>`
+        }
+      </div>
+    `;
+  }
+
+  return `
+    <div class="oms-chart-card">
+      <span class="osp-corner tl" aria-hidden="true"></span>
+      <span class="osp-corner tr" aria-hidden="true"></span>
+      <span class="osp-corner bl" aria-hidden="true"></span>
+      <span class="osp-corner br" aria-hidden="true"></span>
+      <div class="oms-rc-head">
+        <div class="oms-rc-title-grp">
+          <span class="oms-rc-title">레이팅 추이</span>
+          <span class="oms-rc-sub">${hist.length > 0 ? `최근 단위전 ${hist.length}국` : '단위전 기록 대기'}</span>
+        </div>
+        <div class="oms-rc-kpis">
+          <span class="oms-rc-cur">${stats.profile.rating} <small>R</small></span>
+          <span class="oms-rc-delta ${netCls}">${netTxt}</span>
+          <span class="oms-rc-peak">최고 <b>${stats.profile.peakRating}R</b></span>
+        </div>
+      </div>
+      ${
+        hist.length === 0
+          ? `<div class="oms-rc-empty">첫 단위전을 마치면 최근 대국 레이팅 변화가 꺾은선 그래프로 기록돼요.</div>`
+          : `<div class="oms-rc-plot">
+              <svg class="oms-rc-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="단위전 레이팅 추이 꺾은선 그래프">
+                <defs>
+                  <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#e6c88a" stop-opacity="0.28" />
+                    <stop offset="100%" stop-color="#e6c88a" stop-opacity="0.01" />
+                  </linearGradient>
+                </defs>
+                ${gridHtml}
+                ${tierGuidesHtml}
+                ${areaPath ? `<path d="${areaPath}" fill="url(#${gradId})" />` : ''}
+                ${coords.length >= 2 ? `<polyline points="${polyPoints}" class="oms-rc-line" />` : ''}
+                ${dotsHtml}
+                <text x="${padL}" y="${H - 5}" text-anchor="start" class="oms-rc-axis">이전</text>
+                <text x="${W - padR}" y="${H - 5}" text-anchor="end" class="oms-rc-axis">최근 (${hist.length}전)</text>
+              </svg>
+              <div class="oms-rc-legend">
+                <span><i style="background:#f5c768"></i>1위</span>
+                <span><i style="background:#6ee7b7"></i>2위</span>
+                <span><i style="background:#cbd5e1"></i>3위</span>
+                <span><i style="background:#f87171"></i>4위</span>
+              </div>
+            </div>`
+      }
+    </div>
+  `;
+}
+
+/**
  * Full 3-column MCR Stats Panel HTML (Mahjong Soul + Amae-Koromo hybrid).
  */
 export function renderOnlineStatsPanelHtml(
@@ -162,11 +376,15 @@ export function renderOnlineStatsPanelHtml(
   let bodyHtml = '';
   if (state.subTab === 'basic') {
     const hasSamples = bucket.games > 0 || bucket.rounds > 0;
+    const ratingChartHtml =
+      state.mode === 'ranked'
+        ? renderRatingLineChartHtml(stats, { lengthFilter: state.length })
+        : '';
     bodyHtml = `
       <div class="oms-strip-bar">
         <div class="oms-strip-item">
           <span>현재 단위</span>
-          <b style="color:${tier.accentColor}">${esc(tier.labelKo)} · ${stats.profile.rating}R</b>
+          <b style="color:${tier.accentColor}" data-open-tier-ladder="1" data-tier-code="${esc(tier.code)}" title="클릭해 등급 기준표 보기">${esc(tier.labelKo)} · ${stats.profile.rating}R</b>
         </div>
         <div class="oms-strip-item">
           <span>최고 레이팅</span>
@@ -181,6 +399,8 @@ export function renderOnlineStatsPanelHtml(
           <b>${d.avgFlowerPerRound !== null ? `${d.avgFlowerPerRound.toFixed(2)}장` : '-'}</b>
         </div>
       </div>
+
+      ${ratingChartHtml}
 
       <div class="oms-banner-head">
         <span class="oms-banner-title">${MODE_LABELS[state.mode]} · ${LENGTH_LABELS[state.length]}</span>
@@ -315,11 +535,20 @@ export function renderOnlineStatsPanelHtml(
   const profileHeaderHtml = opts?.hideProfileHeader
     ? ''
     : `<div class="oms-prof-head">
+        <span class="osp-corner tl" aria-hidden="true"></span>
+        <span class="osp-corner tr" aria-hidden="true"></span>
+        <span class="osp-corner bl" aria-hidden="true"></span>
+        <span class="osp-corner br" aria-hidden="true"></span>
+        ${
+          stats.profile.avatarIconId !== undefined || stats.profile.avatarVoiceId
+            ? `<div class="oms-prof-avatar"><img src="${esc(resolveProfileIconUrl(stats.profile.avatarIconId, stats.profile.avatarVoiceId))}" alt="" draggable="false" /></div>`
+            : ''
+        }
         <div class="oms-prof-emblem">${renderTierEmblemSvg(stats.profile.tierCode as TierCode, 46)}</div>
         <div class="oms-prof-info">
           <div class="oms-prof-name">
             <strong>${esc(stats.profile.nickname)}</strong><span>#${esc(stats.profile.nicknameTag)}</span>
-            <span class="mp-pill" style="border-color:${tier.color}">${esc(tier.labelKo)}</span>
+            <span class="oms-tier-seal" data-open-tier-ladder="1" data-tier-code="${esc(tier.code)}" style="--tier-col:${tier.accentColor}" title="클릭해 등급 기준표 보기">${esc(tier.labelKo)}</span>
           </div>
           <div class="oms-prof-sub">
             <b>${stats.profile.rating} R</b> · 최고 ${stats.profile.peakRating} R · ${esc(stats.profile.seasonLabel)}
@@ -426,7 +655,8 @@ export function renderSeatMiniStatsHtml(
               <div><span>평균 화료</span><b class="is-gold">${d.avgHuFan !== null ? `${d.avgHuFan.toFixed(1)}점` : '-'}</b></div>
             </div>`
       }
-      <button type="button" class="mp-btn mp-btn-xs spop-open-full-stats" id="spop-open-full-stats">상세 스탯 · 역 달성 보기</button>
+      ${mode === 'ranked' ? renderRatingLineChartHtml(stats, { compact: true, lengthFilter: length }) : ''}
+      <button type="button" class="mp-btn mp-btn-xs spop-open-full-stats" id="spop-open-full-stats">상세 스탯 · 레이팅 그래프 · 역 달성</button>
     </div>
   `;
 }
@@ -442,6 +672,7 @@ export function openOnlineStatsModal(opts: {
   initialLength?: MatchLength | 'all';
   initialStats?: OnlinePlayerStatsResponse | null;
 }): void {
+  installTierEmblemClickDelegate();
   document.getElementById('mp-online-stats-modal')?.remove();
 
   const overlay = document.createElement('div');

@@ -55,6 +55,7 @@ import {
   CALIBRATED_AI_MODELS,
   CURRENT_SEASON,
   INITIAL_RATING,
+  TIER_GROUP_LANTERN_COUNTS,
   TIER_LADDER,
   computeTierProgress,
   getCalibratedAiMeta,
@@ -62,6 +63,7 @@ import {
   renderTierEmblemSvg,
   tierForRatingRaw,
 } from '../online/tierMeta.ts';
+import { installTierEmblemClickDelegate } from './onlineSocialModals.ts';
 import { CHARACTER_VOICES, playAudio } from '../render/playAudio.ts';
 import type { OnlineMatchMode } from '../session/types.ts';
 
@@ -100,16 +102,6 @@ export type OnlineLobbyScene =
   | 'rank'
   | 'profile'
   | 'settings';
-
-const TIER_GROUP_LANTERN_COUNTS: Record<string, number> = {
-  bronze: 4,
-  silver: 5,
-  gold: 6,
-  platinum: 7,
-  diamond: 8,
-  master: 9,
-  grandmaster: 10,
-};
 
 function lanternCountForTierCode(tierCode?: string | null): number {
   const t = getTierByCode(tierCode);
@@ -153,6 +145,7 @@ export class OnlineLobbyController {
   private unsubState: (() => void) | null = null;
   private unsubMsg: (() => void) | null = null;
   private onNativeDiscordAuth: ((ev: Event) => void) | null = null;
+  private onOpenRulesEvent: (() => void) | null = null;
   private clockTimer: ReturnType<typeof setInterval> | null = null;
 
   private clientState: OnlineClientState = onlineClient.getState();
@@ -289,6 +282,11 @@ export class OnlineLobbyController {
       }
     };
     window.addEventListener('mp-discord-auth-complete', this.onNativeDiscordAuth);
+    installTierEmblemClickDelegate();
+    this.onOpenRulesEvent = () => {
+      void this.navigateScene('rules');
+    };
+    window.addEventListener('mp-open-online-rules', this.onOpenRulesEvent);
     this.clockTimer = setInterval(() => this.tickDynamicTimers(), 500);
 
     void this.bootstrap(opts?.initialRoomCode);
@@ -714,7 +712,7 @@ export class OnlineLobbyController {
             <span class="osp-corner br" aria-hidden="true"></span>
             <div class="oss-head">
               <span class="ol-seal-tag">${esc(CURRENT_SEASON.fullLabelKo)}</span>
-              <span class="oss-tier-badge" style="--tier-col:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
+              <span class="oss-tier-badge" data-open-tier-ladder="1" data-tier-code="${esc(user.tierCode)}" title="클릭해 등급 기준표 보기" style="--tier-col:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
               <b class="oss-rating">${user.rating} <small>R</small></b>
             </div>
             <div class="op-progress-bar is-ink"><span style="width:${prog.progressPct}%;background:linear-gradient(90deg, ${prog.tier.accentColor}, #f3ebd8)"></span></div>
@@ -985,10 +983,10 @@ export class OnlineLobbyController {
 
           <section class="ol-rule-card is-wide">
             <div class="ol-rule-sec-head">
-              <h4>6. 등급(티어) 기준표 &amp; 강등 완충 시스템</h4>
-              <span class="mp-pill">승급 즉시 반영 · 강등 25R 완충 (연주 40R)</span>
+              <h4>6. 등급 기준표 &amp; 강등 완충 시스템</h4>
+              <span class="mp-pill">승급 즉시 반영 · 강등 50R 완충 (마스터 60R · 연주 80R)</span>
             </div>
-            <p class="mp-sub" style="margin:0 0 10px">승급 기준 레이팅에 도달하면 즉시 승급하며, 승급 직후 1~2판 패배로 바로 떨어지지 않도록 <b>25 R(연주 40 R) 강등 보호 구간</b>이 적용됩니다. 또한 등급이 오를수록 온라인 로비 연못에 떠다니는 <b>유등(灯籠)</b>이 브론즈 4개에서 연주 10개까지 하나씩 늘어납니다.</p>
+            <p class="mp-sub" style="margin:0 0 10px">승급 기준 레이팅에 도달하면 즉시 승급하며, 승급 직후 1~2판 패배로 바로 떨어지지 않도록 <b>50 R(마스터 60 R · 연주 80 R) 강등 보호 구간</b>이 적용됩니다. 또한 등급이 오를수록 온라인 로비 연못에 떠다니는 <b>유등(灯籠)</b>이 브론즈 4개에서 연주 10개까지 하나씩 늘어납니다.</p>
             <div class="ol-tier-grid">
               ${TIER_LADDER.slice()
                 .reverse()
@@ -1963,7 +1961,7 @@ export class OnlineLobbyController {
                     <div class="ol-prof-text">
                       <div class="ol-prof-top">
                         <span class="ol-season-chip">${esc(CURRENT_SEASON.labelKo)}</span>
-                        <span class="ol-tier-pill" style="--tier-col:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
+                        <span class="ol-tier-pill" data-open-tier-ladder="1" data-tier-code="${esc(user.tierCode)}" title="클릭해 등급 기준표 보기" style="--tier-col:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
                         <span class="ol-rating-val">${user.rating} R</span>
                       </div>
                       <div class="ol-prof-nick">${esc(user.nickname)}<small>#${esc(user.nicknameTag)}</small></div>
@@ -2696,6 +2694,10 @@ export class OnlineLobbyController {
     if (this.onNativeDiscordAuth) {
       window.removeEventListener('mp-discord-auth-complete', this.onNativeDiscordAuth);
       this.onNativeDiscordAuth = null;
+    }
+    if (this.onOpenRulesEvent) {
+      window.removeEventListener('mp-open-online-rules', this.onOpenRulesEvent);
+      this.onOpenRulesEvent = null;
     }
     this.tcRangePicker?.dispose();
     this.tcRangePicker = null;

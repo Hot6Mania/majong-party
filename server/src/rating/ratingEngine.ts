@@ -10,7 +10,7 @@
  *  - 2-minute consent AI-fill attenuation (`1.0 / 0.70 / 0.45 / 0.25`) + `2000 R` cap
  *    so bot-assisted matches can never be farmed to top tiers.
  *  - Abandonment / chronic disconnect penalty (`-15 R` to offender only).
- *  - 25R (40R for GM) demotion shield hysteresis via `resolveNextTier`.
+ *  - 50R (60R Master / 80R GM) demotion shield hysteresis via `resolveNextTier`.
  */
 
 import type { MatchLength } from '../../../src/mcr/mcrGame.ts';

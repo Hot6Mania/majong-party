@@ -202,10 +202,14 @@ describe('Phase 1: Rating & Tier Engine (일장전 원칙 · 길이별 차등 ·
     expect(res[3].delta).toBeLessThanOrEqual(-ABANDON_PENALTY_RATING - 15);
     expect(res[3].abandoned).toBe(true);
 
-    // 25R hysteresis: gold_3 (min 1700, demoteBelow 1675) stays gold_3 at 1680, demotes at 1674
+    // 50R hysteresis (60R Master / 80R GM): gold_3 (min 1700, demoteBelow 1650) stays gold_3 at 1650, demotes at 1649
     expect(resolveNextTier('gold_3', 1680).code).toBe('gold_3');
-    expect(resolveNextTier('gold_3', 1674).code).toBe('silver_1');
+    expect(resolveNextTier('gold_3', 1650).code).toBe('gold_3');
+    expect(resolveNextTier('gold_3', 1649).code).toBe('silver_1');
     expect(resolveNextTier('gold_3', 1800).code).toBe('gold_2');
+    // Grandmaster 80R cushion (min 2800, demoteBelow 2720)
+    expect(resolveNextTier('grandmaster', 2725).code).toBe('grandmaster');
+    expect(resolveNextTier('grandmaster', 2719).code).toBe('master');
     expect(computePlacements([50, 50, 10, -110])).toEqual([1, 1, 3, 4]);
   });
 });
