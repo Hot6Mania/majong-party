@@ -1578,6 +1578,7 @@ export class OnlinePartyServer {
           nickname: body.nickname,
           avatarVoiceId: body.avatarVoiceId,
           avatarIconId: body.avatarIconId,
+          bio: body.bio,
           titleId: body.titleId,
         });
         this.sendJson(req, res, r.ok ? 200 : 400, r);
@@ -1650,7 +1651,7 @@ export class OnlinePartyServer {
           url.pathname.slice('/api/users/'.length, -'/guestbook'.length),
         );
         const body = await this.readJsonBody(req);
-        const r = this.social.postGuestbookMessage(ownerId, user.id, body.message);
+        const r = this.social.postGuestbookMessage(ownerId, user.id, body.message, body.stampId);
         if (r.ok && ownerId !== user.id) {
           this.sendToUser(ownerId, {
             type: 'friends_updated',

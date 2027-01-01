@@ -6,6 +6,7 @@
 import { MATCH_LENGTH_LABELS } from '../mcr/mcrGame.ts';
 import { onlineClient } from '../online/onlineClient.ts';
 import {
+  ONLINE_STAMPS,
   resolveProfileIconUrl,
   type FriendProfileDetailResponse,
   type OnlinePaipuDetailResponse,
@@ -156,6 +157,10 @@ export async function openFriendProfileModal(opts: {
   let profile: FriendProfileDetailResponse | null = null;
   let submitting = false;
   let errText = '';
+  let selectedStampId = '';
+  let pickerOpen = false;
+  let draftText = '';
+  const quickEmojis = ['🀄', '🎴', '👑', '🔥', '🎉', '👍', '😭', '🤔', '✨'];
 
   const presLabel = (p: FriendProfileDetailResponse['presence']): string => {
     if (p === 'in_match') return '<span class="of-dot is-match"></span> 대국 중';
@@ -243,6 +248,7 @@ export async function openFriendProfileModal(opts: {
             <span>평균 MP <b>${p.rankedGames > 0 ? p.avgTablePoints.toFixed(2) : '-'}</b></span>
             <span>1·2·3·4위 <b>${p.rankCounts.join('/')}</b></span>
           </div>
+          ${p.bio ? `<div class="fp-bio-quote">“${esc(p.bio)}”</div>` : ''}
         </div>
       </div>
 
@@ -269,9 +275,33 @@ export async function openFriendProfileModal(opts: {
         </div>
         ${
           canWriteGb
-            ? `<div class="fp-gb-form">
-                <input id="fp-gb-input" class="mp-input" maxlength="160" placeholder="방명록 메시지 입력…" />
-                <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="fp-gb-submit" ${submitting ? 'disabled' : ''}>남기기</button>
+            ? `<div class="fp-gb-form-wrap">
+                <div class="fp-gb-form">
+                  <input id="fp-gb-input" class="mp-input" maxlength="160" value="${esc(draftText)}" placeholder="방명록 메시지 입력 (또는 스탬프만 전송)…" />
+                  <button type="button" class="mp-btn mp-btn-sm ${pickerOpen ? 'is-on' : ''}" id="fp-gb-emo-toggle" title="이모티콘 · 스탬프">😊 스탬프</button>
+                  <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="fp-gb-submit" ${submitting ? 'disabled' : ''}>남기기</button>
+                </div>
+                ${
+                  selectedStampId
+                    ? `<div class="mui-gb-sel-stamp">
+                        <img src="${esc(resolveProfileIconUrl(selectedStampId, ''))}" alt="" />
+                        <span>스탬프 첨부됨</span>
+                        <button type="button" id="fp-gb-clear-stamp">✕ 해제</button>
+                      </div>`
+                    : ''
+                }
+                <div class="mui-gb-picker ${pickerOpen ? 'is-open' : ''}">
+                  <div class="mui-gb-emoji-row">
+                    ${quickEmojis.map((em) => `<button type="button" class="mui-gb-emo-btn" data-fp-emo="${em}">${em}</button>`).join('')}
+                  </div>
+                  <div class="mui-gb-stamp-grid">
+                    ${ONLINE_STAMPS.map(
+                      (st) => `<button type="button" class="mui-gb-stamp-btn ${selectedStampId === st.id ? 'is-active' : ''}" data-fp-stamp="${st.id}" title="${esc(st.label)}">
+                        <img src="${st.img}" alt="${esc(st.label)}" draggable="false" />
+                      </button>`,
+                    ).join('')}
+                  </div>
+                </div>
               </div>`
             : ''
         }
@@ -294,7 +324,8 @@ export async function openFriendProfileModal(opts: {
                           <time>${fmtDate(g.createdAt)}</time>
                           ${canDel ? `<button type="button" class="fp-gb-del" data-gb-del="${g.id}" title="삭제">삭제</button>` : ''}
                         </div>
-                        <div class="fp-gb-msg">${esc(g.message)}</div>
+                        ${g.stampId ? `<img src="${esc(resolveProfileIconUrl(g.stampId, ''))}" alt="" class="mui-gb-msg-stamp" draggable="false" />` : ''}
+                        ${g.message ? `<div class="fp-gb-msg">${esc(g.message)}</div>` : ''}
                       </div>
                     </div>`;
                   })
@@ -345,13 +376,17 @@ export async function openFriendProfileModal(opts: {
     const submitGb = async () => {
       const inp = body.querySelector<HTMLInputElement>('#fp-gb-input');
       const txt = inp?.value.trim() || '';
-      if (!txt || submitting) return;
+      if ((!txt && !selectedStampId) || submitting) return;
       submitting = true;
       errText = '';
+      draftText = txt;
       renderContent();
-      const r = await onlineClient.postGuestbook(p.userId, txt);
+      const r = await onlineClient.postGuestbook(p.userId, txt, selectedStampId);
       submitting = false;
       if (r.ok) {
+        draftText = '';
+        selectedStampId = '';
+        pickerOpen = false;
         profile = await onlineClient.getFriendProfile(p.userId);
       } else {
         errText = r.error;
@@ -359,8 +394,39 @@ export async function openFriendProfileModal(opts: {
       renderContent();
     };
 
+    const gbInp = body.querySelector<HTMLInputElement>('#fp-gb-input');
+    gbInp?.addEventListener('input', () => {
+      draftText = gbInp.value;
+    });
+    body.querySelector('#fp-gb-emo-toggle')?.addEventListener('click', () => {
+      draftText = gbInp?.value ?? draftText;
+      pickerOpen = !pickerOpen;
+      renderContent();
+    });
+    body.querySelector('#fp-gb-clear-stamp')?.addEventListener('click', () => {
+      draftText = gbInp?.value ?? draftText;
+      selectedStampId = '';
+      renderContent();
+    });
+    body.querySelectorAll<HTMLButtonElement>('[data-fp-emo]').forEach((b) => {
+      b.addEventListener('click', () => {
+        draftText = `${gbInp?.value ?? draftText}${b.dataset.fpEmo || ''}`.slice(0, 160);
+        if (gbInp) {
+          gbInp.value = draftText;
+          gbInp.focus();
+        }
+      });
+    });
+    body.querySelectorAll<HTMLButtonElement>('[data-fp-stamp]').forEach((b) => {
+      b.addEventListener('click', () => {
+        draftText = gbInp?.value ?? draftText;
+        const sid = b.dataset.fpStamp || '';
+        selectedStampId = selectedStampId === sid ? '' : sid;
+        renderContent();
+      });
+    });
     body.querySelector('#fp-gb-submit')?.addEventListener('click', () => void submitGb());
-    body.querySelector<HTMLInputElement>('#fp-gb-input')?.addEventListener('keydown', (e) => {
+    gbInp?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing) {
         e.preventDefault();
         void submitGb();

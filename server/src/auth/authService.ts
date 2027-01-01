@@ -79,6 +79,7 @@ interface UserRow {
   nickname_changed_at: number;
   avatar_voice_id: string;
   avatar_icon_id?: string;
+  bio?: string;
   title_id: string;
   is_guest: number;
   rating: number;
@@ -161,6 +162,7 @@ export class AuthService {
       displayName: `${row.nickname}#${row.nickname_tag}`,
       avatarVoiceId: row.avatar_voice_id,
       avatarIconId: row.avatar_icon_id || '',
+      bio: row.bio || '',
       titleId: row.title_id,
       seasonId: CURRENT_SEASON.id,
       seasonLabel: CURRENT_SEASON.fullLabelKo,
@@ -381,6 +383,7 @@ export class AuthService {
     nickname?: string;
     avatarVoiceId?: string;
     avatarIconId?: string;
+    bio?: string;
     titleId?: string;
     forceAdminBypass?: boolean;
   }): { ok: true; user: OnlineUserProfile } | { ok: false; error: string } {
@@ -411,6 +414,10 @@ export class AuthService {
     }
     if (params.avatarIconId !== undefined && ALLOWED_AVATAR_ICON_IDS.has(params.avatarIconId)) {
       this.store.db.prepare('UPDATE users SET avatar_icon_id = ? WHERE id = ?').run(params.avatarIconId, row.id);
+    }
+    if (params.bio !== undefined) {
+      const safeBio = String(params.bio).replace(/\r\n/g, ' ').replace(/\n/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+      this.store.db.prepare('UPDATE users SET bio = ? WHERE id = ?').run(safeBio, row.id);
     }
     if (params.titleId !== undefined) {
       const safeTitle = String(params.titleId).slice(0, 32);

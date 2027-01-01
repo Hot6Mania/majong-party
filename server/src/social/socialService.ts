@@ -4,12 +4,13 @@
  * leaderboard queries (Season 0 overall & Full-Match specialist), and live presence projection.
  */
 
-import type {
-  FriendActiveMatchSummary,
-  FriendProfileDetailResponse,
-  FriendSummary,
-  GuestbookEntry,
-  PresenceStatus,
+import {
+  ALLOWED_AVATAR_ICON_IDS,
+  type FriendActiveMatchSummary,
+  type FriendProfileDetailResponse,
+  type FriendSummary,
+  type GuestbookEntry,
+  type PresenceStatus,
 } from '../../../src/online/protocol.ts';
 import { CURRENT_SEASON, type TierCode } from '../../../src/online/tierMeta.ts';
 import type { OnlineDatabase } from '../db/database.ts';
@@ -232,7 +233,7 @@ export class SocialService {
   listGuestbookEntries(ownerUserId: string, limit = 30): GuestbookEntry[] {
     const rows = this.store.db
       .prepare(`
-        SELECT g.id, g.owner_user_id, g.author_user_id, g.message, g.created_at,
+        SELECT g.id, g.owner_user_id, g.author_user_id, g.message, g.stamp_id, g.created_at,
                u.nickname, u.nickname_tag, u.tier_code, u.avatar_icon_id, u.avatar_voice_id
         FROM guestbook_entries g
         JOIN users u ON u.id = g.author_user_id
@@ -245,6 +246,7 @@ export class SocialService {
       owner_user_id: string;
       author_user_id: string;
       message: string;
+      stamp_id?: string;
       created_at: number;
       nickname: string;
       nickname_tag: string;
@@ -263,6 +265,7 @@ export class SocialService {
       authorAvatarIconId: r.avatar_icon_id || '',
       authorAvatarVoiceId: r.avatar_voice_id || 'zundamon',
       message: r.message,
+      stampId: r.stamp_id || '',
       createdAt: Number(r.created_at),
     }));
   }
@@ -270,7 +273,7 @@ export class SocialService {
   getFriendProfileDetail(viewerId: string, targetUserId: string): FriendProfileDetailResponse | null {
     const u = this.store.db
       .prepare(`
-        SELECT id, friend_code, nickname, nickname_tag, avatar_voice_id, avatar_icon_id,
+        SELECT id, friend_code, nickname, nickname_tag, avatar_voice_id, avatar_icon_id, bio,
                rating, peak_rating, tier_code, ranked_games, full_games,
                rank1_count, rank2_count, rank3_count, rank4_count, total_table_points, account_status
         FROM users
@@ -284,6 +287,7 @@ export class SocialService {
           nickname_tag: string;
           avatar_voice_id: string;
           avatar_icon_id?: string;
+          bio?: string;
           rating: number;
           peak_rating: number;
           tier_code: string;
@@ -328,6 +332,7 @@ export class SocialService {
       nicknameTag: u.nickname_tag,
       avatarVoiceId: u.avatar_voice_id,
       avatarIconId: u.avatar_icon_id || '',
+      bio: u.bio || '',
       rating: u.rating,
       peakRating: u.peak_rating,
       tierCode: u.tier_code as TierCode,
@@ -347,10 +352,18 @@ export class SocialService {
     ownerUserId: string,
     authorUserId: string,
     rawMessage: string,
+    rawStampId?: string,
   ): { ok: true; entry: GuestbookEntry } | { ok: false; error: string } {
     const msg = String(rawMessage || '').trim().replace(/\s+/g, ' ');
-    if (msg.length < 1 || msg.length > 160) {
-      return { ok: false, error: '방명록은 1~160자 사이로 작성해 주세요.' };
+    const safeStamp =
+      typeof rawStampId === 'string' && rawStampId && ALLOWED_AVATAR_ICON_IDS.has(rawStampId)
+        ? rawStampId
+        : '';
+    if (!safeStamp && (msg.length < 1 || msg.length > 160)) {
+      return { ok: false, error: '방명록은 1~160자 사이로 작성하거나 이모티콘을 선택해 주세요.' };
+    }
+    if (msg.length > 160) {
+      return { ok: false, error: '방명록은 최대 160자까지 작성할 수 있어요.' };
     }
     const owner = this.store.db
       .prepare('SELECT id, account_status FROM users WHERE id = ?')
@@ -379,8 +392,8 @@ export class SocialService {
     }
 
     const res = this.store.db
-      .prepare('INSERT INTO guestbook_entries (owner_user_id, author_user_id, message, created_at) VALUES (?, ?, ?, ?)')
-      .run(ownerUserId, authorUserId, msg, now);
+      .prepare('INSERT INTO guestbook_entries (owner_user_id, author_user_id, message, stamp_id, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(ownerUserId, authorUserId, msg, safeStamp, now);
     // Keep table lean: retain newest 80 entries per owner
     this.store.db
       .prepare(`

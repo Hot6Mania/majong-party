@@ -640,6 +640,7 @@ export class OnlineClient {
     nickname?: string;
     avatarVoiceId?: string;
     avatarIconId?: string;
+    bio?: string;
     titleId?: string;
   }): Promise<{ ok: true; user: OnlineUserProfile } | { ok: false; error: string }> {
     const res = await this.apiRequest<{ ok: boolean; user?: OnlineUserProfile; error?: string }>(
@@ -843,10 +844,11 @@ export class OnlineClient {
   async postGuestbook(
     ownerUserId: string,
     message: string,
+    stampId?: string,
   ): Promise<{ ok: true; entry: GuestbookEntry } | { ok: false; error: string }> {
     const res = await this.apiRequest<{ ok: boolean; entry?: GuestbookEntry; error?: string }>(
       `/api/users/${encodeURIComponent(ownerUserId)}/guestbook`,
-      { method: 'POST', body: { message } },
+      { method: 'POST', body: { message, stampId: stampId || '' } },
     );
     if (res.ok && res.entry) return { ok: true, entry: res.entry };
     return { ok: false, error: res.error || '방명록을 작성하지 못했어요.' };

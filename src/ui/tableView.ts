@@ -1905,23 +1905,31 @@ export class McrTableViewController {
         <button type="button" class="dock-btn ${this.lobbyPrefs.noCallForHuman ? 'is-on' : ''}" id="dock-no-call" title="치·퐁·깡 자동 패스">
           <span class="dk-k">후</span><span class="dk-l">후로 끄기</span>
         </button>
-        <button type="button" class="dock-btn ${this.lobbyPrefs.autoFlowerForHuman ? 'is-on' : ''}" id="dock-auto-fl" title="화패 자동 교체">
-          <span class="dk-k">보</span><span class="dk-l">자동 보화</span>
-        </button>
-        <button type="button" class="dock-btn ${this.lobbyPrefs.showTenpaiAssist ? 'is-on' : ''}" id="dock-assist" title="바닥 동일패 · 대기패 점수 안내">
-          <span class="dk-k">텐</span><span class="dk-l">텐파이 안내</span>
-        </button>
         ${
           !isOnline
-            ? `<button type="button" class="dock-btn ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="dock-roadmap" title="목표 역 어시스트 ON/OFF">
-                <span class="dk-k">역</span><span class="dk-l">목표 역</span>
-              </button>
-              <button type="button" class="dock-btn ${aiMode !== 'off' ? 'is-on' : ''} ${aiMode === 'after' ? 'is-after' : ''}" id="dock-ai-mode" title="실시간 AI 전환 (단축키 A: OFF → 직후 → 항상)">
+            ? `<button type="button" class="dock-btn ${aiMode !== 'off' ? 'is-on' : ''} ${aiMode === 'after' ? 'is-after' : ''}" id="dock-ai-mode" title="실시간 AI 전환 (단축키 A: OFF → 직후 → 항상)">
                 <span class="dk-k">AI</span><span class="dk-l">${aiFull}</span>
               </button>`
             : ''
         }
-        <button type="button" class="dock-toggle" id="dock-toggle" title="${this.dockExpanded ? '접기' : '편의 옵션 펼치기'}">
+        <div class="dock-extra-drawer" aria-hidden="${!this.dockExpanded}">
+          <div class="dock-extra-inner">
+            <button type="button" class="dock-btn ${this.lobbyPrefs.autoFlowerForHuman ? 'is-on' : ''}" id="dock-auto-fl" title="화패 자동 교체">
+              <span class="dk-k">보</span><span class="dk-l">자동 보화</span>
+            </button>
+            <button type="button" class="dock-btn ${this.lobbyPrefs.showTenpaiAssist ? 'is-on' : ''}" id="dock-assist" title="바닥 동일패 · 대기패 점수 안내">
+              <span class="dk-k">텐</span><span class="dk-l">텐파이 안내</span>
+            </button>
+            ${
+              !isOnline
+                ? `<button type="button" class="dock-btn ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="dock-roadmap" title="목표 역 어시스트 ON/OFF">
+                    <span class="dk-k">역</span><span class="dk-l">목표 역</span>
+                  </button>`
+                : ''
+            }
+          </div>
+        </div>
+        <button type="button" class="dock-toggle" id="dock-toggle" title="${this.dockExpanded ? '접기' : '편의 옵션 더 보기 (보·텐·역)'}">
           <span class="rv-dk-desk-ico">${this.dockExpanded ? '◀' : '▶'}</span>
           <span class="rv-dk-mob-ico">${this.dockExpanded ? '✕ 닫기' : '⚙ 편의'}</span>
         </button>
@@ -3694,7 +3702,20 @@ export class McrTableViewController {
     this.container.querySelector('#dock-ai-mode')?.addEventListener('click', () => this.cycleAiCoachMode());
     this.container.querySelector('#dock-toggle')?.addEventListener('click', () => {
       this.dockExpanded = !this.dockExpanded;
-      this.render();
+      const dockEl = this.container.querySelector<HTMLElement>('.mcr-3d-left-dock');
+      if (dockEl) {
+        dockEl.classList.toggle('is-expanded', this.dockExpanded);
+        const drawer = dockEl.querySelector<HTMLElement>('.dock-extra-drawer');
+        if (drawer) drawer.setAttribute('aria-hidden', String(!this.dockExpanded));
+        const deskIco = dockEl.querySelector<HTMLElement>('.rv-dk-desk-ico');
+        if (deskIco) deskIco.textContent = this.dockExpanded ? '◀' : '▶';
+        const mobIco = dockEl.querySelector<HTMLElement>('.rv-dk-mob-ico');
+        if (mobIco) mobIco.textContent = this.dockExpanded ? '✕ 닫기' : '⚙ 편의';
+        const togBtn = dockEl.querySelector<HTMLButtonElement>('#dock-toggle');
+        if (togBtn) togBtn.title = this.dockExpanded ? '접기' : '편의 옵션 더 보기 (보·텐·역)';
+      } else {
+        this.render();
+      }
     });
 
     this.container.querySelector('#mcr-wait-dock-btn')?.addEventListener('click', () => {

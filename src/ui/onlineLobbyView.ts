@@ -21,7 +21,7 @@ import {
   type OnlineLeaderboardItem,
 } from '../online/onlineClient.ts';
 import { PondRippleCanvas } from '../online/pondRippleCanvas.ts';
-import { resolveProfileIconUrl } from '../online/protocol.ts';
+import { ONLINE_STAMPS, resolveProfileIconUrl } from '../online/protocol.ts';
 import { downloadRemoteModelToVault } from '../storage/mcrModelVault.ts';
 import { bindProfileIconPicker, renderProfileIconPickerHtml } from './avatarPickerUi.ts';
 import {
@@ -43,6 +43,7 @@ import { openFeedbackModal } from './feedbackModal.ts';
 import type {
   FriendRoomView,
   FriendSummary,
+  GuestbookEntry,
   OnlinePaipuDetailResponse,
   OnlinePaipuSummary,
   ServerWsMessage,
@@ -63,7 +64,11 @@ import {
   renderTierEmblemSvg,
   tierForRatingRaw,
 } from '../online/tierMeta.ts';
-import { installTierEmblemClickDelegate, openFriendProfileModal } from './onlineSocialModals.ts';
+import {
+  installTierEmblemClickDelegate,
+  openFriendProfileModal,
+  openTierLadderModal,
+} from './onlineSocialModals.ts';
 import { CHARACTER_VOICES, playAudio } from '../render/playAudio.ts';
 import type { OnlineMatchMode } from '../session/types.ts';
 
@@ -168,6 +173,12 @@ export class OnlineLobbyController {
   private authError = '';
   private toastText = '';
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private profileTab: 'basic' | 'yaku' | 'guestbook' | 'account' = 'basic';
+  private profileBioEditing = false;
+  private myGuestbook: GuestbookEntry[] = [];
+  private myGbStampId = '';
+  private myGbPickerOpen = false;
+  private myGbSubmitting = false;
 
   // Ranked multi-length queue options (default: official 16-round Full)
   private selectedLengths = new Set<MatchLength>(['full']);
@@ -416,13 +427,15 @@ export class OnlineLobbyController {
       const uid = this.clientState.user?.id;
       if (uid) {
         this.profileStatsLoading = !this.profileStats;
-        const nextStats = await onlineClient.getPlayerStats(uid, true);
+        const [nextStats, myProf] = await Promise.all([
+          onlineClient.getPlayerStats(uid, true),
+          onlineClient.getFriendProfile(uid),
+        ]);
         if (isStale()) return;
         this.profileStatsLoading = false;
-        if (nextStats) {
-          this.profileStats = nextStats;
-          this.render();
-        }
+        if (nextStats) this.profileStats = nextStats;
+        if (myProf) this.myGuestbook = myProf.guestbook;
+        this.render();
       }
     }
   }
@@ -738,16 +751,209 @@ export class OnlineLobbyController {
     `;
   }
 
-  /** Home Scene: Pond-Ripple Medallion + Official Jakyeon Mark + 3 Calligraphy Ripple Mode Banners */
-  private renderHomeSceneHtml(): string {
+  /** Open crisp Modern UI (!) Info Popover Modal for Ranked rules & distributed AI compute */
+  private openRankedInfoModal(focusTopic?: 'full' | 'half' | 'east' | 'ranked' | 'tournament' | 'friend'): void {
+    document.getElementById('ol-mui-info-modal')?.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'ol-mui-info-modal';
+    wrap.className = 'mp-modal-overlay ol-mui-modal-overlay';
+    const title =
+      focusTopic === 'tournament'
+        ? '대회전 안내'
+        : focusTopic === 'friend'
+          ? '우인전 안내'
+          : '단위전 규칙 · 로컬 분산 연산 안내';
+
+    const rowsHtml =
+      focusTopic === 'tournament'
+        ? `<div class="mui-im-row"><dt>대회 방식</dt><dd>공식 대회 및 커스텀 대회에 <b>참가 코드</b>로 바로 참여할 수 있습니다.</dd></div>
+           <div class="mui-im-row"><dt>순위 산정</dt><dd>연속 3전 · 5전 최고 합계 등 대회별 규칙에 따라 실시간 순위표가 집계됩니다.</dd></div>
+           <div class="mui-im-row"><dt>시간 · 규칙</dt><dd>기본 <b>5+20초 공식 국표룰</b>이 적용되며 관전 7분 딜레이가 지원됩니다.</dd></div>`
+        : focusTopic === 'friend'
+          ? `<div class="mui-im-row"><dt>방 개설 · 참가</dt><dd>6자리 방 코드로 친구를 초대하거나 공개 대기실 목록에서 입장할 수 있습니다.</dd></div>
+             <div class="mui-im-row"><dt>자유 커스텀</dt><dd>대국 길이(일국·동풍·반장·일장), 시간제, 관전 딜레이 및 빈자리 딥러닝 AI 보충을 자유롭게 설정합니다.</dd></div>`
+          : `<div class="mui-im-row ${focusTopic === 'full' || focusTopic === 'half' || focusTopic === 'east' ? 'is-hi' : ''}">
+               <dt>레이팅 반영</dt>
+               <dd><b>일장전(16국) 100%</b> · <b>반장전(8국) 42%</b> · <b>동풍전(4국) 18%</b> (다이아+ 10%).</dd>
+             </div>
+             <div class="mui-im-row">
+               <dt>복수 대기 우선</dt>
+               <dd>여러 길이를 동시에 선택해 대기할 수 있으며, 매칭 성사 시 <b>일장전(16국)</b>이 최우선으로 배정됩니다.</dd>
+             </div>
+             <div class="mui-im-row">
+               <dt>AI 보충 규칙</dt>
+               <dd>2분 이상 대기 시 전원 동의 하에 <b>고급 이상 딥러닝 AI ${this.rankedReadiness.totalRequired || 7}종</b>만 투입됩니다 (초급·전술 봇 미사용).</dd>
+             </div>
+             <div class="mui-im-row">
+               <dt>분산 연산 보호</dt>
+               <dd>서버 자원 제약으로 AI 추론은 참가자 기기(로컬 ONNX)에서 분산 수행되며, 모든 요청과 결과는 <b>RSA-OAEP · AES-GCM 공개키 암호화</b>로 보호됩니다.</dd>
+             </div>`;
+
+    wrap.innerHTML = `
+      <div class="mui-modal mui-info-modal" role="dialog" aria-modal="true">
+        <div class="mui-modal-head">
+          <h2>${title}</h2>
+          <button type="button" class="mui-close-btn" data-mui-close="1" aria-label="닫기"><span>✕</span></button>
+        </div>
+        <dl class="mui-im-body">${rowsHtml}</dl>
+        <div class="mui-im-foot">
+          <button type="button" class="mui-pill-btn" id="mui-info-go-rules">규칙 · 레이팅 전체 안내</button>
+          <button type="button" class="mui-pill-btn is-primary" data-mui-close="1">확인</button>
+        </div>
+      </div>
+    `;
+    const close = () => {
+      wrap.remove();
+      window.removeEventListener('keydown', onEsc);
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('keydown', onEsc);
+    wrap.addEventListener('click', (e) => {
+      if (e.target === wrap) close();
+    });
+    wrap.querySelectorAll('[data-mui-close]').forEach((b) => b.addEventListener('click', close));
+    wrap.querySelector('#mui-info-go-rules')?.addEventListener('click', () => {
+      close();
+      void this.navigateScene('rules');
+    });
+    document.body.appendChild(wrap);
+  }
+
+  /** Home & Ranked Shared 2-Column Stage (Left Jakyeon Crest stays mounted; Right Panel slides Home <-> Ranked!) */
+  private renderHomeOrRankedStageHtml(): string {
     const user = this.clientState.user!;
     const prog = computeTierProgress(user.rating, user.tierCode);
     const qc = this.clientState.queueCounts;
     const totalQueued = (qc.full ?? 0) + (qc.half ?? 0) + (qc.east ?? 0);
     const voiceObj = CHARACTER_VOICES.find((v) => v.id === user.avatarVoiceId) ?? CHARACTER_VOICES[0];
+    const isRanked = this.scene === 'ranked';
+
+    const rightPanelHtml = !isRanked
+      ? `
+        <div class="ol-mui-panel is-home-panel">
+          <div class="ol-mui-rp-head">
+            <div class="ol-mui-rp-left">
+              <h1 class="ol-mui-rp-title">온라인 대전</h1>
+            </div>
+            <div class="ol-mui-rp-right">
+              <span class="ol-mui-rule-pill"><span>5+20초 공식 국표룰</span></span>
+              <button type="button" class="ol-mui-info-btn" data-open-mui-info="ranked" title="단위전 · 규칙 안내">!</button>
+            </div>
+          </div>
+
+          <div class="ol-mui-room-list">
+            <div class="ol-mui-card is-home is-full is-selected" id="ol-btn-ranked" role="button" tabindex="0">
+              <div class="obc-main">
+                <div class="obc-title-row">
+                  <span class="obc-name">단위전</span>
+                  <span class="obc-badge">대기 <b id="ol-total-qcnt">${totalQueued}</b>명</span>
+                </div>
+                <span class="obc-sub">레이팅 통합 매칭 · 일장전 / 반장전 / 동풍전</span>
+              </div>
+              <span class="obc-go" aria-hidden="true">▶</span>
+              <button type="button" class="ol-mui-info-btn" data-open-mui-info="ranked" title="단위전 안내">!</button>
+            </div>
+
+            <div class="ol-mui-card is-home is-half" id="ol-btn-tournament" role="button" tabindex="0">
+              <div class="obc-main">
+                <div class="obc-title-row">
+                  <span class="obc-name">대회전</span>
+                  <span class="obc-badge">공식 · 커스텀</span>
+                </div>
+                <span class="obc-sub">코드 참가 · 연속 3전 · 5전 최고 합계</span>
+              </div>
+              <span class="obc-go" aria-hidden="true">▶</span>
+              <button type="button" class="ol-mui-info-btn" data-open-mui-info="tournament" title="대회전 안내">!</button>
+            </div>
+
+            <div class="ol-mui-card is-home is-east" id="ol-btn-friend" role="button" tabindex="0">
+              <div class="obc-main">
+                <div class="obc-title-row">
+                  <span class="obc-name">우인전</span>
+                  <span class="obc-badge">자유 방</span>
+                </div>
+                <span class="obc-sub">6자리 방 코드 · 빈자리 AI 채우기 · 자유 규칙</span>
+              </div>
+              <span class="obc-go" aria-hidden="true">▶</span>
+              <button type="button" class="ol-mui-info-btn" data-open-mui-info="friend" title="우인전 안내">!</button>
+            </div>
+          </div>
+        </div>
+      `
+      : (() => {
+          const lengthDefs: Array<{
+            id: MatchLength;
+            name: string;
+            badge: string;
+            sub: string;
+            cls: string;
+          }> = [
+            { id: 'full', name: '일장전', badge: '16국 · 표준', sub: '레이팅 100% 반영 · 매칭 최우선', cls: 'is-full' },
+            { id: 'half', name: '반장전', badge: '8국', sub: '레이팅 42% 반영', cls: 'is-half' },
+            { id: 'east', name: '동풍전', badge: '4국', sub: '레이팅 18% 반영', cls: 'is-east' },
+          ];
+          const missingCnt = this.rankedReadiness.missingEntries.length;
+          const aiReadinessHtml = this.rankedReadiness.allReady
+            ? `<button type="button" class="ol-mui-ai-ok" data-open-mui-info="ranked" title="클릭해 로컬 분산 연산 안내 보기">
+                <i class="dot"></i>고급 AI ${this.rankedReadiness.totalRequired}/${this.rankedReadiness.totalRequired} 준비됨
+              </button>`
+            : `<div class="ol-mui-ai-missing">
+                <button type="button" class="ol-mui-dl-btn" id="ol-batch-dl-models" ${this.batchDownloading ? 'disabled' : ''}>
+                  ${this.batchDownloading ? esc(this.batchDownloadText || '다운로드 중…') : `미설치 고급 AI ${missingCnt}종 받기 (${(this.rankedReadiness.totalMissingBytes / 1e6).toFixed(0)} MB)`}
+                </button>
+                <button type="button" class="ol-mui-vault-link" id="ol-go-install-models">보관함</button>
+              </div>`;
+
+          return `
+            <div class="ol-mui-panel is-ranked-panel">
+              <div class="ol-mui-rp-head">
+                <div class="ol-mui-rp-left">
+                  <button type="button" class="ol-mui-back-btn" data-go-scene="home"><span>‹ 돌아가기</span></button>
+                  <h1 class="ol-mui-rp-title">단위전</h1>
+                </div>
+                <div class="ol-mui-rp-right">
+                  <span class="ol-mui-rule-pill"><span>5+20초 공식 국표룰 · 복수 선택</span></span>
+                  <button type="button" class="ol-mui-info-btn" data-open-mui-info="ranked" title="단위전 규칙 · 로컬 분산 연산 안내">!</button>
+                </div>
+              </div>
+
+              <div class="ol-mui-room-list">
+                ${lengthDefs
+                  .map((ld) => {
+                    const checked = this.selectedLengths.has(ld.id);
+                    return `<div class="ol-mui-card ${ld.cls} ${checked ? 'is-selected' : ''}" data-toggle-rank-len="${ld.id}" role="checkbox" aria-checked="${checked}" tabindex="0">
+                      <span class="obc-check" aria-hidden="true">✓</span>
+                      <div class="obc-main">
+                        <div class="obc-title-row">
+                          <span class="obc-name">${ld.name}</span>
+                          <span class="obc-badge">${ld.badge}</span>
+                        </div>
+                        <span class="obc-sub">${ld.sub}</span>
+                      </div>
+                      <div class="obc-queue">
+                        <span class="ql">현재 대기</span>
+                        <span class="qn"><b data-qcnt="${ld.id}">${qc[ld.id] ?? 0}</b>명</span>
+                      </div>
+                      <button type="button" class="ol-mui-info-btn" data-open-mui-info="${ld.id}" title="${ld.name} 상세 안내">!</button>
+                    </div>`;
+                  })
+                  .join('')}
+              </div>
+
+              <div class="ol-mui-cta-row">
+                ${aiReadinessHtml}
+                <button type="button" class="ol-mui-start-btn" id="ol-start-ranked-queue" ${this.queueState.inQueue || !this.rankedReadiness.allReady ? 'disabled' : ''}>
+                  <span>${this.queueState.inQueue ? '매칭 대기 중…' : !this.rankedReadiness.allReady ? '고급 AI 설치 후 참가' : '단위전 매칭 시작 ▶'}</span>
+                </button>
+              </div>
+            </div>
+          `;
+        })();
 
     return `
-      <div class="ol-home-stage">
+      <div class="ol-home-stage ${isRanked ? 'is-ranked-slide' : ''}">
         <section class="ol-medallion-col">
           <div class="ol-medallion-stage" id="ol-center-crest" role="button" tabindex="0" title="작연 문장 · 눌러 수면 파동 울리기">
             <div class="ol-pond-ripples is-medallion" aria-hidden="true">
@@ -755,92 +961,29 @@ export class OnlineLobbyController {
               <span class="opr-ring r2"></span>
               <span class="opr-ring r3"></span>
             </div>
-            <img src="/online/pond-medallion.png" alt="작연 수면 파동 엠블럼" class="ol-medallion-img" draggable="false" />
+            <div class="ol-crest-halo" aria-hidden="true"></div>
+            <span class="ol-mui-shard s1" aria-hidden="true"></span>
+            <span class="ol-mui-shard s2" aria-hidden="true"></span>
+            <span class="ol-mui-shard s3" aria-hidden="true"></span>
             <div class="ol-medallion-brand">
               <img src="${this.getLogoSrc()}" alt="작연 雀宴" class="ol-center-logo" draggable="false" />
             </div>
           </div>
 
-          <div class="ol-season-plaque">
-            <span class="osp-corner tl" aria-hidden="true"></span>
-            <span class="osp-corner tr" aria-hidden="true"></span>
-            <span class="osp-corner bl" aria-hidden="true"></span>
-            <span class="osp-corner br" aria-hidden="true"></span>
-            <div class="oss-head">
-              <span class="ol-seal-tag">${esc(CURRENT_SEASON.fullLabelKo)}</span>
-              <span class="oss-tier-badge" data-open-tier-ladder="1" data-tier-code="${esc(user.tierCode)}" title="클릭해 등급 기준표 보기" style="--tier-col:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
-              <b class="oss-rating">${user.rating} <small>R</small></b>
-            </div>
-            <div class="op-progress-bar is-ink"><span style="width:${prog.progressPct}%;background:linear-gradient(90deg, ${prog.tier.accentColor}, #f3ebd8)"></span></div>
-            <div class="oss-meta">
-              <span>${prog.nextTier ? `${prog.nextTier.labelKo}까지 <b>${prog.pointsToNext} R</b>` : '최고 경지 도달'}</span>
-              <button type="button" class="ol-voice-chip" id="ol-cycle-voice" title="대국 음성 변경">
-                ${renderRippleIcon('sound', 13)} 보이스 · ${esc(voiceObj.label)}
-              </button>
-            </div>
+          <div class="ol-mui-season-bar">
+            <span class="ol-mui-season-tag">${esc(CURRENT_SEASON.fullLabelKo)}</span>
+            <span class="ol-mui-season-rank" data-open-tier-ladder="1" data-tier-code="${esc(user.tierCode)}" title="클릭해 등급 기준표 보기">
+              ${esc(prog.tier.labelKo)} · <b>${user.rating} R</b>
+            </span>
+            <span class="ol-mui-season-next">${prog.nextTier ? `${prog.nextTier.labelKo}까지 <b>${prog.pointsToNext} R</b>` : '최고 경지'}</span>
+            <button type="button" class="ol-mui-voice-btn" id="ol-cycle-voice" title="대국 음성 변경">
+              ${renderRippleIcon('sound', 12)} ${esc(voiceObj.label)}
+            </button>
           </div>
         </section>
 
-        <section class="ol-banners-col" aria-label="온라인 대전 모드">
-          <button type="button" class="ol-ripple-banner ol-mode-card is-ranked" id="ol-btn-ranked">
-            <span class="orb-corner tl" aria-hidden="true"></span>
-            <span class="orb-corner br" aria-hidden="true"></span>
-            <div class="orb-content">
-              <img src="/online/title-ranked.png?v=3" alt="단위전" class="orb-title-img" draggable="false" />
-              <div class="orb-meta">
-                <span class="orb-kicker">5+20초 · 레이팅 단일 매칭 · 대기 <b id="ol-total-qcnt">${totalQueued}</b>명</span>
-                <small>일장전(16국) 원칙 · 반장전 · 동풍전 · 2분 초과 AI 보충 동의</small>
-              </div>
-            </div>
-            <span class="orb-enter">
-              <span class="orb-ripples" aria-hidden="true">
-                <span class="opr-ring r1"></span>
-                <span class="opr-ring r2"></span>
-                <span class="opr-ring r3"></span>
-              </span>
-              ${renderRippleIcon('play', 16)}
-            </span>
-          </button>
-
-          <button type="button" class="ol-ripple-banner ol-mode-card is-tournament" id="ol-btn-tournament">
-            <span class="orb-corner tl" aria-hidden="true"></span>
-            <span class="orb-corner br" aria-hidden="true"></span>
-            <div class="orb-content">
-              <img src="/online/title-tournament.png?v=3" alt="대회전" class="orb-title-img" draggable="false" />
-              <div class="orb-meta">
-                <span class="orb-kicker">공식 · 커스텀 대회 · 코드 참가</span>
-                <small>연속 3전 · 5전 최고 합계 · 실시간 대회 순위표</small>
-              </div>
-            </div>
-            <span class="orb-enter">
-              <span class="orb-ripples" aria-hidden="true">
-                <span class="opr-ring r1"></span>
-                <span class="opr-ring r2"></span>
-                <span class="opr-ring r3"></span>
-              </span>
-              ${renderRippleIcon('play', 16)}
-            </span>
-          </button>
-
-          <button type="button" class="ol-ripple-banner ol-mode-card is-friend" id="ol-btn-friend">
-            <span class="orb-corner tl" aria-hidden="true"></span>
-            <span class="orb-corner br" aria-hidden="true"></span>
-            <div class="orb-content">
-              <img src="/online/title-friend.png?v=3" alt="우인전" class="orb-title-img" draggable="false" />
-              <div class="orb-meta">
-                <span class="orb-kicker">6자리 방 코드 · 빈자리 AI 채우기</span>
-                <small>대국 길이 · 시간제 · 관전 딜레이 자유 설정</small>
-              </div>
-            </div>
-            <span class="orb-enter">
-              <span class="orb-ripples" aria-hidden="true">
-                <span class="opr-ring r1"></span>
-                <span class="opr-ring r2"></span>
-                <span class="opr-ring r3"></span>
-              </span>
-              ${renderRippleIcon('play', 16)}
-            </span>
-          </button>
+        <section class="ol-banners-col" aria-label="${isRanked ? '단위전 대국 길이 선택' : '온라인 대전 모드'}">
+          ${rightPanelHtml}
         </section>
       </div>
     `;
@@ -851,86 +994,7 @@ export class OnlineLobbyController {
     const user = this.clientState.user!;
     const prog = computeTierProgress(user.rating, user.tierCode);
     const qc = this.clientState.queueCounts;
-
-    if (this.scene === 'ranked') {
-      const lengthDefs: Array<{ id: MatchLength; name: string; sub: string; badge: string }> = [
-        { id: 'full', name: '일장전 (16국)', sub: '공식 국표마작 표준 · 레이팅 100% 반영 (K=36)', badge: 'Default' },
-        { id: 'half', name: '반장전 (8국)', sub: '25분대 템포 · 레이팅 42% 반영 (K=15 · 일장전 우대)', badge: '42%' },
-        { id: 'east', name: '동풍전 (4국)', sub: '빠른 워밍업 · 레이팅 18% 반영 (K=6.5 · 다이아+ 10%)', badge: '18%' },
-      ];
-      return `
-        <div class="ol-scene-card">
-          <div class="ol-scene-hero is-ranked">
-            <img src="/online/title-ranked.png" alt="단위전" class="osh-title-img" />
-            <div class="osh-right">
-              <div class="osh-tier-row">
-                ${renderTierEmblemSvg(user.tierCode, 44)}
-                <div>
-                  <strong>${esc(prog.tier.labelKo)} · ${user.rating} R</strong>
-                  <small>${esc(CURRENT_SEASON.fullLabelKo)} · 단일 레이팅 통합 매칭 · 5+20초</small>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <p class="mp-sub" style="margin:0 0 12px">복수 길이를 동시에 체크해 대기할 수 있으며, 매칭 시 일장전(16국)이 최우선으로 성사됩니다. 2분 이상 대기 시 전원 동의 하에 고급 이상 딥러닝 AI 보충이 제안됩니다.</p>
-
-          <div class="ol-compute-notice ${!this.rankedReadiness.allReady ? 'is-missing' : ''}">
-            <div class="ocn-head">
-              ${renderRippleIcon('shield', 16)}
-              <strong>고급 AI 전체 설치 필수 · 로컬 분산 연산 안내</strong>
-              <span class="mp-pill ${this.rankedReadiness.allReady ? 'is-ok' : ''}">
-                ${
-                  this.rankedReadiness.allReady
-                    ? `고급 이상 ${this.rankedReadiness.totalRequired}/${this.rankedReadiness.totalRequired}종 모두 준비됨`
-                    : `고급 이상 ${this.rankedReadiness.totalRequired - this.rankedReadiness.missingEntries.length}/${this.rankedReadiness.totalRequired}종 설치됨 (미설치 ${this.rankedReadiness.missingEntries.length}종)`
-                }
-              </span>
-            </div>
-            <p>
-              단위전 AI 보충에는 초급·중급·전술형 봇을 절대 사용하지 않으며, <b>고급 이상 딥러닝 AI만 투입</b>됩니다.
-              현재 서버 연산 자원 제약으로 인해 고급 AI 추론은 참가자의 기기(로컬 ONNX)에서 분산 수행되며, 추론 요청과 결과는 <b>공개키 암호화(RSA-OAEP · AES-GCM)</b>로 보호됩니다.
-              단위전 참가를 위해서는 <b>고급 이상 딥러닝 모델 전부 설치</b>가 필요하며, 기기 연산 부담을 일부 함께 나누게 되는 점 양해 부탁드립니다.
-            </p>
-            ${
-              !this.rankedReadiness.allReady
-                ? `<div class="ocn-missing-list">미설치: ${this.rankedReadiness.missingEntries.map((m) => esc(m.shortName)).join(', ')}</div>
-                   <div class="ocn-actions">
-                    <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="ol-batch-dl-models" ${this.batchDownloading ? 'disabled' : ''}>
-                      ${this.batchDownloading ? esc(this.batchDownloadText || '다운로드 중…') : `미설치 고급 AI 전부 받기 (${(this.rankedReadiness.totalMissingBytes / 1e6).toFixed(0)} MB)`}
-                    </button>
-                    <button type="button" class="mp-btn mp-btn-sm" id="ol-go-install-models">모델 보관함</button>
-                  </div>`
-                : ''
-            }
-          </div>
-
-          <div class="ol-len-grid">
-            ${lengthDefs
-              .map((ld) => {
-                const checked = this.selectedLengths.has(ld.id);
-                return `<label class="ol-len-card ${checked ? 'is-selected' : ''} ${ld.id === 'full' ? 'is-primary' : ''}">
-                  <input type="checkbox" data-rank-len="${ld.id}" ${checked ? 'checked' : ''} />
-                  <div class="olc-body">
-                    <div class="olc-top"><strong>${ld.name}</strong><span class="mp-pill">${ld.badge}</span></div>
-                    <small>${ld.sub}</small>
-                    <div class="olc-q">현재 대기 <b data-qcnt="${ld.id}">${qc[ld.id] ?? 0}</b>명</div>
-                  </div>
-                </label>`;
-              })
-              .join('')}
-          </div>
-
-          <div class="ol-scene-actions">
-            <button type="button" class="mp-btn" data-go-scene="home">← 로비로</button>
-            <button type="button" class="mp-btn" data-go-scene="rules">${renderRippleIcon('shield', 14)} 규칙 · 레이팅 계산 안내</button>
-            <button type="button" class="mp-btn mp-btn-primary mp-btn-lg" id="ol-start-ranked-queue" ${this.queueState.inQueue || !this.rankedReadiness.allReady ? 'disabled' : ''}>
-              ${this.queueState.inQueue ? '매칭 대기 중…' : !this.rankedReadiness.allReady ? '고급 이상 모델 전부 설치 후 참가 가능' : '단위전 매칭 시작'}
-            </button>
-          </div>
-        </div>
-      `;
-    }
+    void qc;
 
     if (this.scene === 'rules') {
       const myTierCode = prog.tier.code;
@@ -995,26 +1059,26 @@ export class OnlineLobbyController {
               <h4>4. 대국 길이별 레이팅 반영률</h4>
               <table class="ol-rule-table">
                 <thead>
-                  <tr><th>대국 길이</th><th>국수</th><th>비중 (K)</th><th>비고</th></tr>
+                  <tr><th>대국 길이</th><th>국수</th><th>레이팅 반영률</th><th>비고</th></tr>
                 </thead>
                 <tbody>
                   <tr class="is-highlight">
                     <td><b>일장전</b> <span class="mp-pill">Default</span></td>
                     <td>16국</td>
-                    <td><b>100%</b> (K=36)</td>
+                    <td><b>100%</b></td>
                     <td>국표 공식 표준 · 최우선 매칭</td>
                   </tr>
                   <tr>
                     <td><b>반장전</b></td>
                     <td>8국</td>
-                    <td><b>42%</b> (K=15)</td>
+                    <td><b>42%</b></td>
                     <td>일장전 가치 보존 (50% 미만)</td>
                   </tr>
                   <tr>
                     <td><b>동풍전</b></td>
                     <td>4국</td>
-                    <td><b>18%</b> (K=6.5)</td>
-                    <td>다이아 III 이상 <b>10%</b> (K=3.6)</td>
+                    <td><b>18%</b></td>
+                    <td>다이아 III 이상 <b>10%</b></td>
                   </tr>
                 </tbody>
               </table>
@@ -1789,96 +1853,203 @@ export class OnlineLobbyController {
     }
 
     if (this.scene === 'profile') {
-      const totalRankGames = Math.max(1, user.rankCounts.reduce((a, b) => a + b, 0));
-      const avgRank =
-        user.rankedGames > 0
-          ? ((user.rankCounts[0] + user.rankCounts[1] * 2 + user.rankCounts[2] * 3 + user.rankCounts[3] * 4) /
-              totalRankGames).toFixed(2)
-          : '-';
       const canRenameNow = !user.nicknameNextChangeAt || Date.now() >= user.nicknameNextChangeAt;
       const renameDaysLeft = canRenameNow
         ? 0
         : Math.ceil((user.nicknameNextChangeAt - Date.now()) / (24 * 3600_000));
       const hasDiscord = user.linkedProviders.includes('discord');
+      const voiceObj = CHARACTER_VOICES.find((v) => v.id === user.avatarVoiceId) ?? CHARACTER_VOICES[0];
+      const bioDisplay = (user.bio || '').trim();
+      const quickEmojis = ['🀄', '🎴', '👑', '🔥', '🎉', '👍', '😭', '🤔', '✨'];
 
-      return `
-        <div class="ol-scene-card">
-          <div class="op-hero-card">
-            <div class="op-hero-avatar-box">
-              <img src="${esc(resolveProfileIconUrl(user.avatarIconId, user.avatarVoiceId))}" alt="" class="op-hero-avatar-img" id="ol-prof-hero-avatar" draggable="false" />
-            </div>
-            <div class="op-emblem">${renderTierEmblemSvg(user.tierCode, 64)}</div>
-            <div class="op-meta">
-              <div class="op-nick-line">
-                <strong>${esc(user.nickname)}</strong><span class="op-tag">#${esc(user.nicknameTag)}</span>
-                <span class="mp-pill">${esc(prog.tier.labelKo)}</span>
+      if (this.profileTab === 'basic') this.profileStatsState.subTab = 'basic';
+      else if (this.profileTab === 'yaku') this.profileStatsState.subTab = 'yaku';
+
+      const rightBodyHtml =
+        this.profileTab === 'basic' || this.profileTab === 'yaku'
+          ? `
+            <div class="mui-pm-rank-strip">
+              <div class="mui-pm-rank-left">
+                ${renderTierEmblemSvg(user.tierCode, 46)}
+                <div>
+                  <div class="mui-pm-rank-line">
+                    <span class="mui-pm-rank-title">${esc(prog.tier.labelKo)}</span>
+                    <span class="mui-pm-rank-r">${user.rating} R</span>
+                  </div>
+                  <div class="mui-pm-rank-sub">${esc(CURRENT_SEASON.fullLabelKo)} · ${prog.nextTier ? `${prog.nextTier.labelKo} 승급까지 ${prog.pointsToNext} R` : '최고 경지 도달'} · 최고 ${user.peakRating} R</div>
+                </div>
               </div>
-              <div class="op-rating-line">
-                <b>${user.rating} R</b>
-                <small>최고 ${user.peakRating} R · 친구 코드 <button type="button" class="mp-friend-code-chip" data-copy-friend-code="${esc(user.friendCode)}" title="클릭해 친구 코드 복사"><span>${esc(user.friendCode)}</span>${renderRippleIcon('copy', 12)}</button></small>
-              </div>
-              <div class="op-progress-bar"><span style="width:${prog.progressPct}%;background:${prog.tier.accentColor}"></span></div>
-              <small class="mp-sub">${prog.nextTier ? `${prog.nextTier.labelKo} 승급까지 ${prog.pointsToNext} R` : '최고 등급 달성'}</small>
+              <button type="button" class="ol-mui-info-btn" data-open-tier-ladder="1" data-tier-code="${esc(user.tierCode)}" title="등급 기준표 보기">!</button>
             </div>
-          </div>
-
-          <div class="op-stats-grid">
-            <div class="op-stat"><span>단위전 총 판수</span><b>${user.rankedGames}전</b></div>
-            <div class="op-stat"><span>일장전 (16국)</span><b>${user.fullGames}전</b></div>
-            <div class="op-stat" title="국표 공식 표준점수 4·2·1·0 평균 (기준 1.75 MP)"><span>평균 순위점 (MP)</span><b>${user.rankedGames > 0 ? `${(user.avgTablePoints ?? 0).toFixed(2)} MP` : '-'}</b></div>
-            <div class="op-stat"><span>평균 순위 · 1~4위</span><b>${avgRank}위 (${user.rankCounts.join('/')})</b></div>
-          </div>
-
-          <div class="op-section op-detailed-stats-sec">
-            <h4>대전 상세 스탯 · 역 달성 기록</h4>
-            <div id="ol-profile-stats-host">
+            <div id="ol-profile-stats-host" class="mui-pm-stats-host">
               ${
                 this.profileStats
                   ? renderOnlineStatsPanelHtml(this.profileStats, this.profileStatsState, { hideProfileHeader: true })
                   : `<div class="oms-loading">${this.profileStatsLoading ? '대전 상세 스탯을 불러오고 있어요…' : '대전 스탯을 불러오는 중이에요…'}</div>`
               }
             </div>
-          </div>
+          `
+          : this.profileTab === 'guestbook'
+            ? `
+              <div class="mui-pm-gb-wrap">
+                <div class="mui-pm-gb-head">
+                  <h4>내 방명록 <span class="mp-pill">${this.myGuestbook.length}</span></h4>
+                  <small class="mp-sub">이모티콘·스탬프와 함께 인사말을 남겨보세요</small>
+                </div>
+                <form class="mui-gb-form" id="ol-my-gb-form">
+                  <div class="mui-gb-input-row">
+                    <input type="text" class="mp-input" id="ol-my-gb-input" maxlength="160" placeholder="방명록에 남길 말을 입력해 주세요…" ${this.myGbSubmitting ? 'disabled' : ''} />
+                    <button type="button" class="mp-btn mp-btn-sm ${this.myGbPickerOpen ? 'is-on' : ''}" id="ol-my-gb-toggle-emo" title="이모티콘 · 스탬프 선택">😊 스탬프</button>
+                    <button type="submit" class="mp-btn mp-btn-primary mp-btn-sm" ${this.myGbSubmitting ? 'disabled' : ''}>남기기</button>
+                  </div>
+                  ${
+                    this.myGbStampId
+                      ? `<div class="mui-gb-sel-stamp">
+                          <img src="${esc(resolveProfileIconUrl(this.myGbStampId, ''))}" alt="" />
+                          <span>스탬프 첨부됨</span>
+                          <button type="button" id="ol-my-gb-clear-stamp">✕ 해제</button>
+                        </div>`
+                      : ''
+                  }
+                  <div class="mui-gb-picker ${this.myGbPickerOpen ? 'is-open' : ''}" id="ol-my-gb-picker">
+                    <div class="mui-gb-emoji-row">
+                      ${quickEmojis.map((em) => `<button type="button" class="mui-gb-emo-btn" data-my-gb-emo="${em}">${em}</button>`).join('')}
+                    </div>
+                    <div class="mui-gb-stamp-grid">
+                      ${ONLINE_STAMPS.map(
+                        (st) => `<button type="button" class="mui-gb-stamp-btn ${this.myGbStampId === st.id ? 'is-active' : ''}" data-my-gb-stamp="${st.id}" title="${esc(st.label)}">
+                          <img src="${st.img}" alt="${esc(st.label)}" draggable="false" />
+                        </button>`,
+                      ).join('')}
+                    </div>
+                  </div>
+                </form>
+                <div class="mui-gb-list">
+                  ${
+                    this.myGuestbook.length === 0
+                      ? `<div class="mp-empty-box" style="padding:18px">아직 방명록에 남겨진 글이 없어요.</div>`
+                      : this.myGuestbook
+                          .map(
+                            (g) => `<div class="mui-gb-item">
+                              <img src="${esc(resolveProfileIconUrl(g.authorAvatarIconId, g.authorAvatarVoiceId))}" alt="" class="fp-gb-av" draggable="false" />
+                              <div class="fp-gb-body">
+                                <div class="fp-gb-meta">
+                                  <b>${esc(g.authorNickname)}</b><small>#${esc(g.authorNicknameTag)}</small>
+                                  <span class="fp-gb-time">${fmtDate(g.createdAt)}</span>
+                                  <button type="button" class="fp-gb-del" data-my-gb-del="${g.id}" title="삭제">삭제</button>
+                                </div>
+                                ${g.stampId ? `<img src="${esc(resolveProfileIconUrl(g.stampId, ''))}" alt="" class="mui-gb-msg-stamp" draggable="false" />` : ''}
+                                ${g.message ? `<p class="fp-gb-msg">${esc(g.message)}</p>` : ''}
+                              </div>
+                            </div>`,
+                          )
+                          .join('')
+                  }
+                </div>
+              </div>
+            `
+            : `
+              <div class="mui-pm-account-wrap">
+                <div class="op-section">
+                  <h4>닉네임 · 프로필 아이콘 · 대국 보이스</h4>
+                  <div class="mp-form-row">
+                    <label>닉네임 (2~12자${canRenameNow ? '' : `, ${renameDaysLeft}일 후 변경 가능`})
+                      <input id="prof-nick" class="mp-input" maxlength="12" value="${esc(user.nickname)}" ${canRenameNow ? '' : 'disabled'} />
+                    </label>
+                    <label>대국 음성 보이스
+                      <select id="prof-voice" class="mp-select">
+                        ${CHARACTER_VOICES.map((v) => `<option value="${v.id}" ${v.id === user.avatarVoiceId ? 'selected' : ''}>${v.label}</option>`).join('')}
+                      </select>
+                    </label>
+                  </div>
+                  ${renderProfileIconPickerHtml({
+                    idPrefix: 'ol-prof-avatar',
+                    selectedIconId: user.avatarIconId || '',
+                    voiceId: user.avatarVoiceId,
+                    compact: true,
+                  })}
+                  <div class="op-btn-row">
+                    <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="prof-save-btn">저장하기</button>
+                  </div>
+                </div>
+                <div class="op-section">
+                  <h4>Discord 계정 연동 ${hasDiscord ? '<span class="mp-pill is-ok">Discord 연동됨</span>' : '<span class="mp-pill">게스트 계정</span>'}</h4>
+                  ${
+                    hasDiscord
+                      ? `<p class="mp-sub">Discord 계정과 안전하게 연동되어 있어요. 어느 기기에서든 레이팅과 패보를 이어갈 수 있어요.</p>`
+                      : `<p class="mp-sub">Discord 계정을 연동하면 PC(.exe) · 모바일(.apk) · 웹 어디서나 현재 시즌 레이팅과 친구·패보가 유지됩니다.</p>
+                         <div class="op-btn-row">
+                           <button type="button" class="mp-btn mp-btn-discord mp-btn-sm" id="prof-link-discord">
+                             ${renderRippleIcon('discord', 16)} Discord 계정 연동하기
+                           </button>
+                         </div>`
+                  }
+                  <div class="op-btn-row" style="margin-top:10px">
+                    <button type="button" class="mp-btn mp-btn-sm" id="prof-logout-btn">로그아웃 · 계정 전환</button>
+                  </div>
+                </div>
+              </div>
+            `;
 
-          <div class="op-section">
-            <h4>닉네임 · 프로필 아이콘 · 대국 보이스</h4>
-            <div class="mp-form-row">
-              <label>닉네임 (2~12자${canRenameNow ? '' : `, ${renameDaysLeft}일 후 변경 가능`})
-                <input id="prof-nick" class="mp-input" maxlength="12" value="${esc(user.nickname)}" ${canRenameNow ? '' : 'disabled'} />
-              </label>
-              <label>대국 음성 보이스
-                <select id="prof-voice" class="mp-select">
-                  ${CHARACTER_VOICES.map((v) => `<option value="${v.id}" ${v.id === user.avatarVoiceId ? 'selected' : ''}>${v.label}</option>`).join('')}
-                </select>
-              </label>
-            </div>
-            ${renderProfileIconPickerHtml({
-              idPrefix: 'ol-prof-avatar',
-              selectedIconId: user.avatarIconId || '',
-              voiceId: user.avatarVoiceId,
-              compact: true,
-            })}
-            <div class="op-btn-row">
-              <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="prof-save-btn">저장하기</button>
-              <button type="button" class="mp-btn mp-btn-sm" id="prof-copy-code">${renderRippleIcon('copy', 14)} 친구 코드 복사</button>
-              <button type="button" class="mp-btn mp-btn-sm" id="prof-my-guestbook">내 방명록 보기</button>
-            </div>
+      return `
+        <div class="ol-scene-card mui-profile-card">
+          <div class="mui-modal-head">
+            <h2>프로필 · 대전 상세 전적</h2>
+            <button type="button" class="mui-close-btn" data-go-scene="${this.returnScene}" aria-label="닫기"><span>✕</span></button>
           </div>
+          <div class="mui-pm-body">
+            <aside class="mui-pm-left">
+              <div class="mui-pm-user-card">
+                <div class="mui-pm-avatar" id="mui-pm-go-avatar" title="클릭해 프로필 아이콘 변경">
+                  <img src="${esc(resolveProfileIconUrl(user.avatarIconId, user.avatarVoiceId))}" alt="" id="ol-prof-hero-avatar" draggable="false" />
+                  <span class="mui-pm-avatar-edit">변경</span>
+                </div>
+                <div class="mui-pm-user-meta">
+                  <strong>${esc(user.nickname)}</strong>
+                  <small>#${esc(user.nicknameTag)} · ${esc(voiceObj.label)}</small>
+                </div>
+              </div>
 
-          <div class="op-section">
-            <h4>Discord 계정 연동 ${hasDiscord ? '<span class="mp-pill is-ok">Discord 연동됨</span>' : '<span class="mp-pill">게스트 계정</span>'}</h4>
-            ${
-              hasDiscord
-                ? `<p class="mp-sub">Discord 계정과 안전하게 연동되어 있어요. 어느 기기에서든 Discord 로그인으로 레이팅과 패보를 이어갈 수 있어요.</p>`
-                : `<p class="mp-sub">Discord 계정을 연동하면 PC(.exe) · 모바일(.apk) · 웹 어디서나 현재 시즌 0 레이팅과 친구·패보가 유지됩니다.</p>
-                   <div class="op-btn-row">
-                     <button type="button" class="mp-btn mp-btn-discord mp-btn-sm" id="prof-link-discord">
-                       ${renderRippleIcon('discord', 16)} Discord 계정 연동하기
-                     </button>
-                   </div>`
-            }
-            <div class="op-btn-row" style="margin-top:12px">
-              <button type="button" class="mp-btn mp-btn-sm" id="prof-logout-btn">로그아웃 · 계정 전환</button>
+              <div class="mui-pm-bio-box">
+                <div class="mui-pm-bio-head">
+                  <span>프로필 메세지</span>
+                  ${
+                    !this.profileBioEditing
+                      ? `<button type="button" class="mui-pm-bio-edit" id="ol-bio-edit-btn">편집</button>`
+                      : ''
+                  }
+                </div>
+                ${
+                  !this.profileBioEditing
+                    ? `<div class="mui-pm-bio-text">${bioDisplay ? esc(bioDisplay) : '<span class="is-empty">한 줄 자기소개를 입력해 보세요.</span>'}</div>`
+                    : `<div class="mui-pm-bio-editor">
+                        <textarea id="ol-bio-input" class="mui-pm-bio-input" maxlength="80" placeholder="프로필 메세지를 입력하세요 (최대 80자)">${esc(bioDisplay)}</textarea>
+                        <div class="mui-pm-bio-actions">
+                          <button type="button" class="mui-bio-act" id="ol-bio-cancel">취소</button>
+                          <button type="button" class="mui-bio-act is-save" id="ol-bio-save">저장</button>
+                        </div>
+                      </div>`
+                }
+              </div>
+
+              <nav class="mui-pm-tabs" aria-label="프로필 섹션">
+                <button type="button" class="mui-pm-tab ${this.profileTab === 'basic' ? 'is-active' : ''}" data-prof-tab="basic"><span>기본 스탯</span></button>
+                <button type="button" class="mui-pm-tab ${this.profileTab === 'yaku' ? 'is-active' : ''}" data-prof-tab="yaku"><span>역 달성 횟수</span></button>
+                <button type="button" class="mui-pm-tab ${this.profileTab === 'guestbook' ? 'is-active' : ''}" data-prof-tab="guestbook"><span>방명록 (${this.myGuestbook.length})</span></button>
+                <button type="button" class="mui-pm-tab ${this.profileTab === 'account' ? 'is-active' : ''}" data-prof-tab="account"><span>프로필 설정</span></button>
+              </nav>
+
+              <button type="button" class="mui-pm-friend-code" id="prof-copy-code" title="클릭해 친구 코드 복사">
+                <div>
+                  <span class="mui-fc-lbl">친구 코드</span>
+                  <span class="mui-fc-val">${esc(user.friendCode)}</span>
+                </div>
+                <span class="mui-fc-copy">복사</span>
+              </button>
+            </aside>
+
+            <div class="mui-pm-right">
+              ${rightBodyHtml}
             </div>
           </div>
         </div>
@@ -1964,7 +2135,8 @@ export class OnlineLobbyController {
 
     const prog = computeTierProgress(user.rating, user.tierCode);
     const isHome = this.scene === 'home';
-    // Smooth 3D camera transition (90° top-down on Home -> ~52° oblique pond view on Sub-scenes)
+    const isLobbyStage = this.scene === 'home' || this.scene === 'ranked';
+    // Smooth 3D camera transition (90° top-down on Home -> ~45° oblique pond view on Ranked & Sub-scenes!)
     // and tier-scaled floating lantern count (Bronze 4 -> Silver 5 -> Gold 6 -> Plat 7 -> Dia 8 -> Master 9 -> 연주 10)
     this.rippleCanvas?.setCameraTilt(isHome ? 0 : 1);
     this.rippleCanvas?.setLanternCount(lanternCountForTierCode(user.tierCode));
@@ -2015,23 +2187,27 @@ export class OnlineLobbyController {
       : '';
 
     this.container.innerHTML = `
-      <div class="ol-shell is-scene-${this.scene}">
+      <div class="ol-shell is-modern-ui is-scene-${this.scene}">
         <header class="ol-topbar">
           <div class="ol-top-left">
             ${
-              isHome
-                ? `<button type="button" class="ol-profile-pill" data-go-scene="profile" title="프로필 · 아이콘 · 닉네임 · Discord 연동">
-                    <div class="ol-avatar-thumb-wrap"><img src="${esc(resolveProfileIconUrl(user.avatarIconId, user.avatarVoiceId))}" alt="" class="ol-avatar-thumb" draggable="false" /></div>
-                    <div class="ol-emblem-wrap">${renderTierEmblemSvg(user.tierCode, 46)}</div>
-                    <div class="ol-prof-text">
-                      <div class="ol-prof-top">
-                        <span class="ol-season-chip">${esc(CURRENT_SEASON.labelKo)}</span>
-                        <span class="ol-tier-pill" data-open-tier-ladder="1" data-tier-code="${esc(user.tierCode)}" title="클릭해 등급 기준표 보기" style="--tier-col:${prog.tier.accentColor}">${esc(prog.tier.labelKo)}</span>
-                        <span class="ol-rating-val">${user.rating} R</span>
+              isLobbyStage
+                ? `<div class="ol-mui-player-plate" data-go-scene="profile" role="button" tabindex="0" title="프로필 · 전적 · 메세지 · 아이콘 변경">
+                    <div class="ol-mui-pp-inner">
+                      <div class="ol-emblem-wrap" title="클릭해 등급 기준표 보기">${renderTierEmblemSvg(user.tierCode, 44)}</div>
+                      <div class="ol-avatar-thumb-wrap"><img src="${esc(resolveProfileIconUrl(user.avatarIconId, user.avatarVoiceId))}" alt="" class="ol-avatar-thumb" draggable="false" /></div>
+                      <div class="ol-prof-text">
+                        <div class="ol-prof-top">
+                          <span class="ol-prof-nick">${esc(user.nickname)}</span>
+                          <span class="ol-tier-pill" data-open-tier-ladder="1" data-tier-code="${esc(user.tierCode)}" title="클릭해 등급 기준표 보기">${esc(prog.tier.labelKo)}</span>
+                        </div>
+                        <div class="ol-mui-pp-gauge-row">
+                          <div class="ol-mui-pp-gauge"><span style="width:${Math.max(6, prog.progressPct)}%"></span></div>
+                          <span class="ol-rating-val">${user.rating} R</span>
+                        </div>
                       </div>
-                      <div class="ol-prof-nick">${esc(user.nickname)}<small>#${esc(user.nicknameTag)}</small></div>
                     </div>
-                  </button>`
+                  </div>`
                 : `<div class="ol-scene-nav">
                     <button type="button" class="ol-back-scene-btn" data-go-scene="${
                       this.scene === 'tournament_create'
@@ -2039,12 +2215,12 @@ export class OnlineLobbyController {
                         : this.scene === 'profile' || this.scene === 'rules' || this.scene === 'settings'
                           ? this.returnScene
                           : 'home'
-                    }">← ${
+                    }"><span>← ${
                       (this.scene === 'profile' || this.scene === 'rules' || this.scene === 'settings') &&
                       this.returnScene !== 'home'
                         ? '돌아가기'
                         : '로비'
-                    }</button>
+                    }</span></button>
                     <img src="${this.getLogoSrc()}" alt="작연" class="ol-mini-logo" />
                     <span class="ol-scene-sep">/</span>
                     <h2 class="ol-scene-heading">${esc(SCENE_TITLES[this.scene])}</h2>
@@ -2067,7 +2243,7 @@ export class OnlineLobbyController {
               <span>설정</span>
             </button>
             <button type="button" class="ol-top-ico-btn is-ai-back" id="ol-top-ai">
-              ${renderRippleIcon('practice', 15)} <span>AI 연습</span>
+              ${renderRippleIcon('practice', 14)} <span>AI 연습</span>
             </button>
           </div>
         </header>
@@ -2079,29 +2255,36 @@ export class OnlineLobbyController {
 
         <main class="ol-scene-stage">
           ${
-            isHome
-              ? this.renderHomeSceneHtml().replace('class="ol-home-stage"', `class="ol-home-stage${sceneChanged ? ' is-entering' : ''}"`)
+            isLobbyStage
+              ? this.renderHomeOrRankedStageHtml().replace('class="ol-home-stage', `class="ol-home-stage${sceneChanged ? ' is-entering' : ''}`)
               : `<div class="ol-scene-scroll${sceneChanged ? ' is-entering' : ''}${this.scene !== 'friend_room' ? ' is-popup-backdrop' : ''}" id="ol-scene-scroll">${this.renderSubSceneHtml()}</div>`
           }
         </main>
 
         <nav class="ol-bottom-dock" aria-label="온라인 로비 메뉴">
-          <button type="button" class="ol-dock-item ${this.scene === 'friends' ? 'is-active' : ''}" data-go-scene="friends" aria-label="친구">
-            <img src="/online/dock-friends.png" alt="친구" class="odi-calli-img" draggable="false" />
-            ${this.pendingFriendCount > 0 ? `<span class="odi-badge">${this.pendingFriendCount}</span>` : ''}
-          </button>
-          <button type="button" class="ol-dock-item ${this.scene === 'spectate' ? 'is-active' : ''}" data-go-scene="spectate" aria-label="관전">
-            <img src="/online/dock-spectate.png" alt="관전" class="odi-calli-img" draggable="false" />
-          </button>
-          <button type="button" class="ol-dock-item ${this.scene === 'paipu' ? 'is-active' : ''}" data-go-scene="paipu" aria-label="패보">
-            <img src="/online/dock-paipu.png" alt="패보" class="odi-calli-img" draggable="false" />
-          </button>
-          <button type="button" class="ol-dock-item ${this.scene === 'rank' ? 'is-active' : ''}" data-go-scene="rank" aria-label="순위">
-            <img src="/online/dock-rank.png" alt="순위" class="odi-calli-img" draggable="false" />
-          </button>
-          <button type="button" class="ol-dock-item ${this.scene === 'profile' ? 'is-active' : ''}" data-go-scene="profile" aria-label="프로필">
-            <img src="/online/dock-profile.png" alt="프로필" class="odi-calli-img is-wide" draggable="false" />
-          </button>
+          <div class="ol-dock-trapezoid">
+            <button type="button" class="ol-dock-item ${this.scene === 'profile' ? 'is-active' : ''}" data-go-scene="profile">
+              <span class="ol-dock-ico" style="--dc:#128afa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span>
+              <span class="ol-dock-lbl">프로필</span>
+            </button>
+            <button type="button" class="ol-dock-item ${this.scene === 'rank' ? 'is-active' : ''}" data-go-scene="rank">
+              <span class="ol-dock-ico" style="--dc:#eab308"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4z"/></svg></span>
+              <span class="ol-dock-lbl">랭킹</span>
+            </button>
+            <button type="button" class="ol-dock-item ${this.scene === 'friends' ? 'is-active' : ''}" data-go-scene="friends">
+              <span class="ol-dock-ico" style="--dc:#12b89d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M16.5 19h4.5a4.5 4.5 0 0 0-3.5-4.4"/></svg></span>
+              <span class="ol-dock-lbl">친구</span>
+              ${this.pendingFriendCount > 0 ? `<span class="odi-badge">${this.pendingFriendCount}</span>` : ''}
+            </button>
+            <button type="button" class="ol-dock-item ${this.scene === 'paipu' ? 'is-active' : ''}" data-go-scene="paipu">
+              <span class="ol-dock-ico" style="--dc:#6366f1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12.5" x2="15" y2="12.5"/><line x1="9" y1="17" x2="12.5" y2="17"/></svg></span>
+              <span class="ol-dock-lbl">패보</span>
+            </button>
+            <button type="button" class="ol-dock-item ${this.scene === 'spectate' ? 'is-active' : ''}" data-go-scene="spectate">
+              <span class="ol-dock-ico" style="--dc:#f05252"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg></span>
+              <span class="ol-dock-lbl">관전</span>
+            </button>
+          </div>
         </nav>
 
         ${this.renderProposalOverlaysHtml()}
@@ -2192,10 +2375,24 @@ export class OnlineLobbyController {
       });
     });
 
-    // Home main 3 banners + medallion + voice cycle
-    this.container.querySelector('#ol-btn-ranked')?.addEventListener('click', () => void this.navigateScene('ranked'));
-    this.container.querySelector('#ol-btn-tournament')?.addEventListener('click', () => void this.navigateScene('tournament'));
-    this.container.querySelector('#ol-btn-friend')?.addEventListener('click', () => {
+    // Home main 3 banners + medallion + voice cycle + (!) Info Popover buttons
+    this.container.querySelectorAll<HTMLButtonElement>('[data-open-mui-info]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const topic = btn.dataset.openBaInfo as 'full' | 'half' | 'east' | 'ranked' | 'tournament' | 'friend' | undefined;
+        this.openRankedInfoModal(topic);
+      });
+    });
+    this.container.querySelector('#ol-btn-ranked')?.addEventListener('click', (ev) => {
+      if ((ev.target as HTMLElement).closest('[data-open-mui-info]')) return;
+      void this.navigateScene('ranked');
+    });
+    this.container.querySelector('#ol-btn-tournament')?.addEventListener('click', (ev) => {
+      if ((ev.target as HTMLElement).closest('[data-open-mui-info]')) return;
+      void this.navigateScene('tournament');
+    });
+    this.container.querySelector('#ol-btn-friend')?.addEventListener('click', (ev) => {
+      if ((ev.target as HTMLElement).closest('[data-open-mui-info]')) return;
       void this.navigateScene(this.currentFriendRoom ? 'friend_room' : 'friend_hub');
     });
     const crestEl = this.container.querySelector<HTMLElement>('#ol-center-crest');
@@ -2298,12 +2495,15 @@ export class OnlineLobbyController {
         this.render();
       }
     });
-    this.container.querySelectorAll<HTMLInputElement>('[data-rank-len]').forEach((cb) => {
-      cb.addEventListener('change', () => {
-        const len = cb.dataset.rankLen as MatchLength;
-        if (cb.checked) this.selectedLengths.add(len);
-        else if (this.selectedLengths.size > 1) this.selectedLengths.delete(len);
-        else cb.checked = true;
+    this.container.querySelectorAll<HTMLElement>('[data-toggle-rank-len]').forEach((card) => {
+      card.addEventListener('click', (ev) => {
+        if ((ev.target as HTMLElement).closest('[data-open-mui-info]')) return;
+        const len = card.dataset.toggleRankLen as MatchLength;
+        if (this.selectedLengths.has(len)) {
+          if (this.selectedLengths.size > 1) this.selectedLengths.delete(len);
+        } else {
+          this.selectedLengths.add(len);
+        }
         this.render();
       });
     });
@@ -2790,7 +2990,103 @@ export class OnlineLobbyController {
       }
     }
 
-    // Profile Scene
+    // Profile Scene — Tabs, Inline Bio Editor, Embedded Guestbook with Emoticons/Stamps, & Account Settings
+    this.container.querySelectorAll<HTMLButtonElement>('[data-prof-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.dataset.profTab as 'basic' | 'yaku' | 'guestbook' | 'account';
+        if (this.profileTab === nextTab) return;
+        this.profileTab = nextTab;
+        if (nextTab === 'basic') this.profileStatsState.subTab = 'basic';
+        else if (nextTab === 'yaku') this.profileStatsState.subTab = 'yaku';
+        this.render();
+      });
+    });
+    this.container.querySelector('#mui-pm-go-avatar')?.addEventListener('click', () => {
+      this.profileTab = 'account';
+      this.render();
+    });
+    this.container.querySelector('#ol-bio-edit-btn')?.addEventListener('click', () => {
+      this.profileBioEditing = true;
+      this.render();
+      const ta = this.container.querySelector<HTMLTextAreaElement>('#ol-bio-input');
+      ta?.focus();
+    });
+    this.container.querySelector('#ol-bio-cancel')?.addEventListener('click', () => {
+      this.profileBioEditing = false;
+      this.render();
+    });
+    this.container.querySelector('#ol-bio-save')?.addEventListener('click', async () => {
+      const val = this.container.querySelector<HTMLTextAreaElement>('#ol-bio-input')?.value ?? '';
+      const r = await onlineClient.updateProfile({ bio: val });
+      this.profileBioEditing = false;
+      this.showToast(r.ok ? '프로필 메세지가 저장되었어요.' : r.error);
+      this.render();
+    });
+    this.container.querySelector('#ol-my-gb-toggle-emo')?.addEventListener('click', () => {
+      this.myGbPickerOpen = !this.myGbPickerOpen;
+      this.render();
+    });
+    this.container.querySelector('#ol-my-gb-clear-stamp')?.addEventListener('click', () => {
+      this.myGbStampId = '';
+      this.render();
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-my-gb-emo]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const inp = this.container.querySelector<HTMLInputElement>('#ol-my-gb-input');
+        if (inp) {
+          inp.value = `${inp.value}${btn.dataset.myGbEmo || ''}`.slice(0, 160);
+          inp.focus();
+        }
+      });
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-my-gb-stamp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sid = btn.dataset.myGbStamp || '';
+        this.myGbStampId = this.myGbStampId === sid ? '' : sid;
+        this.render();
+      });
+    });
+    this.container.querySelector<HTMLFormElement>('#ol-my-gb-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (this.myGbSubmitting) return;
+      const inp = this.container.querySelector<HTMLInputElement>('#ol-my-gb-input');
+      const msg = inp?.value.trim() || '';
+      if (!msg && !this.myGbStampId) return;
+      this.myGbSubmitting = true;
+      const r = await onlineClient.postGuestbook(user.id, msg, this.myGbStampId);
+      this.myGbSubmitting = false;
+      if (r.ok) {
+        this.myGuestbook = [r.entry, ...this.myGuestbook];
+        this.myGbStampId = '';
+        this.myGbPickerOpen = false;
+        this.showToast('방명록에 글을 남겼어요.');
+      } else {
+        this.showToast(r.error);
+      }
+      this.render();
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-my-gb-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const eid = Number(btn.dataset.myGbDel || 0);
+        if (!eid) return;
+        const r = await onlineClient.deleteGuestbook(eid);
+        if (r.ok) {
+          this.myGuestbook = this.myGuestbook.filter((x) => x.id !== eid);
+          this.render();
+        }
+      });
+    });
+    this.container.querySelectorAll<HTMLElement>('[data-open-tier-ladder]').forEach((el) => {
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openTierLadderModal({
+          highlightTierCode: el.dataset.tierCode || user.tierCode,
+          myTierCode: user.tierCode,
+          onGoRules: () => void this.navigateScene('rules'),
+        });
+      });
+    });
+
     const profAvatarPicker = bindProfileIconPicker(this.container, 'ol-prof-avatar', {
       getVoiceId: () =>
         this.container.querySelector<HTMLSelectElement>('#prof-voice')?.value ?? user.avatarVoiceId,

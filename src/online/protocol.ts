@@ -79,6 +79,7 @@ export interface OnlineUserProfile {
   displayName: string; // e.g. '치즈나베#4821' or '치즈나베'
   avatarVoiceId: string;
   avatarIconId?: string;
+  bio?: string;
   titleId: string;
   seasonId?: string;
   seasonLabel?: string;
@@ -141,6 +142,7 @@ export interface GuestbookEntry {
   authorAvatarIconId?: string;
   authorAvatarVoiceId?: string;
   message: string;
+  stampId?: string;
   createdAt: number;
 }
 
@@ -151,6 +153,7 @@ export interface FriendProfileDetailResponse {
   nicknameTag: string;
   avatarVoiceId: string;
   avatarIconId?: string;
+  bio?: string;
   rating: number;
   peakRating: number;
   tierCode: TierCode;
