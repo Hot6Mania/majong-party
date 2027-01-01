@@ -16,6 +16,9 @@ const server = new OnlinePartyServer({
   discordClientId: process.env.DISCORD_CLIENT_ID,
   discordClientSecret: process.env.DISCORD_CLIENT_SECRET,
   discordRedirectUri: process.env.DISCORD_REDIRECT_URI,
+  googleClientId: process.env.GOOGLE_CLIENT_ID,
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+  googleRedirectUri: process.env.GOOGLE_REDIRECT_URI,
   frontendOrigin: process.env.FRONTEND_ORIGIN,
 });
 

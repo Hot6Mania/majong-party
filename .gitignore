@@ -8,6 +8,10 @@ public/models/*.pt
 public/models/*.pkl
 *.local.md
 AGENTS.md
+.env
+.env.*
+**/.env
+**/.env.*
 .wrangler/
 .DS_Store
 __pycache__/

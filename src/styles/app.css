@@ -12948,6 +12948,43 @@ html[data-theme='light'] .mdm-caveat strong {
   border-color: #818cf8;
   color: #ffffff;
 }
+.mp-btn-google {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  color: #182742;
+  font-weight: 800;
+  box-shadow: 0 3px 0 rgba(24, 39, 66, 0.12);
+}
+.mp-btn-google:hover:not(:disabled) {
+  background: #f5f9ff;
+  border-color: #128afa;
+  color: #182742;
+}
+.ol-oauth-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.ol-oauth-stack .ol-google-btn,
+.ol-oauth-stack .ol-discord-btn {
+  width: 100%;
+}
+.mp-set-google-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
 
 /* Bright Sky-White Modern UI Stage with Right Diagonal White Split */
 .ol-persistent-root {

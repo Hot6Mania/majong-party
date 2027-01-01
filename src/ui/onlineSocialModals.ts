@@ -599,6 +599,7 @@ export async function openOnlineProfileModal(onUpdated?: () => void): Promise<vo
     ? 0
     : Math.ceil((user.nicknameNextChangeAt - Date.now()) / (24 * 3600_000));
   const hasDiscord = user.linkedProviders.includes('discord');
+  const hasGoogle = user.linkedProviders.includes('google');
 
   const modal = mountModal(
     'mp-online-profile-modal',
@@ -660,18 +661,25 @@ export async function openOnlineProfileModal(onUpdated?: () => void): Promise<vo
         </div>
 
         <div class="op-section">
-          <h4>Discord 계정 연동 ${hasDiscord ? '<span class="mp-pill is-ok">Discord 연동됨</span>' : '<span class="mp-pill">게스트 계정</span>'}</h4>
-          ${
-            hasDiscord
-              ? `<p class="mp-sub">Discord 계정과 연동되어 있어요. PC(.exe), 모바일(.apk), 웹 어디서나 Discord 로그인으로 현재 레이팅·친구·패보를 그대로 이어서 사용할 수 있어요.</p>`
-              : `<p class="mp-sub">Discord 계정을 연동하면 기기를 바꾸거나 앱을 재설치해도 현재 시즌 0 레이팅·친구·패보가 안전하게 유지돼요.</p>
-                 <div class="op-btn-row">
-                   <button type="button" class="mp-btn mp-btn-discord mp-btn-sm" id="prof-link-discord">
+          <h4>소셜 계정 연동 ${hasGoogle ? '<span class="mp-pill is-ok">Google 연동됨</span> ' : ''}${hasDiscord ? '<span class="mp-pill is-ok">Discord 연동됨</span>' : !hasGoogle ? '<span class="mp-pill">게스트 계정</span>' : ''}</h4>
+          <p class="mp-sub">Google 또는 Discord 계정을 연동하면 기기를 바꾸거나 앱을 재설치해도 현재 시즌 0 레이팅·친구·패보가 안전하게 유지돼요.</p>
+          <div class="op-btn-row" style="flex-wrap:wrap;gap:8px">
+            ${
+              !hasGoogle
+                ? `<button type="button" class="mp-btn mp-btn-google mp-btn-sm" id="prof-link-google">
+                     ${renderRippleIcon('google', 16)} Google 계정 연동하기
+                   </button>`
+                : ''
+            }
+            ${
+              !hasDiscord
+                ? `<button type="button" class="mp-btn mp-btn-discord mp-btn-sm" id="prof-link-discord">
                      ${renderRippleIcon('discord', 16)} Discord 계정 연동하기
-                   </button>
-                   ${!providers.discordEnabled ? '<small class="mp-sub">서버 Discord OAuth 키 설정 후 즉시 활성화됩니다.</small>' : ''}
-                 </div>`
-          }
+                   </button>`
+                : ''
+            }
+            ${!providers.googleEnabled && !providers.discordEnabled ? '<small class="mp-sub">서버 OAuth 키 설정 후 즉시 활성화됩니다.</small>' : ''}
+          </div>
           <div class="op-btn-row" style="margin-top:10px">
             <button type="button" class="mp-btn mp-btn-sm" id="prof-logout-btn">로그아웃 · 계정 전환</button>
           </div>
@@ -720,6 +728,10 @@ export async function openOnlineProfileModal(onUpdated?: () => void): Promise<vo
     } else {
       msgEl.textContent = r.error;
     }
+  });
+
+  modal.querySelector('#prof-link-google')?.addEventListener('click', () => {
+    onlineClient.startGoogleAuth('link');
   });
 
   modal.querySelector('#prof-link-discord')?.addEventListener('click', () => {

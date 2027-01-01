@@ -481,14 +481,21 @@ export class OnlineClient {
     return { ok: false, error: res.error || '계정 생성에 실패했어요.' };
   }
 
-  async getAuthProviders(): Promise<{ discordEnabled: boolean }> {
+  async getAuthProviders(): Promise<{ discordEnabled: boolean; googleEnabled: boolean }> {
     try {
-      const res = await this.apiRequest<{ ok?: boolean; discordEnabled?: boolean }>('/api/auth/providers', {
+      const res = await this.apiRequest<{
+        ok?: boolean;
+        discordEnabled?: boolean;
+        googleEnabled?: boolean;
+      }>('/api/auth/providers', {
         auth: false,
       });
-      return { discordEnabled: Boolean(res.discordEnabled) };
+      return {
+        discordEnabled: Boolean(res.discordEnabled),
+        googleEnabled: Boolean(res.googleEnabled),
+      };
     } catch {
-      return { discordEnabled: false };
+      return { discordEnabled: false, googleEnabled: false };
     }
   }
 
@@ -526,6 +533,7 @@ export class OnlineClient {
   }
 
   private async finalizeNativeDiscordAuth(payload: {
+    provider?: 'discord' | 'google';
     token?: string;
     linked?: boolean;
     error?: string;
@@ -549,6 +557,7 @@ export class OnlineClient {
       window.dispatchEvent(
         new CustomEvent('mp-discord-auth-complete', {
           detail: {
+            provider: payload.provider ?? 'discord',
             tokenApplied: Boolean(payload.token),
             linked: Boolean(payload.linked),
             error: payload.error,
@@ -586,7 +595,11 @@ export class OnlineClient {
     };
   }
 
-  private startNativeHandoffPolling(handoffId: string, returnPath: '/online' | '/settings'): void {
+  private startNativeHandoffPolling(
+    provider: 'discord' | 'google',
+    handoffId: string,
+    returnPath: '/online' | '/settings',
+  ): void {
     this.stopHandoffPolling();
     this.ensureNativeAuthBridge();
     const startedAt = Date.now();
@@ -608,10 +621,11 @@ export class OnlineClient {
           linked?: boolean;
           error?: string;
           returnPath?: string;
-        }>(`/api/auth/discord/handoff?id=${encodeURIComponent(handoffId)}`, { auth: false });
+        }>(`/api/auth/${provider}/handoff?id=${encodeURIComponent(handoffId)}`, { auth: false });
         if (!settled && res.ok && res.status === 'done') {
           settled = true;
           await this.finalizeNativeDiscordAuth({
+            provider,
             token: res.token,
             linked: res.linked,
             error: res.error,
@@ -641,8 +655,11 @@ export class OnlineClient {
     this.activeHandoffTimer = setInterval(() => void checkOnce(), 1000);
   }
 
-  /** Redirect user to OCI Server Discord OAuth2 start endpoint (login or upgrade guest account). */
-  startDiscordAuth(mode: 'login' | 'link', returnPath: '/online' | '/settings' = '/online'): void {
+  private startOAuthFlow(
+    provider: 'discord' | 'google',
+    mode: 'login' | 'link',
+    returnPath: '/online' | '/settings' = '/online',
+  ): void {
     if (typeof window === 'undefined') return;
     const base = resolveOnlineApiBaseUrl();
     const params = new URLSearchParams();
@@ -659,8 +676,8 @@ export class OnlineClient {
       const handoffId = this.generateHandoffId();
       params.set('client', isAndroid ? 'android' : 'desktop');
       params.set('handoff_id', handoffId);
-      this.startNativeHandoffPolling(handoffId, returnPath);
-      const authUrl = `${base}/api/auth/discord/start?${params.toString()}`;
+      this.startNativeHandoffPolling(provider, handoffId, returnPath);
+      const authUrl = `${base}/api/auth/${provider}/start?${params.toString()}`;
       if (isAndroid) {
         // Triggers MainActivity.shouldOverrideUrlLoading -> opens external Chrome while WebView stays alive!
         window.location.href = authUrl;
@@ -676,24 +693,44 @@ export class OnlineClient {
       return;
     }
 
-    window.location.href = `${base}/api/auth/discord/start?${params.toString()}`;
+    window.location.href = `${base}/api/auth/${provider}/start?${params.toString()}`;
   }
 
-  /** Consume `#discord_token=...`, `#discord_linked=1`, or `#discord_error=...` from URL hash after OAuth redirect. */
-  consumeDiscordAuthCallbackFromHash(): { tokenApplied?: boolean; linked?: boolean; error?: string } {
+  /** Redirect user to OCI Server Discord OAuth2 start endpoint (login or upgrade guest account). */
+  startDiscordAuth(mode: 'login' | 'link', returnPath: '/online' | '/settings' = '/online'): void {
+    this.startOAuthFlow('discord', mode, returnPath);
+  }
+
+  /** Redirect user to OCI Server Google OAuth2 start endpoint (login or upgrade guest account). */
+  startGoogleAuth(mode: 'login' | 'link', returnPath: '/online' | '/settings' = '/online'): void {
+    this.startOAuthFlow('google', mode, returnPath);
+  }
+
+  /** Consume `#discord_*` or `#google_*` OAuth callback params from URL hash. */
+  consumeDiscordAuthCallbackFromHash(): {
+    tokenApplied?: boolean;
+    linked?: boolean;
+    error?: string;
+    provider?: 'discord' | 'google';
+  } {
     if (typeof window === 'undefined') return {};
     const hash = window.location.hash || '';
-    if (
-      !hash.includes('discord_token=') &&
-      !hash.includes('discord_error=') &&
-      !hash.includes('discord_linked=')
-    ) {
+    const isGoogle =
+      hash.includes('google_token=') ||
+      hash.includes('google_error=') ||
+      hash.includes('google_linked=');
+    const isDiscord =
+      hash.includes('discord_token=') ||
+      hash.includes('discord_error=') ||
+      hash.includes('discord_linked=');
+    if (!isGoogle && !isDiscord) {
       return {};
     }
+    const provider: 'discord' | 'google' = isGoogle ? 'google' : 'discord';
     const params = new URLSearchParams(hash.replace(/^#/, ''));
-    const token = params.get('discord_token');
-    const linked = params.get('discord_linked');
-    const error = params.get('discord_error');
+    const token = params.get(`${provider}_token`);
+    const linked = params.get(`${provider}_linked`);
+    const error = params.get(`${provider}_error`);
     try {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     } catch {
@@ -702,14 +739,14 @@ export class OnlineClient {
     if (token) {
       this.setToken(token);
       window.dispatchEvent(new CustomEvent('mp-auth-logged-in'));
-      return { tokenApplied: true };
+      return { tokenApplied: true, provider };
     }
     if (linked === '1') {
       window.dispatchEvent(new CustomEvent('mp-auth-logged-in'));
-      return { linked: true };
+      return { linked: true, provider };
     }
     if (error) {
-      return { error };
+      return { error, provider };
     }
     return {};
   }

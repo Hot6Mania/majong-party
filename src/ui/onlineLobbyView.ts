@@ -158,6 +158,7 @@ export class OnlineLobbyController {
   private clientState: OnlineClientState = onlineClient.getState();
   private serverReachable: boolean | null = null;
   private discordEnabled = false;
+  private googleEnabled = false;
   private rankedReadiness: RankedNeuralReadiness = {
     allReady: false,
     readyIds: [],
@@ -283,13 +284,23 @@ export class OnlineLobbyController {
     this.unsubMsg = onlineClient.subscribeMessages((msg) => this.handleServerMsg(msg));
     onlineClient.ensureNativeAuthBridge();
     this.onNativeDiscordAuth = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ tokenApplied?: boolean; linked?: boolean; error?: string }>).detail;
+      const detail = (
+        ev as CustomEvent<{
+          provider?: 'discord' | 'google';
+          tokenApplied?: boolean;
+          linked?: boolean;
+          error?: string;
+        }>
+      ).detail;
+      const provLabel = detail?.provider === 'google' ? 'Google' : 'Discord';
       if (detail?.error) {
         this.authError = detail.error;
         this.render();
       } else if (detail?.tokenApplied || detail?.linked) {
         this.authError = '';
-        this.showToast(detail.linked ? 'Discord 계정이 연동되었어요!' : 'Discord로 로그인되었어요!');
+        this.showToast(
+          detail.linked ? `${provLabel} 계정이 연동되었어요!` : `${provLabel}로 로그인되었어요!`,
+        );
         void this.refreshFriendsData().finally(() => this.render());
       }
     };
@@ -339,6 +350,7 @@ export class OnlineLobbyController {
     ]);
     this.serverReachable = health.ok;
     this.discordEnabled = providers.discordEnabled;
+    this.googleEnabled = providers.googleEnabled;
     this.rankedReadiness = readiness;
 
     onlineClient.reloadTokenFromStorage();
@@ -715,15 +727,21 @@ export class OnlineLobbyController {
           </div>
           ${offlineBanner}
 
-          <button type="button" class="mp-btn mp-btn-discord mp-btn-xl ol-discord-btn" id="ol-discord-login">
-            ${renderRippleIcon('discord', 20)}
-            <span>Discord로 로그인</span>
-          </button>
+          <div class="ol-oauth-stack">
+            <button type="button" class="mp-btn mp-btn-google mp-btn-xl ol-google-btn" id="ol-google-login">
+              ${renderRippleIcon('google', 20)}
+              <span>Google로 로그인</span>
+            </button>
+            <button type="button" class="mp-btn mp-btn-discord mp-btn-xl ol-discord-btn" id="ol-discord-login">
+              ${renderRippleIcon('discord', 20)}
+              <span>Discord로 로그인</span>
+            </button>
+          </div>
           <p class="ol-auth-hint">
             ${
-              this.discordEnabled
-                ? 'PC · 모바일 · 웹 어디서나 Discord 계정으로 레이팅과 패보를 동기화해요.'
-                : 'Discord OAuth 서버 키 설정 완료 시 즉시 사용할 수 있어요. 지금은 아래 닉네임으로 바로 시작해 보세요.'
+              this.googleEnabled || this.discordEnabled
+                ? 'PC · 모바일 · 웹 어디서나 Google 또는 Discord 계정으로 레이팅과 패보를 동기화해요.'
+                : '소셜 로그인 서버 키 설정 완료 시 즉시 사용할 수 있어요. 지금은 아래 닉네임으로 바로 시작해 보세요.'
             }
           </p>
 
@@ -1883,6 +1901,7 @@ export class OnlineLobbyController {
         ? 0
         : Math.ceil((user.nicknameNextChangeAt - Date.now()) / (24 * 3600_000));
       const hasDiscord = user.linkedProviders.includes('discord');
+      const hasGoogle = user.linkedProviders.includes('google');
       const voiceObj = CHARACTER_VOICES.find((v) => v.id === user.avatarVoiceId) ?? CHARACTER_VOICES[0];
       const bioDisplay = (user.bio || '').trim();
 
@@ -1986,17 +2005,24 @@ export class OnlineLobbyController {
                   </div>
                 </div>
                 <div class="op-section">
-                  <h4>Discord 계정 연동 ${hasDiscord ? '<span class="mp-pill is-ok">Discord 연동됨</span>' : '<span class="mp-pill">게스트 계정</span>'}</h4>
-                  ${
-                    hasDiscord
-                      ? `<p class="mp-sub">Discord 계정과 안전하게 연동되어 있어요. 어느 기기에서든 레이팅과 패보를 이어갈 수 있어요.</p>`
-                      : `<p class="mp-sub">Discord 계정을 연동하면 PC(.exe) · 모바일(.apk) · 웹 어디서나 현재 시즌 레이팅과 친구·패보가 유지됩니다.</p>
-                         <div class="op-btn-row">
-                           <button type="button" class="mp-btn mp-btn-discord mp-btn-sm" id="prof-link-discord">
+                  <h4>소셜 계정 연동 ${hasGoogle ? '<span class="mp-pill is-ok">Google 연동됨</span> ' : ''}${hasDiscord ? '<span class="mp-pill is-ok">Discord 연동됨</span>' : !hasGoogle ? '<span class="mp-pill">게스트 계정</span>' : ''}</h4>
+                  <p class="mp-sub">Google 또는 Discord 계정을 연동하면 PC(.exe) · 모바일(.apk) · 웹 어디서나 현재 시즌 레이팅과 친구·패보가 유지됩니다.</p>
+                  <div class="op-btn-row" style="flex-wrap:wrap;gap:8px">
+                    ${
+                      !hasGoogle
+                        ? `<button type="button" class="mp-btn mp-btn-google mp-btn-sm" id="prof-link-google">
+                             ${renderRippleIcon('google', 16)} Google 계정 연동하기
+                           </button>`
+                        : ''
+                    }
+                    ${
+                      !hasDiscord
+                        ? `<button type="button" class="mp-btn mp-btn-discord mp-btn-sm" id="prof-link-discord">
                              ${renderRippleIcon('discord', 16)} Discord 계정 연동하기
-                           </button>
-                         </div>`
-                  }
+                           </button>`
+                        : ''
+                    }
+                  </div>
                   <div class="op-btn-row" style="margin-top:10px">
                     <button type="button" class="mp-btn mp-btn-sm" id="prof-logout-btn">로그아웃 · 계정 전환</button>
                   </div>
@@ -2324,6 +2350,13 @@ export class OnlineLobbyController {
   private bindAuthEvents(): void {
     this.container.querySelector('#ol-back-ai')?.addEventListener('click', () => this.cb.onBackToAiLobby());
     this.container.querySelector('#ol-retry-health')?.addEventListener('click', () => void this.bootstrap());
+    this.container.querySelector('#ol-google-login')?.addEventListener('click', () => {
+      onlineClient.startGoogleAuth('login');
+      const btn = this.container.querySelector<HTMLButtonElement>('#ol-google-login');
+      if (btn && (window.location.origin.includes('tauri.localhost') || window.location.protocol === 'tauri:' || window.location.origin === 'https://appassets.androidplatform.net')) {
+        btn.textContent = '브라우저에서 Google 로그인 대기 중…';
+      }
+    });
     this.container.querySelector('#ol-discord-login')?.addEventListener('click', () => {
       onlineClient.startDiscordAuth('login');
       const btn = this.container.querySelector<HTMLButtonElement>('#ol-discord-login');
@@ -3170,6 +3203,9 @@ export class OnlineLobbyController {
         avatarIconId: profAvatarPicker.getValue(),
       });
       this.showToast(r.ok ? '프로필이 저장되었어요.' : r.error);
+    });
+    this.container.querySelector('#prof-link-google')?.addEventListener('click', () => {
+      onlineClient.startGoogleAuth('link');
     });
     this.container.querySelector('#prof-link-discord')?.addEventListener('click', () => {
       onlineClient.startDiscordAuth('link');

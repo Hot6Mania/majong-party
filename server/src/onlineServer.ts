@@ -95,6 +95,9 @@ export interface OnlineServerOptions {
   discordClientId?: string;
   discordClientSecret?: string;
   discordRedirectUri?: string;
+  googleClientId?: string;
+  googleClientSecret?: string;
+  googleRedirectUri?: string;
   frontendOrigin?: string;
   matchmakerConfig?: Partial<MatchmakerConfig>;
   roomTimingOverride?: Partial<OnlineRoomTimingConfig>;
@@ -126,6 +129,9 @@ export class OnlinePartyServer {
   private readonly discordClientId: string;
   private readonly discordClientSecret: string;
   private readonly discordRedirectUri: string;
+  private readonly googleClientId: string;
+  private readonly googleClientSecret: string;
+  private readonly googleRedirectUri: string;
   private readonly frontendOrigin: string;
   private readonly roomTimingOverride?: Partial<OnlineRoomTimingConfig>;
   private oauthStates = new Map<
@@ -172,6 +178,13 @@ export class OnlinePartyServer {
       opts.discordRedirectUri ??
       process.env.DISCORD_REDIRECT_URI ??
       'https://mp-api.cnabe.stream/api/auth/discord/callback'
+    ).trim();
+    this.googleClientId = (opts.googleClientId ?? process.env.GOOGLE_CLIENT_ID ?? '').trim();
+    this.googleClientSecret = (opts.googleClientSecret ?? process.env.GOOGLE_CLIENT_SECRET ?? '').trim();
+    this.googleRedirectUri = (
+      opts.googleRedirectUri ??
+      process.env.GOOGLE_REDIRECT_URI ??
+      'https://mp-api.cnabe.stream/api/auth/google/callback'
     ).trim();
     this.frontendOrigin = (
       opts.frontendOrigin ??
@@ -1135,6 +1148,7 @@ export class OnlinePartyServer {
         this.sendJson(req, res, 200, {
           ok: true,
           discordEnabled: Boolean(this.discordClientId && this.discordClientSecret),
+          googleEnabled: Boolean(this.googleClientId && this.googleClientSecret),
         });
         return;
       }
@@ -1152,7 +1166,10 @@ export class OnlinePartyServer {
         return;
       }
 
-      if (method === 'GET' && url.pathname === '/api/auth/discord/handoff') {
+      if (
+        method === 'GET' &&
+        (url.pathname === '/api/auth/discord/handoff' || url.pathname === '/api/auth/google/handoff')
+      ) {
         const handoffId = (url.searchParams.get('id') || '').trim();
         if (!/^[A-Za-z0-9_-]{16,96}$/.test(handoffId)) {
           this.sendJson(req, res, 400, { ok: false, error: '유효하지 않은 인증 세션입니다.' });
@@ -1363,6 +1380,202 @@ export class OnlinePartyServer {
           finishOAuth({ token: upsert.token, linked: Boolean(st.linkUserId) });
         } catch {
           redirectErr('Discord 인증 처리 중 오류가 발생했어요.');
+        }
+        return;
+      }
+
+      if (method === 'GET' && url.pathname === '/api/auth/google/start') {
+        const rawReturn = (url.searchParams.get('return_origin') || '').trim().replace(/\/+$/, '');
+        const safeReturn =
+          rawReturn && this.isOriginAllowed(rawReturn) ? rawReturn : this.frontendOrigin;
+        const rawPath = (url.searchParams.get('return_path') || '/online').trim();
+        const safePath = rawPath === '/settings' ? '/settings' : '/online';
+        const rawClient = (url.searchParams.get('client') || '').trim().toLowerCase();
+        const clientKind: 'web' | 'android' | 'desktop' =
+          rawClient === 'android' || rawReturn === 'https://appassets.androidplatform.net'
+            ? 'android'
+            : rawClient === 'desktop' ||
+                rawReturn.includes('tauri.localhost') ||
+                rawReturn.startsWith('tauri://')
+              ? 'desktop'
+              : 'web';
+        const rawHandoff = (url.searchParams.get('handoff_id') || '').trim();
+        const handoffId = /^[A-Za-z0-9_-]{16,96}$/.test(rawHandoff) ? rawHandoff : undefined;
+
+        if (!this.googleClientId || !this.googleClientSecret) {
+          const errMsg = 'Google 로그인이 아직 서버에 설정되지 않았어요. (GOOGLE_CLIENT_ID 필요)';
+          if (handoffId) {
+            this.oauthHandoffs.set(handoffId, {
+              error: errMsg,
+              returnPath: safePath,
+              expiresAt: Date.now() + 5 * 60_000,
+            });
+          }
+          if (clientKind !== 'web') {
+            this.sendOAuthBridgeHtml(res, {
+              providerLabel: 'Google',
+              clientKind,
+              returnPath: safePath,
+              error: errMsg,
+            });
+          } else {
+            res.writeHead(302, {
+              Location: `${safeReturn}${safePath}#google_error=${encodeURIComponent(errMsg)}`,
+            });
+            res.end();
+          }
+          return;
+        }
+        let linkUserId: string | undefined;
+        const linkToken = url.searchParams.get('link_token') || '';
+        if (linkToken) {
+          const verified = this.auth.authenticateToken(linkToken);
+          if (verified.ok) linkUserId = verified.user.id;
+        }
+        const state = randomBytes(20).toString('base64url');
+        const now = Date.now();
+        for (const [k, v] of this.oauthStates.entries()) {
+          if (v.expiresAt < now) this.oauthStates.delete(k);
+        }
+        this.oauthStates.set(state, {
+          linkUserId,
+          returnOrigin: safeReturn,
+          returnPath: safePath,
+          handoffId,
+          clientKind,
+          expiresAt: now + 10 * 60_000,
+        });
+        const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+        authUrl.searchParams.set('client_id', this.googleClientId);
+        authUrl.searchParams.set('redirect_uri', this.googleRedirectUri);
+        authUrl.searchParams.set('response_type', 'code');
+        authUrl.searchParams.set('scope', 'openid profile email');
+        authUrl.searchParams.set('prompt', 'select_account');
+        authUrl.searchParams.set('state', state);
+        res.writeHead(302, { Location: authUrl.toString() });
+        res.end();
+        return;
+      }
+
+      if (method === 'GET' && url.pathname === '/api/auth/google/callback') {
+        const stateKey = url.searchParams.get('state') || '';
+        const st = this.oauthStates.get(stateKey);
+        this.oauthStates.delete(stateKey);
+        const returnOrigin = st?.returnOrigin || this.frontendOrigin;
+        const returnPath = st?.returnPath || '/online';
+        const clientKind: 'web' | 'android' | 'desktop' =
+          st?.clientKind ??
+          (returnOrigin === 'https://appassets.androidplatform.net'
+            ? 'android'
+            : returnOrigin.includes('tauri.localhost') || returnOrigin.startsWith('tauri://')
+              ? 'desktop'
+              : 'web');
+
+        const finishOAuth = (result: { token?: string; linked?: boolean; error?: string }) => {
+          if (st?.handoffId) {
+            this.oauthHandoffs.set(st.handoffId, {
+              ...result,
+              returnPath,
+              expiresAt: Date.now() + 5 * 60_000,
+            });
+          }
+          if (clientKind !== 'web') {
+            this.sendOAuthBridgeHtml(res, {
+              providerLabel: 'Google',
+              clientKind,
+              returnPath,
+              token: result.token,
+              linked: result.linked,
+              error: result.error,
+            });
+            return;
+          }
+          const hashParams = new URLSearchParams();
+          if (result.token) hashParams.set('google_token', result.token);
+          if (result.linked) hashParams.set('google_linked', '1');
+          if (result.error) hashParams.set('google_error', result.error);
+          res.writeHead(302, {
+            Location: `${returnOrigin}${returnPath}#${hashParams.toString()}`,
+          });
+          res.end();
+        };
+
+        const redirectErr = (message: string) => finishOAuth({ error: message });
+
+        if (!st || st.expiresAt < Date.now()) {
+          redirectErr('Google 인증 세션이 만료되었어요. 다시 시도해 주세요.');
+          return;
+        }
+        const code = url.searchParams.get('code') || '';
+        if (!code) {
+          redirectErr('Google 로그인이 취소되었어요.');
+          return;
+        }
+        try {
+          const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              client_id: this.googleClientId,
+              client_secret: this.googleClientSecret,
+              grant_type: 'authorization_code',
+              code,
+              redirect_uri: this.googleRedirectUri,
+            }),
+          });
+          if (!tokenRes.ok) {
+            redirectErr('Google 토큰 교환에 실패했어요.');
+            return;
+          }
+          const tokenJson = (await tokenRes.json()) as { access_token?: string };
+          if (!tokenJson.access_token) {
+            redirectErr('Google 액세스 토큰을 받지 못했어요.');
+            return;
+          }
+          const meRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+            headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+          });
+          if (!meRes.ok) {
+            redirectErr('Google 프로필 조회에 실패했어요.');
+            return;
+          }
+          const meJson = (await meRes.json()) as {
+            sub?: string;
+            name?: string;
+            given_name?: string;
+            email?: string;
+          };
+          if (!meJson.sub) {
+            redirectErr('Google 사용자 ID를 확인할 수 없어요.');
+            return;
+          }
+          const emailPrefix = meJson.email ? meJson.email.split('@')[0] : '';
+          const upsert = this.auth.upsertOAuthIdentity({
+            provider: 'google',
+            providerSubject: meJson.sub,
+            linkToUserId: st.linkUserId,
+            fallbackNickname: meJson.name || meJson.given_name || emailPrefix || '작연유저',
+            deviceLabel:
+              clientKind === 'android'
+                ? 'android_google'
+                : clientKind === 'desktop'
+                  ? 'desktop_google'
+                  : 'google',
+          });
+          if (!upsert.ok) {
+            redirectErr(upsert.error);
+            return;
+          }
+          if (!st.linkUserId) {
+            this.kickUserSockets(
+              upsert.user.id,
+              '다른 기기에서 로그인되어 기존 온라인 접속이 종료되었습니다.',
+              { revokeLocalToken: true },
+            );
+          }
+          finishOAuth({ token: upsert.token, linked: Boolean(st.linkUserId) });
+        } catch {
+          redirectErr('Google 인증 처리 중 오류가 발생했어요.');
         }
         return;
       }
@@ -1869,6 +2082,7 @@ export class OnlinePartyServer {
   private sendOAuthBridgeHtml(
     res: ServerResponse,
     opts: {
+      providerLabel?: 'Discord' | 'Google';
       clientKind: 'android' | 'desktop';
       returnPath: string;
       token?: string;
@@ -1876,6 +2090,7 @@ export class OnlinePartyServer {
       error?: string;
     },
   ): void {
+    const provider = opts.providerLabel ?? 'Discord';
     const escHtml = (s: string) =>
       s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const isErr = Boolean(opts.error);
@@ -1886,10 +2101,10 @@ export class OnlinePartyServer {
     if (opts.error) params.set('error', opts.error);
     const deepLink = `jakyeon://auth/callback?${params.toString()}`;
     const title = isErr
-      ? 'Discord 로그인 오류'
+      ? `${provider} 로그인 오류`
       : opts.linked
-        ? 'Discord 계정 연동 완료'
-        : 'Discord 로그인 완료';
+        ? `${provider} 계정 연동 완료`
+        : `${provider} 로그인 완료`;
     const desc = isErr
       ? escHtml(opts.error || '인증 처리 중 오류가 발생했어요.')
       : opts.clientKind === 'android'

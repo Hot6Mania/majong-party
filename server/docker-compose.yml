@@ -19,6 +19,9 @@ services:
       DISCORD_CLIENT_ID: "${DISCORD_CLIENT_ID:-}"
       DISCORD_CLIENT_SECRET: "${DISCORD_CLIENT_SECRET:-}"
       DISCORD_REDIRECT_URI: "${DISCORD_REDIRECT_URI:-https://mp-api.cnabe.stream/api/auth/discord/callback}"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+      GOOGLE_REDIRECT_URI: "${GOOGLE_REDIRECT_URI:-https://mp-api.cnabe.stream/api/auth/google/callback}"
       FRONTEND_ORIGIN: "${FRONTEND_ORIGIN:-https://mahjong-party.cnabe.stream}"
     volumes:
       - ./data:/app/data

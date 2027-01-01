@@ -134,6 +134,7 @@ export async function renderSettingsView(
   }
 
   let discordEnabled = false;
+  let googleEnabled = false;
   let syncing = false;
   let editingNick = false;
   let cachedStats: CloudSyncStats | null = getCachedCloudSyncStats();
@@ -363,6 +364,8 @@ export async function renderSettingsView(
     `;
 
     const isDiscordLinked = Boolean(currentUser?.linkedProviders?.includes('discord'));
+    const isGoogleLinked = Boolean(currentUser?.linkedProviders?.includes('google'));
+    const googleSvg = `<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.8 12.23c0-.72-.06-1.42-.19-2.09H12v3.96h5.5a4.7 4.7 0 0 1-2.04 3.09v2.57h3.3c1.93-1.78 3.04-4.4 3.04-7.53Z"/><path fill="#34A853" d="M12 22c2.75 0 5.06-.91 6.75-2.46l-3.3-2.57c-.91.61-2.08.98-3.45.98-2.65 0-4.9-1.79-5.7-4.2H2.89v2.65A10 10 0 0 0 12 22Z"/><path fill="#FBBC05" d="M6.3 13.75a6.03 6.03 0 0 1 0-3.5V7.6H2.89a10 10 0 0 0 0 8.8l3.41-2.65Z"/><path fill="#EA4335" d="M12 6.05c1.5 0 2.84.51 3.9 1.52l2.92-2.92C17.05 2.99 14.74 2 12 2A10 10 0 0 0 2.89 7.6l3.41 2.65c.8-2.41 3.05-4.2 5.7-4.2Z"/></svg>`;
     const savingPct =
       cachedStats && cachedStats.totalRawBytes > 0
         ? Math.max(0, (1 - cachedStats.totalCompressedBytes / cachedStats.totalRawBytes) * 100)
@@ -378,9 +381,9 @@ export async function renderSettingsView(
         <div class="mp-set-card-head">
           <div>
             <h2>계정 · 로그인 연동</h2>
-            <p class="mp-sub">Discord 계정을 연동하면 PC 앱 · 웹 · 모바일 간 온라인 프로필과 패보·AI 복기 기록이 하나로 동기화돼요.</p>
+            <p class="mp-sub">Google 또는 Discord 계정을 연동하면 PC 앱 · 웹 · 모바일 간 온라인 프로필과 패보·AI 복기 기록이 하나로 동기화돼요.</p>
           </div>
-          <span class="mp-pill">${currentUser ? (isDiscordLinked ? 'Discord 연동됨' : '게스트 계정') : '미로그인'}</span>
+          <span class="mp-pill">${currentUser ? (isGoogleLinked && isDiscordLinked ? 'Google · Discord 연동됨' : isGoogleLinked ? 'Google 연동됨' : isDiscordLinked ? 'Discord 연동됨' : '게스트 계정') : '미로그인'}</span>
         </div>
 
         ${
@@ -415,6 +418,25 @@ export async function renderSettingsView(
 
                 <div class="mp-set-linked-row">
                   <div class="mp-set-linked-left">
+                    <span class="mp-set-google-ico">${googleSvg}</span>
+                    <div>
+                      <strong>Google 계정</strong>
+                      <span>${
+                        isGoogleLinked
+                          ? '연동 완료 · 다른 기기에서도 Google로 바로 로그인할 수 있어요.'
+                          : '미연동 · Google 계정을 연결하면 기기를 바꿔도 모든 기록이 유지돼요.'
+                      }</span>
+                    </div>
+                  </div>
+                  ${
+                    isGoogleLinked
+                      ? `<span class="mp-pill">연동됨</span>`
+                      : `<button type="button" class="mp-btn mp-btn-google mp-btn-sm" id="set-link-google" ${!googleEnabled ? 'disabled' : ''}>${googleSvg}<span>Google 연동</span></button>`
+                  }
+                </div>
+
+                <div class="mp-set-linked-row">
+                  <div class="mp-set-linked-left">
                     <span class="mp-set-discord-ico">${discordSvg}</span>
                     <div>
                       <strong>Discord 계정</strong>
@@ -440,13 +462,17 @@ export async function renderSettingsView(
             `
             : `
               <div class="mp-set-login-stack">
+                <button type="button" class="mp-btn mp-btn-google mp-btn-lg" id="set-login-google" ${!googleEnabled ? 'disabled' : ''}>
+                  ${googleSvg}
+                  <span>Google로 계속하기</span>
+                </button>
                 <button type="button" class="mp-btn mp-btn-discord mp-btn-lg" id="set-login-discord" ${!discordEnabled ? 'disabled' : ''}>
                   ${discordSvg}
                   <span>Discord로 계속하기</span>
                 </button>
                 ${
-                  !discordEnabled
-                    ? `<p class="mp-sub" style="margin:0">서버에 Discord OAuth 키가 아직 등록되지 않았어요. 아래 게스트 닉네임으로 바로 시작한 뒤 나중에 Discord를 연동할 수 있어요.</p>`
+                  !googleEnabled && !discordEnabled
+                    ? `<p class="mp-sub" style="margin:0">서버에 OAuth 키가 아직 등록되지 않았어요. 아래 게스트 닉네임으로 바로 시작한 뒤 나중에 계정을 연동할 수 있어요.</p>`
                     : ''
                 }
                 <div class="mp-set-guest-form">
@@ -818,6 +844,12 @@ export async function renderSettingsView(
     });
 
     // Account & Cloud Sync bindings
+    container.querySelector('#set-login-google')?.addEventListener('click', () => {
+      onlineClient.startGoogleAuth('login', '/settings');
+    });
+    container.querySelector('#set-link-google')?.addEventListener('click', () => {
+      onlineClient.startGoogleAuth('link', '/settings');
+    });
     container.querySelector('#set-login-discord')?.addEventListener('click', () => {
       onlineClient.startDiscordAuth('login', '/settings');
     });
@@ -1018,7 +1050,7 @@ export async function renderSettingsView(
   render();
 
   void Promise.all([
-    onlineClient.getAuthProviders().catch(() => ({ discordEnabled: false })),
+    onlineClient.getAuthProviders().catch(() => ({ discordEnabled: false, googleEnabled: false })),
     onlineClient.getToken() && !(opts.embeddedInOnline && currentUser)
       ? onlineClient.refreshMe().catch(() => null)
       : Promise.resolve(currentUser),
@@ -1027,16 +1059,20 @@ export async function renderSettingsView(
   ]).then(([providers, userFresh, localMatchesFresh, vaultModelsFresh]) => {
     if (!container.isConnected) return;
     const prevDiscord = discordEnabled;
+    const prevGoogle = googleEnabled;
     const prevMatchLen = localMatches.length;
     const prevVaultLen = vaultModels.length;
     const prevUserId = currentUser?.id ?? null;
     discordEnabled = providers.discordEnabled;
+    googleEnabled = providers.googleEnabled;
     currentUser = userFresh ?? onlineClient.getState().user;
     localMatches = localMatchesFresh;
     vaultModels = vaultModelsFresh;
     const needsVisibleUpdate =
       (activeSettingsSubTab === 'account' &&
-        (prevDiscord !== discordEnabled || prevUserId !== (currentUser?.id ?? null))) ||
+        (prevDiscord !== discordEnabled ||
+          prevGoogle !== googleEnabled ||
+          prevUserId !== (currentUser?.id ?? null))) ||
       (activeSettingsSubTab === 'data' &&
         (prevMatchLen !== localMatches.length || prevVaultLen !== vaultModels.length));
     if (needsVisibleUpdate) {
