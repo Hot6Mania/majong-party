@@ -1250,7 +1250,7 @@ export class McrTableViewController {
     const roundHanja = `${WIND_CHARS[snap.roundWind]} ${snap.roundNumber} 局`;
     const roundKo = `${['동', '남', '서', '북'][snap.roundWind]} ${snap.roundNumber}국 · 개국`;
 
-    if (steps.length > 0) {
+    if (steps.length > 0 && !snap.isSpectator) {
       const firstSeat = steps[0].seat;
       playAudio.playActionVoice(snap.seats[firstSeat].voiceId, 'flower');
       this.showPhaseBannerInPortal('flower', '보화', '花牌', `초기 화패 ${steps.length}장 보충`);
@@ -2404,10 +2404,16 @@ export class McrTableViewController {
                         : '';
                 const canReport =
                   !snap.isSpectator && st.isHuman && st.userId && st.seat !== snap.viewerSeat;
-                return `<div class="rp-online-seat-row ${st.isHuman ? 'is-clickable' : ''}" ${st.isHuman ? `data-inspect-seat="${st.seat}" title="클릭해 스탯·프로필 보기"` : ''}>
+                const rowClickable = Boolean(snap.isSpectator || st.isHuman);
+                const rowTitle = snap.isSpectator
+                  ? '클릭해 이 플레이어 시점으로 전환'
+                  : '클릭해 스탯·프로필 보기';
+                const seatTag =
+                  st.seat === snap.viewerSeat ? (snap.isSpectator ? ' (시점)' : ' (나)') : '';
+                return `<div class="rp-online-seat-row ${rowClickable ? 'is-clickable' : ''}" ${rowClickable ? `data-inspect-seat="${st.seat}" title="${rowTitle}"` : ''}>
                   <span class="mcr-wind-chip">${WIND_NAMES_KO[st.seat]}</span>
                   <div class="rp-seat-main">
-                    <strong>${esc(st.name)}${st.seat === snap.viewerSeat ? ' (나)' : ''}</strong>
+                    <strong>${esc(st.name)}${seatTag}</strong>
                     <small>${tier ? `${tier.shortKo} · ${st.rating ?? 1500}R` : st.isHuman ? '플레이어' : 'AI'}</small>
                   </div>
                   ${connBadge}
@@ -2973,7 +2979,15 @@ export class McrTableViewController {
                     ? `<span class="mcr-conn-reconn" title="재접속 대기 중">…</span>`
                     : '';
             const inspectAttr = isOnline
-              ? `data-inspect-seat="${abs}" title="${rel === 0 ? '클릭해 내 스탯 보기' : '클릭해 스탯·프로필·친구추가·신고'}"`
+              ? `data-inspect-seat="${abs}" title="${
+                  isSpectator
+                    ? rel === 0
+                      ? '현재 관전 시점'
+                      : '클릭해 이 플레이어 시점으로 전환'
+                    : rel === 0
+                      ? '클릭해 내 스탯 보기'
+                      : '클릭해 스탯·프로필·친구추가·신고'
+                }"`
               : '';
             const portraitUrl = resolveProfileIconUrl(st.avatarIconId, st.voiceId);
             const scoreStr = st.score > 0 ? `+${st.score}` : String(st.score);
@@ -4507,19 +4521,29 @@ export class McrTableViewController {
       }
     };
 
+    const handleSeatPlateClick = (s: number) => {
+      if (snap.isSpectator) {
+        if (s !== snap.viewerSeat) {
+          void this.session.dispatch({ type: 'spectate_set_seat', seat: s });
+        }
+        return;
+      }
+      toggleSeatInspect(s);
+    };
+
     this.container.querySelectorAll<HTMLElement>('[data-inspect-seat]').forEach((el) => {
       el.addEventListener('click', () => {
         const s = Number(el.dataset.inspectSeat);
-        if (Number.isFinite(s)) toggleSeatInspect(s);
+        if (Number.isFinite(s)) handleSeatPlateClick(s);
       });
     });
-    // Also allow clicking 2D player plates in online mode to open stats, profile & expandable report
+    // Also allow clicking 2D player plates in online mode to switch spectator POV or inspect stats/profile
     if (snap.sessionKind === 'remote_ws') {
       this.container.querySelectorAll<HTMLElement>('#mcr-board-2d .pr-play-plate[data-seat]').forEach((el) => {
         const s = Number(el.dataset.seat);
         if (Number.isFinite(s)) {
           el.style.cursor = 'pointer';
-          el.addEventListener('click', () => toggleSeatInspect(s));
+          el.addEventListener('click', () => handleSeatPlateClick(s));
         }
       });
     }

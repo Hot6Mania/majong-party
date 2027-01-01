@@ -785,6 +785,16 @@ export class SpectatorWsMcrSession implements McrGameSession {
     for (let i = 0; i < stepsPerTick && this.pendingQueue.length > 0; i++) {
       const ev = this.pendingQueue.shift()!;
       this.applyCanonicalEvent(ev);
+      // Fast-forward consecutive opening flower replacements right after round_start in spectator mode
+      if (ev.kind === 'round_start') {
+        while (
+          this.pendingQueue.length > 0 &&
+          this.pendingQueue[0].kind === 'step' &&
+          this.pendingQueue[0].stepEvent?.type === 'flower'
+        ) {
+          this.applyCanonicalEvent(this.pendingQueue.shift()!);
+        }
+      }
       changed = true;
     }
     if (changed) {
@@ -946,8 +956,8 @@ export class SpectatorWsMcrSession implements McrGameSession {
       viewerLegalActions: [], // Spectators never act
       discardTenpaiMap: new Map(),
       currentTenpaiWaits: [],
-      initFlowerSteps: [...e.initFlowerSteps],
-      recentFlowerStep: e.recentFlowerStep ? { ...e.recentFlowerStep } : null,
+      initFlowerSteps: [],
+      recentFlowerStep: null,
       settlement: e.settlement,
       completedRounds: [...e.completedRounds],
       aiThinkingSeat: null,
