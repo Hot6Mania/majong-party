@@ -261,7 +261,13 @@ export async function renderHistoryView(
                           </div>
                           <div class="hc-actions">
                             <select class="mp-select hc-pov-sel" data-pov-match="${esc(rec.id)}" ${runningMatchId ? 'disabled' : ''} title="복기 기준 플레이어 시점">
-                              ${rec.players
+                              ${(rec.players.length > 0
+                                ? rec.players
+                                : [0, 1, 2, 3].map((idx) => ({
+                                    playerIdx: idx,
+                                    name: ['동가', '남가', '서가', '북가'][idx],
+                                  }))
+                              )
                                 .map(
                                   (p) =>
                                     `<option value="${p.playerIdx}" ${p.playerIdx === targetPIdx ? 'selected' : ''}>${esc(p.name)} 시점</option>`,

@@ -361,7 +361,7 @@ export class PondRippleCanvas {
     for (const p of palette) {
       this.addWave({
         x: base.x,
-        y: base.y,
+        y: this.screenToWaterY(base.y),
         maxR: p.maxR,
         durationMs: p.dur,
         crestWidth: p.cw,
@@ -377,7 +377,7 @@ export class PondRippleCanvas {
     const hostRect = this.host.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     const x = r.left - hostRect.left + r.width / 2;
-    const y = r.top - hostRect.top + r.height / 2;
+    const y = this.screenToWaterY(r.top - hostRect.top + r.height / 2);
     this.addWave({
       x,
       y,
@@ -425,7 +425,7 @@ export class PondRippleCanvas {
     const angle = Math.random() * Math.PI * 2;
     const dist = exactCenter ? 0 : Math.random() * 18;
     const x = c.x + Math.cos(angle) * dist;
-    const y = c.y + Math.sin(angle) * dist;
+    const y = this.screenToWaterY(c.y) + Math.sin(angle) * dist;
     const isMint = Math.random() < 0.32;
     this.addWave({
       x,
@@ -795,13 +795,13 @@ export class PondRippleCanvas {
     ctx.translate(sx, sy);
     ctx.scale(1, cosT);
 
-    const glowOffX = (flameSwayX * 4.4 + L.tiltX * 9.0) * s;
-    const glowOffY = (flameSwayY * 3.6 + L.tiltY * 9.0) * s;
-    const glowR = 116 * s * (0.84 + waterPulse * 0.24);
+    const glowOffX = (flameSwayX * 4.0 + L.tiltX * 8.0) * s;
+    const glowOffY = (flameSwayY * 3.2 + L.tiltY * 8.0) * s;
+    const glowR = 96 * s * (0.86 + waterPulse * 0.22);
     const poolGrad = ctx.createRadialGradient(glowOffX, glowOffY, 5 * s, glowOffX * 0.45, glowOffY * 0.45, glowR);
-    poolGrad.addColorStop(0, `rgba(255, 212, 118, ${(0.31 * waterPulse).toFixed(3)})`);
-    poolGrad.addColorStop(0.36, `rgba(248, 180, 74, ${(0.155 * waterPulse).toFixed(3)})`);
-    poolGrad.addColorStop(0.72, `rgba(232, 146, 48, ${(0.05 * waterPulse).toFixed(3)})`);
+    poolGrad.addColorStop(0, `rgba(255, 212, 118, ${(0.2 * waterPulse).toFixed(3)})`);
+    poolGrad.addColorStop(0.36, `rgba(248, 180, 74, ${(0.095 * waterPulse).toFixed(3)})`);
+    poolGrad.addColorStop(0.72, `rgba(232, 146, 48, ${(0.03 * waterPulse).toFixed(3)})`);
     poolGrad.addColorStop(1, 'rgba(220, 132, 42, 0)');
     ctx.beginPath();
     ctx.arc(glowOffX * 0.45, glowOffY * 0.45, glowR, 0, Math.PI * 2);
@@ -809,10 +809,10 @@ export class PondRippleCanvas {
     ctx.fill();
 
     // Inner liquid shimmer core right around the raft that dances in 1:1 sync with the flame
-    const coreR = 56 * s * (0.82 + waterPulse * 0.26);
+    const coreR = 46 * s * (0.84 + waterPulse * 0.24);
     const coreGrad = ctx.createRadialGradient(glowOffX * 1.15, glowOffY * 1.15, 2 * s, glowOffX * 0.7, glowOffY * 0.7, coreR);
-    coreGrad.addColorStop(0, `rgba(255, 236, 168, ${(0.22 * waterPulse).toFixed(3)})`);
-    coreGrad.addColorStop(0.55, `rgba(255, 194, 90, ${(0.095 * waterPulse).toFixed(3)})`);
+    coreGrad.addColorStop(0, `rgba(255, 236, 168, ${(0.13 * waterPulse).toFixed(3)})`);
+    coreGrad.addColorStop(0.55, `rgba(255, 194, 90, ${(0.055 * waterPulse).toFixed(3)})`);
     coreGrad.addColorStop(1, 'rgba(255, 174, 68, 0)');
     ctx.beginPath();
     ctx.arc(glowOffX * 0.7, glowOffY * 0.7, coreR, 0, Math.PI * 2);
@@ -823,13 +823,13 @@ export class PondRippleCanvas {
     // Soft warm shimmering water reflection beneath the floating raft (sways with flame & water ripples)
     if (sinT > 0.04) {
       ctx.save();
-      const refOffX = flameSwayX * 3.2 * s;
+      const refOffX = flameSwayX * 3.0 * s;
       const refY = sy + 12 * s * sinT;
-      const refW = 40 * s * (0.88 + waterPulse * 0.16);
-      const refH = 14.5 * s * Math.max(0.5, sinT) * (0.9 + waterPulse * 0.14);
+      const refW = 36 * s * (0.88 + waterPulse * 0.16);
+      const refH = 13.5 * s * Math.max(0.5, sinT) * (0.9 + waterPulse * 0.14);
       const shadowGrad = ctx.createRadialGradient(sx + refOffX, refY, 3 * s, sx + refOffX * 0.5, refY, refW * 1.1);
-      shadowGrad.addColorStop(0, `rgba(218, 148, 52, ${(0.22 * sinT * waterPulse).toFixed(3)})`);
-      shadowGrad.addColorStop(0.55, `rgba(190, 126, 46, ${(0.1 * sinT * waterPulse).toFixed(3)})`);
+      shadowGrad.addColorStop(0, `rgba(218, 148, 52, ${(0.15 * sinT * waterPulse).toFixed(3)})`);
+      shadowGrad.addColorStop(0.55, `rgba(190, 126, 46, ${(0.065 * sinT * waterPulse).toFixed(3)})`);
       shadowGrad.addColorStop(1, 'rgba(180, 122, 46, 0)');
       ctx.beginPath();
       ctx.ellipse(sx + refOffX * 0.5, refY, refW, refH, 0, 0, Math.PI * 2);
@@ -840,8 +840,8 @@ export class PondRippleCanvas {
       for (let ri = 0; ri < 3; ri++) {
         const bandY = refY + (7 + ri * 7.5) * s * sinT;
         const bandSway = Math.sin(nowSec * (2.2 + ri * 0.65) + L.flickerPhase + ri * 1.4) * (3.2 + ri * 1.4) * s;
-        const bandW = (20 - ri * 4.5) * s * (0.86 + waterPulse * 0.18);
-        const bandAlpha = (0.17 - ri * 0.045) * sinT * waterPulse;
+        const bandW = (18 - ri * 4.0) * s * (0.86 + waterPulse * 0.18);
+        const bandAlpha = (0.11 - ri * 0.03) * sinT * waterPulse;
         if (bandAlpha > 0.01) {
           ctx.beginPath();
           ctx.ellipse(sx + refOffX * 0.7 + bandSway, bandY, bandW, 2.2 * s * sinT, 0, 0, Math.PI * 2);

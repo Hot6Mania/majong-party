@@ -1074,14 +1074,23 @@ a.mp-btn.mp-btn-primary:visited {
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 14px 16px;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .hc-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.hc-title-block {
+  min-width: 0;
+  flex: 1 1 200px;
 }
 
 .hc-date {
@@ -1092,10 +1101,12 @@ a.mp-btn.mp-btn-primary:visited {
 
 .hc-actions {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 5px;
-  flex-shrink: 0;
+  max-width: 100%;
+  min-width: 0;
   margin-left: auto;
 }
 
@@ -1111,9 +1122,11 @@ a.mp-btn.mp-btn-primary:visited {
 }
 
 .hc-actions .mp-select {
-  padding: 4px 8px;
+  width: auto !important;
+  min-width: 0 !important;
+  padding: 4px 24px 4px 8px;
   font-size: 12px;
-  max-width: 112px;
+  max-width: 118px;
 }
 
 @media (max-width: 640px) {
@@ -22256,10 +22269,21 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   animation: olMuiCrestTapRing 640ms cubic-bezier(0.16, 0.84, 0.32, 1) forwards;
 }
 @keyframes olMuiCrestTapRing {
-  0%   { transform: translate(-50%, -50%) scale(0.96); opacity: 0.85; }
-  100% { transform: translate(-50%, -50%) scale(1.72); opacity: 0; }
+  0%   { transform: translate(-50%, -50%) scale(0.96, calc(0.96 * var(--crest-ripple-sy, 1))); opacity: 0.85; }
+  100% { transform: translate(-50%, -50%) scale(1.72, calc(1.72 * var(--crest-ripple-sy, 1))); opacity: 0; }
 }
-/* Preview-matched Crisp Graphic Concentric Ripple Rings around the White Circle */
+/* Preview-matched Crisp Graphic Concentric Ripple Rings around the White Circle
+   (Foreshortens smoothly to cos(52°) ≈ 0.62 in Ranked oblique pond view!) */
+.ol-shell.is-modern-ui .ol-pond-ripples.is-medallion {
+  transform: scaleY(1);
+  transition: transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ol-shell.is-modern-ui .ol-home-stage.is-ranked-slide {
+  --crest-ripple-sy: 0.62;
+}
+.ol-shell.is-modern-ui .ol-home-stage.is-ranked-slide .ol-pond-ripples.is-medallion {
+  transform: scaleY(0.62);
+}
 .ol-shell.is-modern-ui .ol-pond-ripples.is-medallion .opr-ring {
   width: 244px;
   height: 244px;
