@@ -1051,48 +1051,32 @@ export async function openOnlineLeaderboardModal(): Promise<void> {
         <button type="button" class="mp-icon-btn" data-close-modal aria-label="닫기">×</button>
       </div>
       <div class="mp-modal-body">
-        <div class="mp-seg-group" style="margin-bottom:12px">
-          <button type="button" class="mp-seg-btn is-active" data-lb-mode="overall">전체 랭킹</button>
-          <button type="button" class="mp-seg-btn" data-lb-mode="full_only">일장전 (16국) 전문</button>
-        </div>
         <div id="lb-body"><div class="mp-sub">순위를 불러오는 중…</div></div>
       </div>
     </div>`,
   );
 
-  const loadMode = async (mode: 'overall' | 'full_only') => {
-    const lbBody = modal.querySelector<HTMLElement>('#lb-body')!;
-    const data = await onlineClient.getLeaderboard(mode);
-    if (data.entries.length === 0) {
-      lbBody.innerHTML = `<div class="mp-empty-box">아직 ${esc(data.seasonLabel)} 단위전 기록이 없어요. 첫 랭커가 되어 보세요.</div>`;
-      return;
-    }
-    lbBody.innerHTML = `
-      <div class="olb-table">
-        ${data.entries
-          .map((e) => {
-            const t = getTierByCode(e.tierCode);
-            return `<div class="olb-row">
-              <span class="olb-rank r-${e.rank <= 3 ? e.rank : 'n'}">${e.rank}</span>
-              <span class="olb-emblem">${renderTierEmblemSvg(e.tierCode, 28)}</span>
-              <div class="olb-name"><b>${esc(e.nickname)}</b> <small>#${esc(e.nicknameTag)}</small></div>
-              <span class="mp-pill" style="border-color:${t.color}">${t.shortKo}</span>
-              <b class="olb-rating">${e.rating} R</b>
-              <small class="olb-meta">${e.rankedGames}전 (일장 ${e.fullGames}) · 평순 ${e.avgPlacement}</small>
-            </div>`;
-          })
-          .join('')}
-      </div>
-    `;
-  };
-
-  modal.querySelectorAll<HTMLButtonElement>('[data-lb-mode]').forEach((b) => {
-    b.addEventListener('click', () => {
-      modal.querySelectorAll<HTMLButtonElement>('[data-lb-mode]').forEach((x) => x.classList.remove('is-active'));
-      b.classList.add('is-active');
-      void loadMode(b.dataset.lbMode as 'overall' | 'full_only');
-    });
-  });
-
-  await loadMode('overall');
+  const lbBody = modal.querySelector<HTMLElement>('#lb-body')!;
+  const data = await onlineClient.getLeaderboard('overall');
+  if (data.entries.length === 0) {
+    lbBody.innerHTML = `<div class="mp-empty-box">아직 ${esc(data.seasonLabel)} 단위전 기록이 없어요. 첫 랭커가 되어 보세요.</div>`;
+    return;
+  }
+  lbBody.innerHTML = `
+    <div class="olb-table">
+      ${data.entries
+        .map((e) => {
+          const t = getTierByCode(e.tierCode);
+          return `<div class="olb-row">
+            <span class="olb-rank r-${e.rank <= 3 ? e.rank : 'n'}">${e.rank}</span>
+            <span class="olb-emblem">${renderTierEmblemSvg(e.tierCode, 28)}</span>
+            <div class="olb-name"><b>${esc(e.nickname)}</b> <small>#${esc(e.nicknameTag)}</small></div>
+            <span class="mp-pill" style="border-color:${t.color}">${t.shortKo}</span>
+            <b class="olb-rating">${e.rating} R</b>
+            <small class="olb-meta">${e.rankedGames}전 (일장 ${e.fullGames}) · 평순 ${e.avgPlacement}</small>
+          </div>`;
+        })
+        .join('')}
+    </div>
+  `;
 }

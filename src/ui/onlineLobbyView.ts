@@ -230,7 +230,6 @@ export class OnlineLobbyController {
   private friendsList: FriendSummary[] = [];
   private spectateList: SpectateMatchSummary[] = [];
   private paipuList: OnlinePaipuSummary[] = [];
-  private leaderboardMode: 'overall' | 'full_only' = 'overall';
   private leaderboardEntries: OnlineLeaderboardItem[] = [];
   private profileStats: OnlinePlayerStatsResponse | null = null;
   private profileStatsLoading = false;
@@ -427,7 +426,7 @@ export class OnlineLobbyController {
       if (prevSig !== JSON.stringify(nextList)) await waitEntranceAndRender();
     } else if (next === 'rank') {
       const prevSig = JSON.stringify(this.leaderboardEntries);
-      const lb = await onlineClient.getLeaderboard(this.leaderboardMode);
+      const lb = await onlineClient.getLeaderboard('overall');
       if (isStale()) return;
       this.leaderboardEntries = lb.entries;
       if (prevSig !== JSON.stringify(lb.entries)) await waitEntranceAndRender();
@@ -1853,10 +1852,6 @@ export class OnlineLobbyController {
             <h3>${renderRippleIcon('rank', 18)} ${esc(CURRENT_SEASON.fullLabelKo)} 레이팅 순위</h3>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <button type="button" class="mp-btn mp-btn-xs" data-go-scene="rules">${renderRippleIcon('shield', 13)} 등급 · 레이팅 규칙</button>
-              <div class="mp-seg-group">
-                <button type="button" class="mp-seg-btn ${this.leaderboardMode === 'overall' ? 'is-active' : ''}" data-lb-mode="overall">전체 랭킹</button>
-                <button type="button" class="mp-seg-btn ${this.leaderboardMode === 'full_only' ? 'is-active' : ''}" data-lb-mode="full_only">일장전 전문</button>
-              </div>
             </div>
           </div>
           ${
@@ -3006,14 +3001,6 @@ export class OnlineLobbyController {
     });
 
     // Rank Scene
-    this.container.querySelectorAll<HTMLButtonElement>('[data-lb-mode]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        this.leaderboardMode = b.dataset.lbMode as 'overall' | 'full_only';
-        const lb = await onlineClient.getLeaderboard(this.leaderboardMode);
-        this.leaderboardEntries = lb.entries;
-        this.render();
-      });
-    });
     this.container.querySelectorAll<HTMLElement>('[data-lb-stats-uid]').forEach((el) => {
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -3023,7 +3010,7 @@ export class OnlineLobbyController {
           userId: uid,
           fallbackName: el.dataset.lbStatsName || undefined,
           initialMode: 'ranked',
-          initialLength: this.leaderboardMode === 'full_only' ? 'full' : 'all',
+          initialLength: 'all',
         });
       });
     });

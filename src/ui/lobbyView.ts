@@ -18,6 +18,7 @@ import {
   DEFAULT_COACH_MODEL_ID,
   MCR_MODEL_MAP,
   TABLE_PRESETS,
+  getModelAbbr,
   isCoachAndReviewAllowedModelId,
   isHeuristicModelId,
   isNeuralCatalogEntry,
@@ -823,6 +824,55 @@ export async function renderLobbyView(
         ? `${SVG_DL} 다운로드 · 시작`
         : `▶ 대국 시작`;
 
+    const fabOppBriefs = prefs.seatModels.map((mid, idx) => {
+      const mb = getModelBrief(mid);
+      const seatKo = ['하가', '대면', '상가'][idx] ?? `AI ${idx + 1}`;
+      return {
+        seatKo,
+        abbr: getModelAbbr(mid, mb.shortName),
+        name: mb.name,
+        tier: mb.tier,
+        color: mb.color,
+      };
+    });
+    const fabOppTitle =
+      fabOppBriefs.map((o) => `${o.seatKo}: ${o.name} (${o.tier})`).join(' · ') +
+      (prefs.shuffleSeatsOnStart ? ' · 시작 시 좌석 셔플 ON' : '') +
+      ' (클릭해 AI 상대 변경)';
+    const fabCoachBrief = getModelBrief(coachId);
+    const fabCoachAbbr = getModelAbbr(coachId, fabCoachBrief.shortName);
+    const fabCoachModeLabel =
+      prefs.aiCoachMode === 'always' ? '항상 보기' : prefs.aiCoachMode === 'after' ? '버린 직후' : 'OFF';
+    const fabCoachTitle =
+      prefs.aiCoachMode === 'off'
+        ? '실시간 AI 코치 꺼짐 (클릭해 설정으로 이동)'
+        : `실시간 AI 코치 (${fabCoachModeLabel}): ${fabCoachBrief.name} (클릭해 변경)`;
+    const fabAiSummaryHtml = `
+      <div class="mp-lfab-ai-strip" aria-label="선택된 상대 AI 및 코치 AI">
+        <button type="button" class="mp-lfab-ai-grp is-opp" id="lobby-fab-ai-opp" title="${esc(fabOppTitle)}">
+          <span class="mp-lfab-ai-lbl">상대</span>
+          <span class="mp-lfab-ai-chips">
+            ${fabOppBriefs
+              .map(
+                (o) =>
+                  `<span class="mp-lfab-ai-chip" style="--ai-c:${esc(o.color)}"><i class="mp-lfab-ai-dot" aria-hidden="true"></i><b>${esc(o.abbr)}</b></span>`,
+              )
+              .join('')}
+          </span>
+          ${prefs.shuffleSeatsOnStart ? `<span class="mp-lfab-ai-shuf" aria-label="시작 시 셔플 ON">${SVG_SHUFFLE}</span>` : ''}
+        </button>
+        <span class="mp-lfab-ai-sep" aria-hidden="true"></span>
+        <button type="button" class="mp-lfab-ai-grp is-coach" id="lobby-fab-ai-coach" title="${esc(fabCoachTitle)}">
+          <span class="mp-lfab-ai-lbl">코치</span>
+          ${
+            prefs.aiCoachMode === 'off'
+              ? `<span class="mp-lfab-ai-chip is-off"><b>OFF</b></span>`
+              : `<span class="mp-lfab-ai-chip" style="--ai-c:${esc(fabCoachBrief.color)}"><i class="mp-lfab-ai-dot" aria-hidden="true"></i><b>${esc(fabCoachAbbr)}</b></span>`
+          }
+        </button>
+      </div>
+    `;
+
     container.innerHTML = `
       <div class="mp-lobby is-modern-ui">
         <div class="mp-hero">
@@ -1168,9 +1218,12 @@ export async function renderLobbyView(
         </section>
 
         <div class="mp-lobby-fab-dock" id="lobby-fab-dock" aria-label="빠른 이동 및 대국 시작">
-          <button type="button" class="mp-lfab-btn is-jump" id="lobby-fab-jump-opp" title="2. 대국할 AI 상대 고르기로 이동">2. AI 상대</button>
-          <button type="button" class="mp-lfab-btn is-top" id="lobby-fab-top" title="맨 위로 올리기" aria-label="맨 위로">↑</button>
-          <button type="button" class="mp-lfab-start" id="lobby-fab-start-btn">${fabStartLabel}</button>
+          ${fabAiSummaryHtml}
+          <div class="mp-lfab-bar">
+            <button type="button" class="mp-lfab-btn is-jump" id="lobby-fab-jump-opp" title="2. 대국할 AI 상대 고르기로 이동">2. AI 상대</button>
+            <button type="button" class="mp-lfab-btn is-top" id="lobby-fab-top" title="맨 위로 올리기" aria-label="맨 위로">↑</button>
+            <button type="button" class="mp-lfab-start" id="lobby-fab-start-btn">${fabStartLabel}</button>
+          </div>
         </div>
       </div>
       ${renderDownloadModalHtml(missingIds, installedNeuralCount)}
@@ -1195,6 +1248,13 @@ export async function renderLobbyView(
 
     container.querySelector('#lobby-fab-jump-opp')?.addEventListener('click', () => {
       scrollToSection('lobby-sec-opponents');
+    });
+    container.querySelector('#lobby-fab-ai-opp')?.addEventListener('click', () => {
+      scrollToSection('lobby-sec-opponents');
+    });
+    container.querySelector('#lobby-fab-ai-coach')?.addEventListener('click', () => {
+      const target = container.querySelector<HTMLElement>('.mp-coach-pick-box') ?? container.querySelector<HTMLElement>('#lobby-sec-env');
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
 
     container.querySelector('#lobby-fab-top')?.addEventListener('click', () => {

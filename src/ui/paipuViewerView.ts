@@ -1795,9 +1795,10 @@ export class PaipuViewerController {
         </button>`
       : `<span class="rv-min-tool is-ai-cycle is-single" style="--cur-ai-c:${esc(curModelInfo?.color ?? '#6366f1')};"><i class="rv-leg-swatch" style="background:${esc(curModelInfo?.color ?? '#6366f1')}"></i><span class="rv-ai-cycle-lbl">${esc(curModelInfo?.name ?? 'AI')}</span></span>`;
 
+    const selectedMinAbbrs = this.getSelectedModels().map((m) => m.abbr).join('·');
     const row1LeftHtml = rev
       ? `<button type="button" class="rv-min-tool is-filter ${filterMeta.cls}" id="rv-min-filter" title="악수 / 대악수 / 불일치 필터 전환">${filterSvg}<span class="rv-min-flt-txt">${filterMeta.lbl}</span><span class="rv-min-flt-cnt">${filterMeta.cnt}</span>${swapSvg}</button>`
-      : `<button type="button" class="rv-min-tool is-run-ai" id="rv-run-ai" ${this.reviewing || this.availableModels.length === 0 ? 'disabled' : ''}>${this.reviewing ? '복기 중…' : 'AI 복기'}</button>`;
+      : `<button type="button" class="rv-min-tool is-run-ai" id="rv-run-ai" ${this.reviewing || this.availableModels.length === 0 ? 'disabled' : ''} title="선택된 AI(${esc(selectedMinAbbrs || 'AI')})로 전체 복기">${this.reviewing ? '복기 중…' : selectedMinAbbrs ? `AI 복기 · ${esc(selectedMinAbbrs)}` : 'AI 복기'}</button>`;
 
     const minNavBlunderHtml = rev
       ? `
@@ -2302,9 +2303,24 @@ export class PaipuViewerController {
 
             ${
               hasNeuralModel
-                ? `<div class="rv-dock-model-row">
+                ? `${
+                    selectedModels.length > 0
+                      ? `<div class="rv-dock-ai-strip" id="rv-dock-ai-strip" aria-label="복기할 AI 엔진 약어">
+                          <span class="rv-dai-lbl">복기 AI</span>
+                          <div class="rv-dai-chips">
+                            ${selectedModels
+                              .map((m) => {
+                                const isDone = povReviewedIds.has(m.id);
+                                return `<span class="rv-dai-chip ${isDone ? 'is-done' : ''}" style="--eng-c:${esc(m.color)}" title="${esc(m.name)} · ${esc(m.styleTag)}${isDone ? ' · 전체 복기 완료' : ' · 복기 예정'}"><i class="rv-leg-swatch" style="background:${esc(m.color)}"></i><b>${esc(m.abbr)}</b>${isDone ? '<em class="rv-ef-ok" aria-label="복기 완료">✓</em>' : ''}</span>`;
+                              })
+                              .join('')}
+                          </div>
+                        </div>`
+                      : ''
+                  }
+                  <div class="rv-dock-model-row">
                     <select id="rv-model-sel" class="mp-select rv-sel" title="현재 기준 AI 모델">${modelOpts}</select>
-                    <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing ? 'disabled' : ''} title="선택된 ${selectedModels.length}종 엔진으로 ${esc(povPlayerName)} 시점 전체 복기 실행">${this.reviewing ? '복기 중…' : pendingReviewCount > 0 ? `선택 복기 (${pendingReviewCount}종)` : `재복기 (${selectedModels.length}종)`}</button>
+                    <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing ? 'disabled' : ''} title="선택된 ${selectedModels.length}종 엔진(${esc(selectedModels.map((m) => m.abbr).join(', '))})으로 ${esc(povPlayerName)} 시점 전체 복기 실행">${this.reviewing ? '복기 중…' : pendingReviewCount > 0 ? `선택 복기 (${pendingReviewCount}종)` : `재복기 (${selectedModels.length}종)`}</button>
                     ${
                       selectedModels.length >= 2
                         ? `<button type="button" class="mp-btn mp-btn-sm" id="rv-dock-compare-btn" ${this.comparingModels || !canCompareNow ? 'disabled' : ''} title="선택한 ${selectedModels.length}종 AI로 현재 수 즉시 비교">${this.comparingModels ? '비교…' : `비교 (${selectedModels.length})`}</button>`
@@ -3713,6 +3729,10 @@ export class PaipuViewerController {
         const mid = btn.dataset.rvEngToggle;
         if (mid) this.toggleSelectedModel(mid);
       });
+    });
+    this.container.querySelector('#rv-dock-ai-strip')?.addEventListener('click', () => {
+      const bar = this.container.querySelector<HTMLElement>('.rv-eng-filter-bar');
+      bar?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
 
     // Desktop draggable divider bar between left tabletop and right analysis panel
