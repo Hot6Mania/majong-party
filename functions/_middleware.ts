@@ -61,7 +61,7 @@ function buildPreviewHtml(url: URL): string {
   const key = norm.startsWith('/paipu/') ? '/paipu' : norm;
   const meta = TAB_META[key] || TAB_META['/'];
   const canonicalUrl = `${url.origin}${norm === '/' ? '/' : norm}`;
-  const imageUrl = `${url.origin}/brand/jakyeon-logo-darkmode.png?v=2`;
+  const imageUrl = `${url.origin}/brand/og-preview.png?v=2`;
 
   return `<!doctype html>
 <html lang="ko">
@@ -78,6 +78,10 @@ function buildPreviewHtml(url: URL): string {
   <meta property="og:title" content="${escHtml(meta.title)}" />
   <meta property="og:description" content="${escHtml(meta.description)}" />
   <meta property="og:image" content="${escHtml(imageUrl)}" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="작연 (雀宴 · Mahjong Party) 국표마작 딥러닝 AI 대국 플랫폼" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escHtml(meta.title)}" />
   <meta name="twitter:description" content="${escHtml(meta.description)}" />
