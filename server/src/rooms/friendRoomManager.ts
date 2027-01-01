@@ -109,6 +109,7 @@ export class FriendRoomManager {
     const spectateDelaySec =
       input.spectateDelaySec === 0 ||
       input.spectateDelaySec === 180 ||
+      input.spectateDelaySec === 300 ||
       input.spectateDelaySec === 420 ||
       input.spectateDelaySec === 600
         ? input.spectateDelaySec
@@ -391,7 +392,14 @@ export class FriendRoomManager {
 
   subscribe(userId: string, roomCode: string): void {
     const internal = this.rooms.get(roomCode.toUpperCase());
-    if (!internal) return;
+    if (!internal) {
+      this.sendToUser(userId, {
+        type: 'error',
+        code: 'FRIEND_ROOM_CLOSED',
+        message: '우인전 방이 닫혔거나 만료되었어요. 방을 다시 만들어 주세요.',
+      });
+      return;
+    }
     internal.subscribers.add(userId);
     this.sendToUser(userId, { type: 'friend_room_update', room: this.cloneView(internal.view) });
   }

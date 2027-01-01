@@ -208,11 +208,48 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
     </div>
   `;
 
-  const close = () => backdrop.remove();
+  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+  const syncKeyboardViewport = () => {
+    if (!vv) return;
+    const kbOpen = vv.height < window.innerHeight - 90;
+    backdrop.classList.toggle('is-kb-open', kbOpen);
+    if (kbOpen) {
+      backdrop.style.height = `${Math.round(vv.height)}px`;
+      backdrop.style.top = `${Math.round(vv.offsetTop)}px`;
+      backdrop.style.bottom = 'auto';
+    } else {
+      backdrop.style.height = '';
+      backdrop.style.top = '';
+      backdrop.style.bottom = '';
+    }
+  };
+  const onFocusField = (ev: Event) => {
+    const target = ev.target as HTMLElement | null;
+    if (!target || !(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)) return;
+    syncKeyboardViewport();
+    setTimeout(() => {
+      syncKeyboardViewport();
+      try {
+        target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      } catch {
+        // ignore
+      }
+    }, 180);
+  };
+  vv?.addEventListener('resize', syncKeyboardViewport);
+  vv?.addEventListener('scroll', syncKeyboardViewport);
+  backdrop.addEventListener('focusin', onFocusField);
+
+  const close = () => {
+    vv?.removeEventListener('resize', syncKeyboardViewport);
+    vv?.removeEventListener('scroll', syncKeyboardViewport);
+    backdrop.remove();
+  };
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) close();
   });
   document.body.appendChild(backdrop);
+  syncKeyboardViewport();
 
   const msgEl = backdrop.querySelector<HTMLTextAreaElement>('#mp-fb-msg');
   const countEl = backdrop.querySelector<HTMLElement>('#mp-fb-count');

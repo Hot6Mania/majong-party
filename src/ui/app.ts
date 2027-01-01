@@ -308,6 +308,9 @@ export class MahjongPartyApp {
   }
 
   private enterOnlineMatch(info: { matchId: string; mode: OnlineMatchMode; matchLength: MatchLength }): void {
+    if (this.activeSession?.kind === 'remote_ws' && this.activeMatchRecordId === info.matchId) {
+      return;
+    }
     this.closeActiveMatch({ keepCheckpoint: false });
     this.activeOnlineLobbyCtrl?.dispose();
     this.activeOnlineLobbyCtrl = null;
@@ -964,6 +967,9 @@ export class MahjongPartyApp {
           {
             onBackToAiLobby: () => this.switchTab('play'),
             onGoModels: () => this.switchTab('models'),
+            onModelsDownloaded: () => {
+              void this.aiComputeBridge.refreshAndRegisterWorker();
+            },
             onThemeChanged: () => {
               this.darkTheme = resolveEffectiveTheme(getThemePref()) === 'dark';
             },

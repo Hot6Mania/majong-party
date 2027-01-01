@@ -132,6 +132,7 @@ const SCENE_TITLES: Record<OnlineLobbyScene, string> = {
 export interface OnlineLobbyCallbacks {
   onBackToAiLobby: () => void;
   onGoModels?: () => void;
+  onModelsDownloaded?: () => void;
   onThemeChanged?: () => void;
   onCheckUpdate?: () => void;
   hasAvailableUpdate?: boolean;
@@ -168,6 +169,8 @@ export class OnlineLobbyController {
   };
   private batchDownloading = false;
   private batchDownloadText = '';
+  private topTierDownloading = false;
+  private topTierDownloadText = '';
   private scene: OnlineLobbyScene = 'home';
   private lastRenderedScene: OnlineLobbyScene | null = null;
   private sceneEnteredAt = 0;
@@ -571,6 +574,27 @@ export class OnlineLobbyController {
       return;
     }
 
+    if (msg.type === 'auth_ok') {
+      if (this.currentFriendRoom && this.scene === 'friend_room') {
+        onlineClient.sendWs({
+          type: 'friend_room_subscribe',
+          roomCode: this.currentFriendRoom.roomCode,
+        });
+      }
+      return;
+    }
+
+    if (msg.type === 'error' && msg.code === 'FRIEND_ROOM_CLOSED') {
+      this.currentFriendRoom = null;
+      document.getElementById('ol-fr-invite-modal')?.remove();
+      if (this.scene === 'friend_room') {
+        this.scene = 'friend_hub';
+        this.showToast(msg.message || '방이 닫혔거나 서버 재기동으로 만료되었어요. 방을 다시 만들어 주세요.');
+        this.render();
+      }
+      return;
+    }
+
     if (msg.type === 'match_found') {
       this.readyCheck = null;
       this.aiFillOffer = null;
@@ -586,6 +610,21 @@ export class OnlineLobbyController {
 
     if (msg.type === 'friend_room_update') {
       const meId = onlineClient.getState().user?.id;
+      if (msg.room.status === 'playing' && msg.room.matchId) {
+        const wasSeated = Boolean(
+          meId && msg.room.seats.some((s) => s.kind === 'human' && s.userId === meId),
+        );
+        if (wasSeated) {
+          this.currentFriendRoom = null;
+          document.getElementById('ol-fr-invite-modal')?.remove();
+          this.cb.onEnterOnlineMatch({
+            matchId: msg.room.matchId,
+            mode: 'friend',
+            matchLength: msg.room.matchLength,
+          });
+          return;
+        }
+      }
       const stillSeated = Boolean(
         meId &&
           msg.room.status !== 'closed' &&
@@ -1038,6 +1077,76 @@ export class OnlineLobbyController {
   }
 
   /** Sub-Scenes rendered cleanly as full-stage transitions inside `.ol-scene-body` */
+  private renderFriendTopAiGuideHtml(opts: {
+    isHost: boolean;
+    hasWeakPracticeAi: boolean;
+    compact?: boolean;
+  }): string {
+    const missingTop = this.rankedReadiness.missingEntries.filter((e) => e.tier === '최상급');
+    const totalTop = 3;
+    const installedTopCount = Math.max(0, totalTop - missingTop.length);
+    const sparkleSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z"/></svg>`;
+
+    if (missingTop.length > 0) {
+      const missingBytes = missingTop.reduce((sum, e) => sum + (e.sizeBytes || 0), 0);
+      const missingMb = Math.max(1, Math.round(missingBytes / (1024 * 1024)));
+      const missingNames = missingTop.map((e) => e.shortName).join(' · ');
+      const dlLabel = this.topTierDownloading
+        ? this.topTierDownloadText || '최상급 AI 다운로드 중…'
+        : installedTopCount === 0
+          ? `최상급 AI ${missingTop.length}종 바로 다운로드 (${missingMb} MB)`
+          : `미설치 최상급 AI ${missingTop.length}종 추가 다운로드 (${missingMb} MB)`;
+
+      const title =
+        installedTopCount === 0
+          ? '실전 최상급 딥러닝 AI 설치를 강력 추천해요!'
+          : `최상급 딥러닝 AI 추가 설치 추천 (${installedTopCount}/${totalTop} 설치됨)`;
+      const desc =
+        installedTopCount === 0
+          ? `기본 제공되는 <b>연습 봇(초심자·전술형·고득점형)</b>은 단순 규칙 기반의 <b>약한 입문용 상대</b>예요. 실제 딥러닝 <b>최상급 AI(Aug-BC · KDens3 · KDens-S0)</b>를 내려받으면 우인전 빈 자리에 고수급 AI를 배치해 실전처럼 대국할 수 있어요!`
+          : `연습 봇은 약한 입문용 상대예요. 미설치된 최상급 AI(<b>${esc(missingNames)}</b>)까지 받아두면 우인전에서 다양한 최상급 딥러닝 AI를 섞어 대국할 수 있어요.`;
+
+      return `
+        <div class="ofr-ai-promo ${opts.compact ? 'is-compact' : ''}">
+          <div class="oap-main">
+            <div class="oap-head">
+              <span class="oap-badge">${sparkleSvg} 강력 추천 · 최상급 딥러닝 AI</span>
+              <strong>${title}</strong>
+            </div>
+            <p class="oap-desc">${desc}</p>
+          </div>
+          <div class="oap-actions">
+            <button type="button" class="mp-btn mp-btn-primary mp-btn-sm oap-dl-btn" id="ol-fr-dl-top-ai" ${this.topTierDownloading ? 'disabled' : ''}>${esc(dlLabel)}</button>
+            <button type="button" class="mp-btn mp-btn-sm" id="ol-fr-go-models">AI 모델 관리</button>
+          </div>
+        </div>
+      `;
+    }
+
+    if (opts.hasWeakPracticeAi) {
+      return `
+        <div class="ofr-ai-promo is-warn ${opts.compact ? 'is-compact' : ''}">
+          <div class="oap-main">
+            <div class="oap-head">
+              <span class="oap-badge is-warn">약한 연습 봇 감지</span>
+              <strong>현재 배치된 연습 봇은 약한 입문용 상대예요</strong>
+            </div>
+            <p class="oap-desc">이미 설치된 <b>최상급 딥러닝 AI(Aug-BC · KDens3 · KDens-S0)</b>로 교체하면 실제 고수 수준의 우인전을 즐길 수 있어요.</p>
+          </div>
+          ${
+            opts.isHost
+              ? `<div class="oap-actions">
+                  <button type="button" class="mp-btn mp-btn-primary mp-btn-sm oap-dl-btn" id="ol-fr-upgrade-practice-ai">최상급 AI로 일괄 교체</button>
+                </div>`
+              : ''
+          }
+        </div>
+      `;
+    }
+
+    return '';
+  }
+
   private renderSubSceneHtml(): string {
     const user = this.clientState.user!;
     const prog = computeTierProgress(user.rating, user.tierCode);
@@ -1442,6 +1551,8 @@ export class OnlineLobbyController {
             </div>
           </div>
 
+          ${this.renderFriendTopAiGuideHtml({ isHost: true, hasWeakPracticeAi: false, compact: true })}
+
           <div class="ol-two-col">
             <div class="ol-sub-box">
               <h4>새 우인전 방 만들기</h4>
@@ -1476,6 +1587,7 @@ export class OnlineLobbyController {
                     <select id="ol-fr-delay" class="mp-select">
                       <option value="420" selected>7분 딜레이 (기본)</option>
                       <option value="600">10분 딜레이</option>
+                      <option value="300">5분 딜레이</option>
                       <option value="180">3분 딜레이</option>
                       <option value="0">실시간 (딜레이 없음)</option>
                     </select>
@@ -1584,9 +1696,9 @@ export class OnlineLobbyController {
                   };
                   const renderAiOptionsHtml = (selectedId: string): string => {
                     const groups: Array<{ label: string; tier: '최상급' | '고급' | '연습' }> = [
-                      { label: '최상급 딥러닝 AI (1950~1970 R)', tier: '최상급' },
+                      { label: '최상급 딥러닝 AI · 강력 추천 (1950~1970 R)', tier: '최상급' },
                       { label: '고급 딥러닝 AI (1420~1680 R)', tier: '고급' },
-                      { label: '연습 봇 (1050~1180 R)', tier: '연습' },
+                      { label: '연습 봇 · 약한 입문용 상대 / 비추천 (1050~1180 R)', tier: '연습' },
                     ];
                     return groups
                       .map((g) => {
@@ -1595,7 +1707,11 @@ export class OnlineLobbyController {
                             const installed = !m.isNeural || readySet.has(m.modelId);
                             const sel = m.modelId === selectedId ? ' selected' : '';
                             const dis = !installed ? ' disabled' : '';
-                            const suffix = installed ? '' : ' · 미설치';
+                            const suffix = installed
+                              ? m.tierLabel === '연습'
+                                ? ' · 약한 연습 봇'
+                                : ''
+                              : ' · 미설치';
                             return `<option value="${esc(m.modelId)}"${sel}${dis}>${esc(m.shortName)} (${m.calibratedRating}R${suffix})</option>`;
                           })
                           .join('');
@@ -1632,15 +1748,20 @@ export class OnlineLobbyController {
                         const aiRating = s.rating ?? aiMeta?.calibratedRating ?? INITIAL_RATING;
                         const aiTierCode = s.tierCode ?? tierForRatingRaw(aiRating).code;
                         const aiTier = getTierByCode(aiTierCode);
-                        return `<div class="ofr-seat-card is-ai">
+                        const isWeakPractice = aiMeta?.tierLabel === '연습' || Boolean(s.aiModelId?.startsWith('builtin-'));
+                        return `<div class="ofr-seat-card is-ai ${isWeakPractice ? 'is-weak-bot' : ''}">
                           ${numBadge}
                           <div class="ofr-seat-emblem">${renderTierEmblemSvg(aiTierCode, 44)}</div>
                           <div class="ofr-seat-main">
                             <div class="ofr-name-line">
                               <strong>${esc(s.nickname)}</strong>
-                              <span class="mp-pill">${esc(aiMeta?.tierLabel ?? 'AI')} · AI</span>
+                              <span class="mp-pill ${isWeakPractice ? 'is-warn' : ''}">${isWeakPractice ? '약한 연습 봇' : `${esc(aiMeta?.tierLabel ?? 'AI')} · AI`}</span>
                             </div>
-                            <small class="mp-sub">${esc(aiTier.labelKo)} · ${aiRating} R · 자동 준비 완료</small>
+                            <small class="mp-sub">${
+                              isWeakPractice
+                                ? '약한 입문용 연습 상대 (딥러닝 아님 · 최상급 AI 설치 권장)'
+                                : `${esc(aiTier.labelKo)} · ${aiRating} R · 자동 준비 완료`
+                            }</small>
                           </div>
                           <div class="ofr-seat-actions ofr-ai-picker-row">
                             ${
@@ -1675,6 +1796,17 @@ export class OnlineLobbyController {
                     .join('');
                 })()}
               </div>
+
+              ${this.renderFriendTopAiGuideHtml({
+                isHost,
+                hasWeakPracticeAi: rm.seats.some(
+                  (s) =>
+                    s.kind === 'ai' &&
+                    (Boolean(s.aiModelId?.startsWith('builtin-')) ||
+                      getCalibratedAiMeta(s.aiModelId)?.tierLabel === '연습'),
+                ),
+                compact: false,
+              })}
             </section>
 
             <aside class="ofr-side-col">
@@ -2650,6 +2782,7 @@ export class OnlineLobbyController {
           });
         }
         this.rankedReadiness = await inspectRankedNeuralReadiness();
+        this.cb.onModelsDownloaded?.();
         this.showToast('고급 이상 딥러닝 모델 설치가 모두 완료되었어요.');
       } catch (err) {
         this.showToast(err instanceof Error ? err.message : '일부 모델 다운로드에 실패했어요.');
@@ -2911,8 +3044,30 @@ export class OnlineLobbyController {
       if (r.ok && r.room) applyFriendRoomIfChanged(r.room);
     });
     this.container.querySelector('#ol-fr-start')?.addEventListener('click', async () => {
+      const roomLen = this.currentFriendRoom?.matchLength ?? 'full';
       const r = await onlineClient.startFriendRoom();
-      if (!r.ok) this.showToast(r.error || '대국을 시작할 수 없어요.');
+      if (!r.ok) {
+        const errMsg = r.error || '대국을 시작할 수 없어요.';
+        if (errMsg.includes('방 정보를 찾을 수 없어요')) {
+          this.currentFriendRoom = null;
+          document.getElementById('ol-fr-invite-modal')?.remove();
+          this.scene = 'friend_hub';
+          this.render();
+          this.showToast('방 연결이 만료되었어요. 우인전 방을 다시 만들어 주세요!');
+        } else {
+          this.showToast(errMsg);
+        }
+        return;
+      }
+      if (r.matchId && this.outerContainer.isConnected) {
+        this.currentFriendRoom = null;
+        document.getElementById('ol-fr-invite-modal')?.remove();
+        this.cb.onEnterOnlineMatch({
+          matchId: r.matchId,
+          mode: 'friend',
+          matchLength: roomLen,
+        });
+      }
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-fr-add-ai]').forEach((b) => {
       b.addEventListener('click', async () => {
@@ -2920,8 +3075,69 @@ export class OnlineLobbyController {
         const sel = this.container.querySelector<HTMLSelectElement>(`[data-fr-ai-sel="${slot}"]`);
         const mid = sel?.value || b.dataset.aiMid || 'aug-bc-s0';
         const r = await onlineClient.setFriendRoomAi(slot, mid);
-        if (r.ok && r.room) applyFriendRoomIfChanged(r.room);
+        if (r.ok && r.room) {
+          applyFriendRoomIfChanged(r.room);
+          if (mid.startsWith('builtin-')) {
+            this.showToast('연습 봇(약한 상대)이 배치되었어요. 최상급 딥러닝 AI 다운로드를 강력 추천해요!');
+          }
+        }
       });
+    });
+    this.container.querySelector('#ol-fr-go-models')?.addEventListener('click', () => {
+      this.cb.onGoModels?.();
+    });
+    this.container.querySelector('#ol-fr-dl-top-ai')?.addEventListener('click', async () => {
+      if (this.topTierDownloading || this.batchDownloading) return;
+      const missingTop = this.rankedReadiness.missingEntries.filter((e) => e.tier === '최상급');
+      if (missingTop.length === 0) {
+        this.showToast('최상급 딥러닝 AI 3종이 이미 모두 설치되어 있어요.');
+        return;
+      }
+      this.topTierDownloading = true;
+      try {
+        for (let i = 0; i < missingTop.length; i++) {
+          const entry = missingTop[i];
+          this.topTierDownloadText = `${entry.shortName} (${i + 1}/${missingTop.length}) 다운로드 중…`;
+          this.render();
+          await downloadRemoteModelToVault(entry, (loaded, total) => {
+            const pct = total > 0 ? Math.round((loaded / total) * 100) : 0;
+            const btn = this.container.querySelector<HTMLButtonElement>('#ol-fr-dl-top-ai');
+            if (btn) btn.textContent = `${entry.shortName} (${i + 1}/${missingTop.length}) ${pct}%`;
+          });
+        }
+        this.rankedReadiness = await inspectRankedNeuralReadiness();
+        this.cb.onModelsDownloaded?.();
+        this.showToast('최상급 딥러닝 AI(Aug-BC · KDens3 · KDens-S0) 설치 완료! 이제 우인전에서 바로 배치할 수 있어요.');
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : '최상급 AI 모델 다운로드에 실패했어요.');
+      } finally {
+        this.topTierDownloading = false;
+        this.topTierDownloadText = '';
+        this.render();
+      }
+    });
+    this.container.querySelector('#ol-fr-upgrade-practice-ai')?.addEventListener('click', async () => {
+      if (!this.currentFriendRoom) return;
+      const readySet = new Set(this.rankedReadiness.readyIds);
+      const topPool = ['aug-bc-s0', 'kdens3-master', 'kdens-s0'].filter((id) => readySet.has(id));
+      if (topPool.length === 0) {
+        this.showToast('먼저 최상급 딥러닝 AI 모델을 다운로드해 주세요.');
+        return;
+      }
+      const weakSeats = this.currentFriendRoom.seats.filter(
+        (s) =>
+          s.kind === 'ai' &&
+          (Boolean(s.aiModelId?.startsWith('builtin-')) ||
+            getCalibratedAiMeta(s.aiModelId)?.tierLabel === '연습'),
+      );
+      let latestRoom = this.currentFriendRoom;
+      for (let i = 0; i < weakSeats.length; i++) {
+        const nextMid = topPool[i % topPool.length];
+        const r = await onlineClient.setFriendRoomAi(weakSeats[i].slot, nextMid);
+        if (r.ok && r.room) latestRoom = r.room;
+      }
+      applyFriendRoomIfChanged(latestRoom);
+      this.showToast('약한 연습 봇을 최상급 딥러닝 AI로 교체했어요!');
     });
     this.container.querySelectorAll<HTMLSelectElement>('[data-fr-swap-ai]').forEach((sel) => {
       sel.addEventListener('change', async () => {
