@@ -2100,47 +2100,64 @@ export class PaipuViewerController {
 
     return `
       <aside class="rv-side-col" aria-label="AI 복기 분석 및 조작 패널">
-        <section class="rv-dcard">
-          ${dcardBodyHtml}
-          ${this.renderMcrAssistStripHtml(frame, viewerSeat)}
-        </section>
+        <div class="rv-side-scroll">
+          <section class="rv-dcard">
+            ${dcardBodyHtml}
+            ${this.renderMcrAssistStripHtml(frame, viewerSeat)}
+          </section>
 
-        <section class="rv-controls-dock">
-          <div class="rv-ctrl-top">
-            <div class="rv-ctrl-round">
-              <select id="rv-round-select" class="rv-round-select" aria-label="국 선택">${roundOpts}</select>
-              <span class="rv-step-pos">${this.stepIdx + 1}/${this.curFrames.length}</span>
+          <section class="rv-controls-dock">
+            <div class="rv-ctrl-top">
+              <div class="rv-ctrl-round">
+                <select id="rv-round-select" class="rv-round-select" aria-label="국 선택">${roundOpts}</select>
+                <span class="rv-step-pos">${this.stepIdx + 1}/${this.curFrames.length}</span>
+              </div>
+              ${
+                rev
+                  ? `<div class="rv-ctrl-stats">
+                      <span class="rv-grade grade-${rev.grade.replace('+', 'p')}">${rev.grade}</span>
+                      <div class="rv-ctrl-stat"><span>일치율</span><strong>${rev.top1Rate.toFixed(1)}%</strong></div>
+                      ${
+                        rev.avgEvLoss !== undefined
+                          ? `<div class="rv-ctrl-stat"><span>평균 EV 손실</span><strong>-${rev.avgEvLoss.toFixed(2)}점</strong></div>`
+                          : `<div class="rv-ctrl-stat"><span>악수</span><strong class="${blunderCnt > 0 ? 'is-warn' : ''}">${blunderCnt}</strong></div>`
+                      }
+                    </div>`
+                  : `<span class="rv-step-pos">${frame.turnNumber}순</span>`
+              }
             </div>
+
             ${
-              rev
-                ? `<div class="rv-ctrl-stats">
-                    <span class="rv-grade grade-${rev.grade.replace('+', 'p')}">${rev.grade}</span>
-                    <div class="rv-ctrl-stat"><span>일치율</span><strong>${rev.top1Rate.toFixed(1)}%</strong></div>
+              hasNeuralModel
+                ? `<div class="rv-dock-model-row">
+                    <select id="rv-model-sel" class="mp-select rv-sel" title="현재 기준 AI 모델">${modelOpts}</select>
+                    <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing ? 'disabled' : ''} title="선택된 ${selectedModels.length}종 엔진으로 ${esc(povPlayerName)} 시점 전체 복기 실행">${this.reviewing ? '복기 중…' : pendingReviewCount > 0 ? `선택 복기 (${pendingReviewCount}종)` : `재복기 (${selectedModels.length}종)`}</button>
                     ${
-                      rev.avgEvLoss !== undefined
-                        ? `<div class="rv-ctrl-stat"><span>평균 EV 손실</span><strong>-${rev.avgEvLoss.toFixed(2)}점</strong></div>`
-                        : `<div class="rv-ctrl-stat"><span>악수</span><strong class="${blunderCnt > 0 ? 'is-warn' : ''}">${blunderCnt}</strong></div>`
+                      selectedModels.length >= 2
+                        ? `<button type="button" class="mp-btn mp-btn-sm" id="rv-dock-compare-btn" ${this.comparingModels || !canCompareNow ? 'disabled' : ''} title="선택한 ${selectedModels.length}종 AI로 현재 수 즉시 비교">${this.comparingModels ? '비교…' : `비교 (${selectedModels.length})`}</button>`
+                        : ''
                     }
                   </div>`
-                : `<span class="rv-step-pos">${frame.turnNumber}순</span>`
+                : ''
             }
-          </div>
+            ${this.reviewProgressText ? `<div id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText)}</div>` : ''}
 
-          ${
-            hasNeuralModel
-              ? `<div class="rv-dock-model-row">
-                  <select id="rv-model-sel" class="mp-select rv-sel" title="현재 기준 AI 모델">${modelOpts}</select>
-                  <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="rv-run-ai" ${this.reviewing ? 'disabled' : ''} title="선택된 ${selectedModels.length}종 엔진으로 ${esc(povPlayerName)} 시점 전체 복기 실행">${this.reviewing ? '복기 중…' : pendingReviewCount > 0 ? `선택 복기 (${pendingReviewCount}종)` : `재복기 (${selectedModels.length}종)`}</button>
-                  ${
-                    selectedModels.length >= 2
-                      ? `<button type="button" class="mp-btn mp-btn-sm" id="rv-dock-compare-btn" ${this.comparingModels || !canCompareNow ? 'disabled' : ''} title="선택한 ${selectedModels.length}종 AI로 현재 수 즉시 비교">${this.comparingModels ? '비교…' : `비교 (${selectedModels.length})`}</button>`
-                      : ''
-                  }
-                </div>`
-              : ''
-          }
-          ${this.reviewProgressText ? `<div id="rv-progress-txt" class="rv-prog-txt">${esc(this.reviewProgressText)}</div>` : ''}
+            ${timelineHtml ? `<div class="rv-timeline" aria-label="순목 타임라인">${timelineHtml}</div>` : ''}
 
+            <div class="rv-ctrl-actions">
+              <div class="rv-ctrl-actions-l">
+                <button type="button" class="mp-btn mp-btn-sm" id="rv-open-studio-btn" title="현재 국면 자유 편집 · 이어치기">국면 편집</button>
+                <button type="button" class="mp-btn mp-btn-sm" id="rv-open-nanikiru-btn" title="나니키루 PNG 이미지 생성">이미지</button>
+                <button type="button" class="mp-btn mp-btn-sm ${this.playing ? 'is-on' : ''}" id="rv-play-btn" title="자동 재생 (Space)">${this.playing ? '⏸ 정지' : '▶ 재생'}</button>
+              </div>
+              <div class="rv-ctrl-actions-r">
+                <button type="button" class="mp-btn mp-btn-sm rv-ctrl-simple-btn" data-rv-uimode="minimal" title="단순 UI로 전환">단순 UI</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="rv-sticky-nav-bar" aria-label="국 · 수 · 악수 · 순 이동">
           <div class="rv-nav-grid-4">
             <button type="button" class="rv-nav-btn" id="rv-prev-round" title="이전 국 ([)">« 국</button>
             <button type="button" class="rv-nav-btn" id="rv-next-round" title="다음 국 (])">국 »</button>
@@ -2148,23 +2165,10 @@ export class PaipuViewerController {
             <button type="button" class="rv-nav-btn primary" id="rv-next-step" title="다음 스텝 (→)">다음 ▶</button>
             <button type="button" class="rv-nav-btn warn" id="rv-prev-blunder" ${blunderCnt === 0 ? 'disabled' : ''} title="이전 악수 (Shift+↑)">← 악수</button>
             <button type="button" class="rv-nav-btn warn" id="rv-next-blunder" ${blunderCnt === 0 ? 'disabled' : ''} title="다음 악수 (Shift+↓)">악수 →</button>
-            <button type="button" class="rv-nav-btn" id="rv-prev-turn" title="이전 순 (↑)">⤺ 이전 순</button>
-            <button type="button" class="rv-nav-btn" id="rv-next-turn" title="다음 순 (↓)">다음 순 ⤻</button>
+            <button type="button" class="rv-nav-btn" id="rv-prev-turn" title="이전 순 (↑)">‹ 이전순</button>
+            <button type="button" class="rv-nav-btn" id="rv-next-turn" title="다음 순 (↓)">다음순 ›</button>
           </div>
-
-          ${timelineHtml ? `<div class="rv-timeline" aria-label="순목 타임라인">${timelineHtml}</div>` : ''}
-
-          <div class="rv-ctrl-actions">
-            <div class="rv-ctrl-actions-l">
-              <button type="button" class="mp-btn mp-btn-sm" id="rv-open-studio-btn" title="현재 국면 자유 편집 · 이어치기">국면 편집</button>
-              <button type="button" class="mp-btn mp-btn-sm" id="rv-open-nanikiru-btn" title="나니키루 PNG 이미지 생성">이미지</button>
-              <button type="button" class="mp-btn mp-btn-sm ${this.playing ? 'is-on' : ''}" id="rv-play-btn" title="자동 재생 (Space)">${this.playing ? '⏸ 정지' : '▶ 재생'}</button>
-            </div>
-            <div class="rv-ctrl-actions-r">
-              <button type="button" class="mp-btn mp-btn-sm rv-ctrl-simple-btn" data-rv-uimode="minimal" title="단순 UI로 전환">단순 UI</button>
-            </div>
-          </div>
-        </section>
+        </div>
       </aside>
     `;
   }

@@ -9946,6 +9946,18 @@ html[data-theme='light'] .rv-ef-ok {
   font-weight: 700;
 }
 
+.rv-side-scroll {
+  display: contents;
+}
+
+.rv-sticky-nav-bar {
+  flex-shrink: 0;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+
 /* paipu-review Bottom-Right Locked Controls Dock (`.rv-controls-dock`) */
 .rv-controls-dock {
   flex-shrink: 0;
@@ -11741,9 +11753,31 @@ html[data-theme='light'] .mdm-caveat strong {
     gap: 6px;
   }
 
+  .rv-viewer-body.has-side .rv-ctrl-top {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .rv-viewer-body.has-side .rv-ctrl-round {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .rv-viewer-body.has-side .rv-round-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .rv-viewer-body.has-side .rv-ctrl-stats {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
   .rv-viewer-body.has-side .rv-nav-btn {
     padding: 6px 2px;
     font-size: 11px;
+    white-space: nowrap;
   }
 }
 
@@ -18208,7 +18242,7 @@ html[data-theme='light'] .dr-clk-num {
   /* Landscape Detail UI: Side-by-side `보드 / 우측패널` (paipu-review 211502 style — NEVER stacked vertically!) */
   .rv-viewer-shell .rv-viewer-body.has-side {
     display: grid !important;
-    grid-template-columns: minmax(0, 1fr) clamp(205px, 34vw, 285px) !important;
+    grid-template-columns: minmax(0, 1fr) clamp(208px, 34vw, 285px) !important;
     grid-template-rows: minmax(0, 1fr) !important;
     overflow: hidden !important;
   }
@@ -18227,31 +18261,87 @@ html[data-theme='light'] .dr-clk-num {
     height: 100% !important;
     min-height: 0 !important;
   }
+  /* Fit ALL 14 hand tiles tightly inside the left 66vw pane with ZERO gaps and ZERO right overflow! */
+  .rv-viewer-shell .rv-viewer-body.has-side .self-hand-strip {
+    --rv-mob-tile-w: clamp(18px, calc((66vw - 28px) / 14.4), 31px);
+    gap: 1px !important;
+    padding: 0 2px !important;
+    justify-content: center !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-hand-tile-wrap {
+    width: var(--rv-mob-tile-w) !important;
+    flex: 0 0 var(--rv-mob-tile-w) !important;
+    min-width: 0 !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-hand-tile-wrap.is-drawn-gap {
+    margin-left: 4px !important;
+  }
   .rv-viewer-shell .rv-viewer-body.has-side .self-hand-strip .mj-tile.hd {
-    width: clamp(21px, min(4.1vw, 10.2dvh), 40px) !important;
-    height: clamp(28px, min(5.5vw, 13.7dvh), 54px) !important;
+    width: var(--rv-mob-tile-w) !important;
+    height: calc(var(--rv-mob-tile-w) * 1.34) !important;
   }
   .rv-viewer-shell .rv-viewer-body.has-side .rv-room-splitter {
     display: none !important;
   }
+  /* Right sidebar: scrollable analysis + slim pinned nav bar locked at bottom! */
   .rv-viewer-shell .rv-viewer-body.has-side .rv-side-panel,
   .rv-viewer-shell .rv-viewer-body.has-side .rv-side-col {
     min-width: 0;
     min-height: 0;
     max-height: none !important;
     height: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
     border-top: none !important;
     border-left: 1px solid var(--border) !important;
-    padding: 6px 7px 10px !important;
-    gap: 6px !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    overflow: hidden !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-side-scroll {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
     overflow-y: auto !important;
     overflow-x: hidden !important;
+    padding: 6px 6px 8px !important;
+    gap: 6px !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-sticky-nav-bar {
+    flex: 0 0 auto !important;
+    padding: 4px 5px max(4px, env(safe-area-inset-bottom)) !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+    border-top: 1px solid var(--border) !important;
+    background: var(--bg-elev) !important;
+    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.28);
+    z-index: 6;
   }
   .rv-viewer-shell .rv-viewer-body.has-side .rv-dcard {
     flex: 0 0 auto !important;
     overflow: visible !important;
-    padding: 7px 8px !important;
+    padding: 7px 7px !important;
     gap: 5px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-vs-col {
+    padding: 5px 6px !important;
+    gap: 3px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-vs-top {
+    gap: 2px !important;
+    flex-wrap: nowrap !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-vs-who {
+    font-size: 9.5px !important;
+    white-space: nowrap !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-vs-pct {
+    font-size: 13.5px !important;
+    white-space: nowrap !important;
   }
   .rv-viewer-shell .rv-viewer-body.has-side .rv-dcard-empty {
     padding: 6px 2px !important;
@@ -18276,21 +18366,64 @@ html[data-theme='light'] .dr-clk-num {
     padding: 6px 7px !important;
     gap: 5px !important;
   }
+  /* Prevent round selector + KPI stats from EVER colliding in narrow sidebar! */
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-ctrl-top {
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+    padding-bottom: 5px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-ctrl-round {
+    flex: 1 1 100% !important;
+    justify-content: space-between !important;
+    min-width: 0 !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-round-select {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    font-size: 11px !important;
+    padding: 2px 6px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-ctrl-stats {
+    flex: 1 1 100% !important;
+    justify-content: space-between !important;
+    gap: 5px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-ctrl-stat span {
+    font-size: 9px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-ctrl-stat strong {
+    font-size: 11px !important;
+  }
   .rv-viewer-shell .rv-viewer-body.has-side .rv-nav-grid-4 {
     gap: 3px !important;
   }
   .rv-viewer-shell .rv-viewer-body.has-side .rv-nav-btn {
-    padding: 5px 2px !important;
-    font-size: 10.5px !important;
+    padding: 4px 1px !important;
+    font-size: 9.5px !important;
+    letter-spacing: -0.03em !important;
+    white-space: nowrap !important;
+    border-radius: 6px !important;
+    min-height: 22px !important;
   }
   .rv-viewer-shell .rv-viewer-body.has-side .rv-dock-model-row {
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-dock-model-row .rv-sel {
+    flex: 1 1 82px !important;
+    min-width: 76px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-ctrl-actions {
+    flex-wrap: wrap !important;
     gap: 4px !important;
   }
   .rv-viewer-shell .rv-viewer-body.has-side .rv-dock-model-row .mp-select,
   .rv-viewer-shell .rv-viewer-body.has-side .rv-dock-model-row .mp-btn-sm,
   .rv-viewer-shell .rv-viewer-body.has-side .rv-ctrl-actions .mp-btn-sm {
-    padding: 3px 6px !important;
-    font-size: 10.5px !important;
+    padding: 3px 5px !important;
+    font-size: 10px !important;
+    white-space: nowrap !important;
   }
   .rv-viewer-shell .rv-mob-fab-wrap.is-mode-detail {
     display: none !important;
