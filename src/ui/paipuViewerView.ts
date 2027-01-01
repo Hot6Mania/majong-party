@@ -2576,9 +2576,9 @@ export class PaipuViewerController {
       const topEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-top');
       const leftEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-left');
       const rightEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-right');
-      if (topEl) { topEl.style.left = `${a.top.x}px`; topEl.style.top = `${a.top.y}px`; topEl.style.transform = 'translate(-50%, -50%)'; }
-      if (leftEl) { leftEl.style.left = `${a.left.x}px`; leftEl.style.top = `${a.left.y}px`; leftEl.style.transform = 'translate(0, -50%)'; }
-      if (rightEl) { rightEl.style.left = `${a.right.x}px`; rightEl.style.top = `${a.right.y}px`; rightEl.style.transform = 'translate(-100%, -50%)'; }
+      if (topEl) { topEl.style.left = `${a.top.x}px`; topEl.style.top = `${a.top.y}px`; topEl.style.transform = `translate(${a.top.tx}, ${a.top.ty})`; }
+      if (leftEl) { leftEl.style.left = `${a.left.x}px`; leftEl.style.top = `${a.left.y}px`; leftEl.style.transform = `translate(${a.left.tx}, ${a.left.ty})`; }
+      if (rightEl) { rightEl.style.left = `${a.right.x}px`; rightEl.style.top = `${a.right.y}px`; rightEl.style.transform = `translate(${a.right.tx}, ${a.right.ty})`; }
     };
 
     if (is3d) {

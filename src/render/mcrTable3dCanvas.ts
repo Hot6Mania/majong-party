@@ -230,6 +230,8 @@ interface ProjectedPoint {
 export interface SeatPlateAnchor {
   x: number;
   y: number;
+  tx: string;
+  ty: string;
 }
 
 export interface SeatPlateAnchors {
@@ -237,19 +239,46 @@ export interface SeatPlateAnchors {
   left: SeatPlateAnchor;
   right: SeatPlateAnchor;
   self: SeatPlateAnchor;
+  compact: boolean;
 }
 
 function createCamera(width: number, height: number): Camera {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const aspect = w / h;
+  // Tight paipu-review style 3D tabletop framing:
+  //  - Landscape / Desktop: close, commanding view where the far wood rail hugs the top edge
+  //    and the near felt stretches seamlessly behind the floating self hand!
+  //  - Narrow / Portrait mobile: smoothly adapt vertical FOV so full table width fits edge-to-edge
+  //    with maximum river & compass legibility (never tiny!)
+  const baseFov = 40.5;
+  let eyeY = 448;
+  let eyeZ = 685;
+  let targetY = 34;
+  let fovDeg = baseFov;
+
+  if (aspect < 1.15) {
+    // Keep horizontal coverage >= ~1.12 * tan(baseFov/2) so left/right hands stay inside the frame
+    const wantHalfTanH = Math.tan((baseFov * Math.PI) / 360) * 1.12;
+    const reqHalfTanV = wantHalfTanH / Math.max(0.46, aspect);
+    const computedFov = (Math.atan(reqHalfTanV) * 360) / Math.PI;
+    fovDeg = Math.min(68, Math.max(baseFov, computedFov));
+    // Slight upward framing shift on tall portrait so floating bottom hand doesn't crowd bottom river
+    targetY = 54;
+    eyeY = 435;
+    eyeZ = 710;
+  }
+
   return {
     eyeX: 0,
-    eyeY: 525,
-    eyeZ: 815,
+    eyeY,
+    eyeZ,
     targetX: 0,
-    targetY: 20,
+    targetY,
     targetZ: 0,
-    fovDeg: 42.5,
-    width: Math.max(1, width),
-    height: Math.max(1, height),
+    fovDeg,
+    width: w,
+    height: h,
   };
 }
 
@@ -1176,14 +1205,336 @@ function orderRevealedHandWithWinTile(
 function getWinningHandTileWorldPos(dir: SeatDir, handLen: number): { x: number; y: number } {
   const count = Math.max(1, handLen);
   if (dir === 'bottom') {
-    // Viewer's self hand is docked immediately below the bottom rail; right-of-center aligns with drawn/winning tile
-    const lx = Math.min(182, Math.max(54, (count - 1) * 13.8));
-    return seatToWorld('bottom', lx, 344);
+    // Viewer's left-anchored self hand sits immediately over the bottom felt; align with drawn/winning tile
+    const lx = Math.min(206, Math.max(-175, -210 + (count - 1) * 32 + 18));
+    return seatToWorld('bottom', lx, 316);
   }
   const step = 29.2;
   const leftAnchor = -242 + step * 0.5;
   const lx = leftAnchor + (count - 1) * step + 12;
   return seatToWorld(dir, lx, 312);
+}
+
+interface PondWallBounds3D {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+function computeVisiblePondBounds3D(
+  b: CameraBasis,
+  cssW: number,
+  cssH: number,
+  matEdge = 382,
+): PondWallBounds3D {
+  const solveY = (targetSy: number, loInit: number, hiInit: number) => {
+    let lo = loInit;
+    let hi = hiInit;
+    for (let i = 0; i < 14; i++) {
+      const mid = (lo + hi) * 0.5;
+      if (projectWithBasis(b, 0, mid, 2).sy < targetSy) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) * 0.5;
+  };
+  const minY = Math.max(-matEdge, solveY(4, -matEdge, 0));
+  const maxY = Math.min(matEdge, solveY(cssH - 4, 0, matEdge));
+  let loX = 0;
+  let hiX = matEdge;
+  for (let i = 0; i < 14; i++) {
+    const mid = (loX + hiX) * 0.5;
+    if (projectWithBasis(b, mid, 0, 2).sx < cssW - 4) loX = mid;
+    else hiX = mid;
+  }
+  const halfX = Math.min(matEdge, (loX + hiX) * 0.5);
+  return { minX: -halfX, maxX: halfX, minY, maxY };
+}
+
+function computePondWallReflections3D(
+  ox: number,
+  oy: number,
+  rad: number,
+  bnd: PondWallBounds3D,
+): Array<{
+  side: 'left' | 'right' | 'top' | 'bottom';
+  mx: number;
+  my: number;
+  wallStart: { x: number; y: number };
+  wallEnd: { x: number; y: number };
+  penetration: number;
+}> {
+  const out: Array<{
+    side: 'left' | 'right' | 'top' | 'bottom';
+    mx: number;
+    my: number;
+    wallStart: { x: number; y: number };
+    wallEnd: { x: number; y: number };
+    penetration: number;
+  }> = [];
+  const walls: Array<{ side: 'left' | 'right' | 'top' | 'bottom'; dist: number }> = [
+    { side: 'left', dist: ox - bnd.minX },
+    { side: 'right', dist: bnd.maxX - ox },
+    { side: 'top', dist: oy - bnd.minY },
+    { side: 'bottom', dist: bnd.maxY - oy },
+  ];
+  for (const w of walls) {
+    if (w.dist >= 0 && rad > w.dist) {
+      const chordHalf = Math.sqrt(Math.max(0, rad * rad - w.dist * w.dist));
+      const pen = rad - w.dist;
+      if (w.side === 'left') {
+        out.push({
+          side: 'left',
+          mx: 2 * bnd.minX - ox,
+          my: oy,
+          wallStart: { x: bnd.minX, y: Math.max(bnd.minY, oy - chordHalf) },
+          wallEnd: { x: bnd.minX, y: Math.min(bnd.maxY, oy + chordHalf) },
+          penetration: pen,
+        });
+      } else if (w.side === 'right') {
+        out.push({
+          side: 'right',
+          mx: 2 * bnd.maxX - ox,
+          my: oy,
+          wallStart: { x: bnd.maxX, y: Math.max(bnd.minY, oy - chordHalf) },
+          wallEnd: { x: bnd.maxX, y: Math.min(bnd.maxY, oy + chordHalf) },
+          penetration: pen,
+        });
+      } else if (w.side === 'top') {
+        out.push({
+          side: 'top',
+          mx: ox,
+          my: 2 * bnd.minY - oy,
+          wallStart: { x: Math.max(bnd.minX, ox - chordHalf), y: bnd.minY },
+          wallEnd: { x: Math.min(bnd.maxX, ox + chordHalf), y: bnd.minY },
+          penetration: pen,
+        });
+      } else {
+        out.push({
+          side: 'bottom',
+          mx: ox,
+          my: 2 * bnd.maxY - oy,
+          wallStart: { x: Math.max(bnd.minX, ox - chordHalf), y: bnd.maxY },
+          wallEnd: { x: Math.min(bnd.maxX, ox + chordHalf), y: bnd.maxY },
+          penetration: pen,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function draw3DFloorBloom(
+  ctx: CanvasRenderingContext2D,
+  b: CameraBasis,
+  cx: number,
+  cy: number,
+  radiusWorld: number,
+  innerCol: string,
+  midCol: string,
+  outerCol: string,
+): void {
+  const pC = projectWithBasis(b, cx, cy, 3);
+  const pR = projectWithBasis(b, cx + radiusWorld, cy, 3);
+  const pF = projectWithBasis(b, cx, cy + radiusWorld, 3);
+  const rx = Math.max(8, Math.abs(pR.sx - pC.sx));
+  const ry = Math.max(5, Math.abs(pF.sy - pC.sy));
+  ctx.save();
+  ctx.translate(pC.sx, pC.sy);
+  ctx.scale(1, ry / rx);
+  const grad = ctx.createRadialGradient(0, 0, rx * 0.04, 0, 0, rx);
+  grad.addColorStop(0, innerCol);
+  grad.addColorStop(0.42, midCol);
+  grad.addColorStop(1, outerCol);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawVolumetric3DColumn(
+  ctx: CanvasRenderingContext2D,
+  b: CameraBasis,
+  cx: number,
+  cy: number,
+  progress: number,
+  isRon: boolean,
+  radiusW = 38,
+  maxH = 215,
+  tiltX = 0,
+  tiltY = 0,
+): void {
+  if (progress <= 0 || progress >= 1) return;
+  const alpha = progress < 0.16 ? progress / 0.16 : Math.pow(1 - (progress - 0.16) / 0.84, 1.55);
+  const h = maxH * (0.28 + 0.72 * Math.sin(Math.min(1, progress * 1.4) * Math.PI * 0.5));
+  const pBase = projectWithBasis(b, cx, cy, 4);
+  const pTop = projectWithBasis(b, cx + tiltX * h, cy + tiltY * h, 4 + h);
+  const halfW = radiusW * pBase.scale * (0.58 + progress * 0.65);
+
+  const drawLayer = (wMul: number, aMul: number, c0: string, c1: string, c2: string) => {
+    const grad = ctx.createLinearGradient(pBase.sx, pBase.sy, pTop.sx, pTop.sy);
+    grad.addColorStop(0, c0);
+    grad.addColorStop(0.4, c1);
+    grad.addColorStop(1, c2);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha * aMul));
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(pBase.sx - halfW * wMul, pBase.sy);
+    ctx.lineTo(pTop.sx - halfW * wMul * 1.38, pTop.sy);
+    ctx.lineTo(pTop.sx + halfW * wMul * 1.38, pTop.sy);
+    ctx.lineTo(pBase.sx + halfW * wMul, pBase.sy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+
+  if (isRon) {
+    drawLayer(1.32, 0.72, 'rgba(249,115,22,0.85)', 'rgba(220,38,38,0.45)', 'rgba(220,38,38,0)');
+    drawLayer(0.54, 0.96, 'rgba(255,253,235,0.98)', 'rgba(253,224,71,0.68)', 'rgba(251,146,60,0)');
+  } else {
+    drawLayer(1.38, 0.68, 'rgba(56,189,248,0.75)', 'rgba(14,165,233,0.36)', 'rgba(56,189,248,0)');
+    drawLayer(0.52, 0.94, 'rgba(255,254,240,0.98)', 'rgba(253,224,71,0.64)', 'rgba(125,211,252,0)');
+  }
+}
+
+function draw3DHelixRibbons(
+  ctx: CanvasRenderingContext2D,
+  b: CameraBasis,
+  ox: number,
+  oy: number,
+  progress: number,
+): void {
+  if (progress <= 0 || progress >= 1) return;
+  const alpha = progress < 0.15 ? progress / 0.15 : Math.pow(1 - (progress - 0.15) / 0.85, 1.3);
+  const ribbons = 3;
+  const steps = 26;
+  const maxZ = 228 * Math.min(1, progress * 1.45);
+  for (let r = 0; r < ribbons; r++) {
+    const baseAng = (r * Math.PI * 2) / ribbons + progress * 4.4;
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      const z = 5 + f * maxZ;
+      const rad = 22 + f * 58 + progress * 24;
+      const ang = baseAng + f * Math.PI * 2.15;
+      const p = projectWithBasis(b, ox + Math.cos(ang) * rad, oy + Math.sin(ang) * rad, z);
+      if (i === 0) ctx.moveTo(p.sx, p.sy);
+      else ctx.lineTo(p.sx, p.sy);
+    }
+    ctx.strokeStyle =
+      r % 2 === 0
+        ? `rgba(125, 211, 252, ${(alpha * 0.52).toFixed(3)})`
+        : `rgba(251, 191, 36, ${(alpha * 0.56).toFixed(3)})`;
+    ctx.lineWidth = 6.2 * (1 - progress * 0.45);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 252, 232, ${(alpha * 0.88).toFixed(3)})`;
+    ctx.lineWidth = 2.0 * (1 - progress * 0.35);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function draw3DFloorCracks(
+  ctx: CanvasRenderingContext2D,
+  b: CameraBasis,
+  ox: number,
+  oy: number,
+  progress: number,
+): void {
+  if (progress <= 0 || progress >= 1) return;
+  const grow = Math.min(1, progress * 4.2);
+  const alpha = progress < 0.18 ? 1 : Math.pow(1 - (progress - 0.18) / 0.82, 1.4);
+  const rays = 10;
+  for (let i = 0; i < rays; i++) {
+    const baseAngle = (i / rays) * Math.PI * 2 + 0.19;
+    const rayLen = (115 + ((i * 53) % 75)) * grow;
+    const segs = 5;
+    ctx.save();
+    ctx.beginPath();
+    for (let s = 0; s <= segs; s++) {
+      const f = s / segs;
+      const jag = s === 0 || s === segs ? 0 : (((i * 19 + s * 37) % 13) - 6) * 2.4;
+      const ang = baseAngle + jag * 0.014;
+      const wx = ox + Math.cos(ang) * (rayLen * f);
+      const wy = oy + Math.sin(ang) * (rayLen * f);
+      const p = projectWithBasis(b, wx, wy, 3.2);
+      if (s === 0) ctx.moveTo(p.sx, p.sy);
+      else ctx.lineTo(p.sx, p.sy);
+    }
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = `rgba(239, 68, 68, ${(alpha * 0.65).toFixed(3)})`;
+    ctx.lineWidth = 5.4;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(254, 240, 138, ${(alpha * 0.94).toFixed(3)})`;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function draw3DBallisticSparks(
+  ctx: CanvasRenderingContext2D,
+  b: CameraBasis,
+  ox: number,
+  oy: number,
+  elapsedSec: number,
+  isRon: boolean,
+): void {
+  const count = isRon ? 36 : 24;
+  const gravity = isRon ? 540 : 110;
+  for (let i = 0; i < count; i++) {
+    const h1 = ((i * 73 + 17) % 100) / 100;
+    const h2 = ((i * 41 + 31) % 100) / 100;
+    const h3 = ((i * 89 + 7) % 100) / 100;
+    const delay = isRon ? (i % 4) * 0.065 + h3 * 0.05 : h3 * 0.14;
+    const lt = elapsedSec - delay;
+    const life = isRon ? 0.62 + h2 * 0.34 : 0.78 + h2 * 0.36;
+    if (lt <= 0 || lt >= life) continue;
+
+    const ang = (i / count) * Math.PI * 2 + h1 * 0.55;
+    const spdXY = isRon ? 130 + h2 * 220 : 38 + h2 * 95;
+    const spdZ = isRon ? 185 + h1 * 210 : 175 + h1 * 155;
+
+    const sample = (tVal: number) => {
+      const tt = Math.max(0, tVal);
+      const swirl = isRon ? 0 : tt * 2.4;
+      const x = ox + Math.cos(ang + swirl) * spdXY * tt;
+      const y = oy + Math.sin(ang + swirl) * spdXY * tt;
+      let z = 8 + spdZ * tt - 0.5 * gravity * tt * tt;
+      if (z < 2.5) z = 2.5 + Math.abs(z - 2.5) * 0.42;
+      return projectWithBasis(b, x, y, z);
+    };
+
+    const pHead = sample(lt);
+    const pTail = sample(lt - (isRon ? 0.042 : 0.055));
+    const fade = Math.pow(1 - lt / life, 1.35);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = isRon
+      ? i % 3 === 0
+        ? `rgba(255, 250, 224, ${(fade * 0.96).toFixed(3)})`
+        : `rgba(251, 146, 60, ${(fade * 0.88).toFixed(3)})`
+      : i % 2 === 0
+        ? `rgba(254, 240, 138, ${(fade * 0.92).toFixed(3)})`
+        : `rgba(125, 211, 252, ${(fade * 0.88).toFixed(3)})`;
+    ctx.lineWidth = (isRon ? 2.8 : 2.3) * (0.45 + 0.55 * fade);
+    ctx.beginPath();
+    ctx.moveTo(pTail.sx, pTail.sy);
+    ctx.lineTo(pHead.sx, pHead.sy);
+    ctx.stroke();
+
+    ctx.fillStyle = `rgba(255, 255, 245, ${(fade * 0.95).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(pHead.sx, pHead.sy, (isRon ? 2.1 : 1.8) * fade, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 function drawRiverForSeat(
@@ -1795,6 +2146,8 @@ export interface HoraFxOriginOptions {
   isRobbingKong?: boolean;
   winnerHandLen?: number;
   winningTile?: number;
+  /** Optional viewport-relative clientX of the viewer's winning hand tile for exact 3D self-Tsumo alignment */
+  selfWinTileClientX?: number;
 }
 
 export class McrTable3DRenderer {
@@ -1815,8 +2168,10 @@ export class McrTable3DRenderer {
     ox: number;
     oy: number;
     startedAt: number;
+    durationMs: number;
     ronWinTarget?: { dir: SeatDir; riverIdx: number };
   } | null = null;
+  private impactShakeAt = 0;
   private ronClaimFlight: {
     fromDir: SeatDir;
     toDir: SeatDir;
@@ -1965,11 +2320,31 @@ export class McrTable3DRenderer {
       }
     }
 
+    if (kind === 'tsumo' && winDir === 'bottom' && opts?.selfWinTileClientX !== undefined) {
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width > 100 && rect.height > 100) {
+        const targetSx = opts.selfWinTileClientX - rect.left;
+        const cam0 = createCamera(rect.width, rect.height);
+        const b0 = computeCameraBasis(cam0);
+        let lo = -335;
+        let hi = 335;
+        for (let i = 0; i < 14; i++) {
+          const mid = (lo + hi) * 0.5;
+          if (projectWithBasis(b0, mid, 312, 6).sx < targetSx) lo = mid;
+          else hi = mid;
+        }
+        origin = { x: (lo + hi) * 0.5, y: 312 };
+      }
+    }
+
+    const nowMs = performance.now();
+    this.impactShakeAt = nowMs;
     this.horaFx = {
       kind,
       ox: origin.x,
       oy: origin.y,
-      startedAt: performance.now(),
+      startedAt: nowMs,
+      durationMs: 1680,
       ronWinTarget,
     };
     this.scheduleFrame();
@@ -2062,20 +2437,79 @@ export class McrTable3DRenderer {
     const cssH = Math.max(220, rect.height || this.canvas.clientHeight || 560);
     const cam = createCamera(cssW, cssH);
     const b = computeCameraBasis(cam);
-    // Position plates cleanly in the 3 wide empty margins OUTSIDE the perspective trapezoid
-    // so they NEVER cover any opponent concealed/revealed hand tile or open meld block:
-    //  - top (대면): centered cleanly ABOVE the far top rail (`wy = -415`)
-    //  - left (상가): outer upper-left margin (`sx = 10px`, where trapezoid narrows)
-    //  - right (하가): outer upper-right margin (`sx = cssW - 10px`, clear of hand & bottom toolbar)
-    const pTop = projectWithBasis(b, 0, -415, 16);
-    const pLeft = projectWithBasis(b, -470, -295, 16);
-    const pRight = projectWithBasis(b, 470, -295, 16);
-    const pSelf = projectWithBasis(b, -215, 226, 12);
+    const compact = cssW < 760 || cssH < 480;
+    const badgeHalfW = compact ? 34 : 44;
+    const selfReserveH = compact ? 84 : 112;
+
+    // Project exact outer rail edges of the 3D trapezoid so square badges NEVER overlap
+    // any opponent hand, river, open meld, flower pocket, left auto-dock, or top-right exit button!
+    const pTopRight = projectWithBasis(b, 278, -342, 14);
+    const pLeftRailMid = projectWithBasis(b, -402, -95, 14);
+    const pRightRailMid = projectWithBasis(b, 402, -95, 14);
+    const pLeftTopCorner = projectWithBasis(b, -386, -345, 14);
+    const pRightTopCorner = projectWithBasis(b, 386, -345, 14);
+    const pSelfCorner = projectWithBasis(b, -315, 292, 8);
+
+    // 1) Top seat (대면): Mahjong Soul style — cleanly to the RIGHT of the top opponent's hand
+    const topMaxX = cssW - (compact ? 74 : 108);
+    const topX = Math.max(cssW * 0.62, Math.min(topMaxX, Math.round(pTopRight.sx + (compact ? 10 : 22))));
+    const topY = Math.max(6, Math.min(compact ? 10 : 18, Math.round(pTopRight.sy - (compact ? 16 : 24))));
+
+    // 2) Left seat (상가): outer LEFT gutter if wide enough, else upper-left empty trapezoid corner
+    const leftGutterW = pLeftRailMid.sx;
+    const leftAnchor: SeatPlateAnchor =
+      leftGutterW >= badgeHalfW * 2 + 10
+        ? {
+            x: Math.max(badgeHalfW + 6, Math.min(Math.round(leftGutterW - badgeHalfW - 6), Math.round(leftGutterW * 0.5))),
+            y: Math.max(58, Math.min(Math.round(cssH * 0.42), Math.round(pLeftRailMid.sy))),
+            tx: '-50%',
+            ty: '-50%',
+          }
+        : {
+            x: 6,
+            y: Math.max(6, Math.min(Math.round(cssH * 0.24), Math.round(pLeftTopCorner.sy))),
+            tx: '0%',
+            ty: '0%',
+          };
+
+    // 3) Right seat (하가): outer RIGHT gutter if wide enough, else upper-right empty trapezoid corner
+    const rightGutterW = cssW - pRightRailMid.sx;
+    const rightAnchor: SeatPlateAnchor =
+      rightGutterW >= badgeHalfW * 2 + 10
+        ? {
+            x: Math.min(
+              cssW - badgeHalfW - 6,
+              Math.max(Math.round(pRightRailMid.sx + badgeHalfW + 6), Math.round((pRightRailMid.sx + cssW) * 0.5)),
+            ),
+            y: Math.max(58, Math.min(Math.round(cssH * 0.42), Math.round(pRightRailMid.sy))),
+            tx: '-50%',
+            ty: '-50%',
+          }
+        : {
+            x: cssW - 6,
+            y: Math.max(40, Math.min(Math.round(cssH * 0.26), Math.round(pRightTopCorner.sy + 10))),
+            tx: '-100%',
+            ty: '0%',
+          };
+
+    // 4) Self seat (나): bottom-left just above left end of self hand & clear of left auto-dock (left >= 52px)
+    //    and strictly below left opponent's flowers (wy <= 252) & left of bottom river (wx >= -102)!
+    const selfMinLeftEdge = compact ? 50 : 58;
+    const selfX = Math.max(
+      selfMinLeftEdge + badgeHalfW,
+      Math.min(Math.round(cssW * 0.24), Math.round(pSelfCorner.sx)),
+    );
+    const selfY = Math.max(
+      Math.round(cssH * 0.58),
+      Math.min(Math.round(cssH - selfReserveH), Math.round(pSelfCorner.sy)),
+    );
+
     return {
-      top: { x: Math.round(cssW * 0.5), y: Math.max(16, Math.min(24, Math.round(pTop.sy))) },
-      left: { x: 10, y: Math.max(20, Math.min(Math.round(cssH * 0.16), Math.round(pLeft.sy))) },
-      right: { x: Math.max(160, cssW - 10), y: Math.max(20, Math.min(Math.round(cssH * 0.16), Math.round(pRight.sy))) },
-      self: { x: Math.max(60, Math.min(cssW * 0.44, pSelf.sx)), y: Math.max(cssH * 0.56, Math.min(cssH - 18, pSelf.sy)) },
+      top: { x: Math.round(topX), y: Math.round(topY), tx: '-50%', ty: '0%' },
+      left: leftAnchor,
+      right: rightAnchor,
+      self: { x: Math.round(selfX), y: Math.round(selfY), tx: '-50%', ty: '-100%' },
+      compact,
     };
   }
 
@@ -2426,12 +2860,44 @@ export class McrTable3DRenderer {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
+    const now = performance.now();
+    let shakeX = 0;
+    let shakeY = 0;
+    let punchZ = 0;
+    let keepAnimating = false;
+    if (this.impactShakeAt > 0) {
+      const isRonShake = this.horaFx?.kind === 'ron';
+      const delayMs = this.horaFx && !isRonShake ? 120 : 0;
+      const se = now - this.impactShakeAt - delayMs;
+      if (se < 0 && delayMs > 0) {
+        keepAnimating = true;
+      } else if (se >= 0 && se < 380) {
+        const decay = Math.pow(1 - se / 380, 1.35);
+        const amp = isRonShake ? 8.2 : 6.4;
+        shakeX = Math.sin(se * 0.072) * amp * decay;
+        shakeY = Math.cos(se * 0.088) * (amp * 0.78) * decay;
+        punchZ = -Math.sin(Math.min(1, se / 240) * Math.PI) * (isRonShake ? 26 : 22);
+        keepAnimating = true;
+      } else if (se >= 380) {
+        this.impactShakeAt = 0;
+      }
+    }
+
     const cam = createCamera(cssW, cssH);
+    cam.eyeX += shakeX * 2.4;
+    cam.eyeY += shakeY * 2.4;
+    cam.eyeZ += punchZ;
     const b = computeCameraBasis(cam);
 
     // 1. Cached full-bleed wood + raised rail + felt backdrop
     const backdropCv = this.getBackdropCanvas(cssW, cssH, dpr);
-    ctx.drawImage(backdropCv, 0, 0, cssW, cssH);
+    if (shakeX !== 0 || shakeY !== 0) {
+      ctx.fillStyle = this.matTheme.woodBot;
+      ctx.fillRect(0, 0, cssW, cssH);
+      ctx.drawImage(backdropCv, -shakeX * 0.65, -shakeY * 0.65, cssW, cssH);
+    } else {
+      ctx.drawImage(backdropCv, 0, 0, cssW, cssH);
+    }
 
     // 2. Center Compass Console
     const consoleTex = this.getConsoleTexture(snap);
@@ -2444,7 +2910,6 @@ export class McrTable3DRenderer {
     const left = seatOf(3);
 
     // 3. Strict back-to-front Painter's Order (identical to paipu-review!)
-    const now = performance.now();
     const activeFlight =
       this.flightAnim && now - this.flightAnim.startedAt < this.flightAnim.durationMs
         ? this.flightAnim
@@ -2459,7 +2924,6 @@ export class McrTable3DRenderer {
 
     const hi = this.highlightTileId;
     const tsumoDim = this.showTsumogiri;
-    let keepAnimating = false;
 
     const ankanRevealElapsed =
       this.ankanRevealAnim && now - this.ankanRevealAnim.startedAt < this.ankanRevealAnim.durationMs
@@ -2754,236 +3218,255 @@ export class McrTable3DRenderer {
       }
     }
 
-    // 6. 3D Hora: Exact Winning-Tile Origin + Clipped 4-Wall Pond Ripples + Crisp 3D Z-Axis Rising Rings & Light Pillar!
+    // 6. paipu-review 3D Hora Choreography: Winning-Tile Origin + 4-Wall Method-of-Images Pond Ripples
+    //    + Luminous Wall Contact Splash + Floor Cracks/Bloom + Volumetric Pillars + 3D Helix + Ballistic Sparks!
     if (this.horaFx) {
-      const elapsed = now - this.horaFx.startedAt;
-      if (elapsed < 1760) {
+      const rawElapsed = now - this.horaFx.startedAt;
+      if (rawElapsed < this.horaFx.durationMs) {
         keepAnimating = true;
         const isRon = this.horaFx.kind === 'ron';
-        const { ox, oy } = this.horaFx;
-        const E = 382; // Felt mat inner boundary — waves strike and reflect back off all 4 wooden rails!
-        const mTL = projectWithBasis(b, -E, -E, 3.5);
-        const mTR = projectWithBasis(b, E, -E, 3.5);
-        const mBR = projectWithBasis(b, E, E, 3.5);
-        const mBL = projectWithBasis(b, -E, E, 3.5);
+        const elapsed = isRon ? rawElapsed : rawElapsed - 120;
+        if (elapsed >= 0) {
+          const { ox, oy } = this.horaFx;
+          const totalProg = elapsed / Math.max(1, this.horaFx.durationMs - (isRon ? 0 : 120));
+          const isDarkMat = this.darkTheme;
+          const pond = computeVisiblePondBounds3D(b, cssW, cssH, 382);
+          const mTL = projectWithBasis(b, pond.minX, pond.minY, 2);
+          const mTR = projectWithBasis(b, pond.maxX, pond.minY, 2);
+          const mBR = projectWithBasis(b, pond.maxX, pond.maxY, 2);
+          const mBL = projectWithBasis(b, pond.minX, pond.maxY, 2);
 
-        const drawWorldRingAtZ = (
-          cx: number,
-          cy: number,
-          z: number,
-          rad: number,
-          col: string,
-          alpha: number,
-          width: number,
-        ) => {
-          if (alpha <= 0.01 || rad <= 4) return;
-          ctx.strokeStyle = `rgba(${col}, ${alpha.toFixed(3)})`;
-          ctx.lineWidth = width;
-          ctx.beginPath();
-          for (let i = 0; i <= 56; i++) {
-            const a = (i / 56) * Math.PI * 2;
-            const pt = projectWithBasis(b, cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, z);
-            if (i === 0) ctx.moveTo(pt.sx, pt.sy);
-            else ctx.lineTo(pt.sx, pt.sy);
+          const drawWorldRingAtZ = (
+            cx: number,
+            cy: number,
+            z: number,
+            rad: number,
+            strokeStyle: string,
+            width: number,
+          ) => {
+            if (rad <= 2) return;
+            ctx.save();
+            ctx.strokeStyle = strokeStyle;
+            ctx.lineWidth = width;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            for (let i = 0; i <= 60; i++) {
+              const a = (i / 60) * Math.PI * 2;
+              const pt = projectWithBasis(b, cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, z);
+              if (i === 0) ctx.moveTo(pt.sx, pt.sy);
+              else ctx.lineTo(pt.sx, pt.sy);
+            }
+            ctx.closePath();
+            ctx.stroke();
+            ctx.restore();
+          };
+
+          const drawBouncingPondWave = (
+            cx: number,
+            cy: number,
+            rad: number,
+            alpha: number,
+            width: number,
+            primaryRgb: string,
+            reflectRgb: string,
+            splashRgb: string,
+          ) => {
+            if (alpha <= 0.02 || rad <= 2) return;
+            ctx.globalCompositeOperation = 'source-over';
+            drawWorldRingAtZ(cx, cy, 2.5, rad, `rgba(${primaryRgb}, ${(alpha * (isDarkMat ? 0.34 : 0.42)).toFixed(3)})`, width * 2.6);
+            drawWorldRingAtZ(cx, cy, 2.5, rad, `rgba(${primaryRgb}, ${(alpha * 0.96).toFixed(3)})`, width);
+            ctx.globalCompositeOperation = 'lighter';
+            drawWorldRingAtZ(cx, cy, 2.5, rad, `rgba(255, 252, 235, ${(alpha * 0.65).toFixed(3)})`, Math.max(1.2, width * 0.48));
+
+            const hits = computePondWallReflections3D(cx, cy, rad, pond);
+            for (const h of hits) {
+              const refFade = Math.max(0.18, 1 - h.penetration / 290);
+              const refA = Math.min(1, alpha * (0.62 + 0.48 * refFade));
+              ctx.globalCompositeOperation = 'source-over';
+              drawWorldRingAtZ(h.mx, h.my, 2.5, rad, `rgba(${reflectRgb}, ${(refA * (isDarkMat ? 0.38 : 0.46)).toFixed(3)})`, width * 2.8);
+              drawWorldRingAtZ(h.mx, h.my, 2.5, rad, `rgba(${reflectRgb}, ${(refA * 0.98).toFixed(3)})`, width * 1.05);
+              ctx.globalCompositeOperation = 'lighter';
+              drawWorldRingAtZ(h.mx, h.my, 2.5, rad, `rgba(255, 255, 255, ${(refA * 0.78).toFixed(3)})`, Math.max(1.2, width * 0.52));
+
+              // Luminous wall-impact splash gradient along exact wall contact segment
+              const pS = projectWithBasis(b, h.wallStart.x, h.wallStart.y, 4);
+              const pE = projectWithBasis(b, h.wallEnd.x, h.wallEnd.y, 4);
+              const wg = ctx.createLinearGradient(pS.sx, pS.sy, pE.sx, pE.sy);
+              wg.addColorStop(0, `rgba(${splashRgb}, 0)`);
+              wg.addColorStop(0.5, `rgba(${splashRgb}, ${(refA * 0.95).toFixed(3)})`);
+              wg.addColorStop(1, `rgba(${splashRgb}, 0)`);
+              ctx.save();
+              ctx.globalCompositeOperation = 'source-over';
+              ctx.strokeStyle = wg;
+              ctx.lineWidth = 5.5;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(pS.sx, pS.sy);
+              ctx.lineTo(pE.sx, pE.sy);
+              ctx.stroke();
+              ctx.restore();
+            }
+          };
+
+          // 1) Subtle Cinematic Focus Vignette
+          if (totalProg < 0.72) {
+            const vigA =
+              (totalProg < 0.12 ? totalProg / 0.12 : 1 - (totalProg - 0.12) / 0.6) * (isRon ? 0.34 : 0.22);
+            ctx.save();
+            const vig = ctx.createRadialGradient(
+              cssW * 0.5,
+              cssH * 0.48,
+              Math.min(cssW, cssH) * 0.22,
+              cssW * 0.5,
+              cssH * 0.5,
+              Math.max(cssW, cssH) * 0.74,
+            );
+            vig.addColorStop(0, 'rgba(0,0,0,0)');
+            vig.addColorStop(
+              1,
+              isRon ? `rgba(42, 8, 6, ${vigA.toFixed(3)})` : `rgba(8, 22, 42, ${vigA.toFixed(3)})`,
+            );
+            ctx.fillStyle = vig;
+            ctx.fillRect(0, 0, cssW, cssH);
+            ctx.restore();
           }
-          ctx.closePath();
-          ctx.stroke();
-        };
 
-        const drawRailShimmer = (
-          x1: number,
-          y1: number,
-          x2: number,
-          y2: number,
-          col: string,
-          alpha: number,
-        ) => {
-          if (alpha <= 0.02) return;
-          const p1 = projectWithBasis(b, x1, y1, 5.5);
-          const p2 = projectWithBasis(b, x2, y2, 5.5);
+          // 2) Surface Pond Ripple Pass — strictly clipped inside visible 4 walls!
           ctx.save();
-          ctx.strokeStyle = `rgba(${col}, ${alpha.toFixed(3)})`;
-          ctx.lineWidth = 4.2;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(p1.sx, p1.sy);
-          ctx.lineTo(p2.sx, p2.sy);
-          ctx.stroke();
-          ctx.restore();
-        };
+          drawPolyPath(ctx, [mTL, mTR, mBR, mBL]);
+          ctx.clip();
 
-        const ringDefs = isRon
-          ? [
-              { del: 0, dur: 1320, maxR: 740, col: '239, 68, 68', bounceCol: '251, 146, 60', w: 3.6 },
-              { del: 95, dur: 1260, maxR: 690, col: '251, 146, 60', bounceCol: '253, 224, 71', w: 2.8 },
-              { del: 195, dur: 1200, maxR: 630, col: '253, 224, 71', bounceCol: '254, 215, 170', w: 2.1 },
-            ]
-          : [
-              { del: 0, dur: 1360, maxR: 760, col: '56, 189, 248', bounceCol: '186, 230, 253', w: 3.6 },
-              { del: 85, dur: 1300, maxR: 710, col: '251, 191, 36', bounceCol: '254, 240, 138', w: 2.9 },
-              { del: 180, dur: 1240, maxR: 650, col: '125, 211, 252', bounceCol: '224, 242, 254', w: 2.2 },
+          if (!isRon) {
+            const bloomA = Math.max(0, 1 - elapsed / 680);
+            if (bloomA > 0) {
+              ctx.globalCompositeOperation = 'lighter';
+              draw3DFloorBloom(
+                ctx,
+                b,
+                ox,
+                oy,
+                145 + (1 - bloomA) * 90,
+                `rgba(255, 250, 220, ${(bloomA * 0.68).toFixed(3)})`,
+                `rgba(56, 189, 248, ${(bloomA * 0.36).toFixed(3)})`,
+                'rgba(56, 189, 248, 0)',
+              );
+            }
+
+            // Rapid-fire "파바박!" 6-ring burst radiating from winning tile & bouncing off all 4 walls
+            const rings = [
+              { del: 0, dur: 1000, reach: 1.0, pRgb: isDarkMat ? '251, 191, 36' : '217, 119, 6', rRgb: isDarkMat ? '56, 189, 248' : '2, 132, 199', sRgb: '253, 224, 71', w: 3.4, aMul: 0.96 },
+              { del: 36, dur: 960, reach: 0.94, pRgb: isDarkMat ? '56, 189, 248' : '2, 132, 199', rRgb: isDarkMat ? '253, 224, 71' : '217, 119, 6', sRgb: '125, 211, 252', w: 3.0, aMul: 0.92 },
+              { del: 80, dur: 920, reach: 0.88, pRgb: isDarkMat ? '253, 224, 71' : '234, 88, 12', rRgb: isDarkMat ? '125, 211, 252' : '3, 105, 161', sRgb: '254, 240, 138', w: 2.6, aMul: 0.85 },
+              { del: 140, dur: 860, reach: 0.8, pRgb: isDarkMat ? '125, 211, 252' : '14, 165, 233', rRgb: isDarkMat ? '251, 191, 36' : '217, 119, 6', sRgb: '186, 230, 253', w: 2.25, aMul: 0.74 },
+              { del: 230, dur: 800, reach: 0.72, pRgb: isDarkMat ? '254, 240, 138' : '217, 119, 6', rRgb: isDarkMat ? '56, 189, 248' : '2, 132, 199', sRgb: '254, 240, 138', w: 1.9, aMul: 0.58 },
+              { del: 370, dur: 720, reach: 0.62, pRgb: isDarkMat ? '56, 189, 248' : '3, 105, 161', rRgb: isDarkMat ? '254, 240, 138' : '234, 88, 12', sRgb: '125, 211, 252', w: 1.55, aMul: 0.42 },
             ];
+            for (const r of rings) {
+              const p = (elapsed - r.del) / r.dur;
+              if (p <= 0 || p >= 1) continue;
+              const ease = 1 - Math.pow(1 - p, 2.15);
+              const rad = 18 + ease * 460 * r.reach;
+              const alpha = Math.pow(1 - p, 1.25) * r.aMul;
+              drawBouncingPondWave(ox, oy, rad, alpha, r.w, r.pRgb, r.rRgb, r.sRgb);
+            }
+          } else {
+            // RON: 3D Floor Fracture Cracks + 4-Origin Staggered Bursts around the exact winning tile!
+            ctx.globalCompositeOperation = 'lighter';
+            draw3DFloorCracks(ctx, b, ox, oy, elapsed / 780);
 
-        // A) Clipped horizontal felt pond-ripples radiating directly from the winning tile + 4-wall reflections!
-        ctx.save();
-        drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
-        ctx.clip();
+            const nodes = [
+              { dx: 0, dy: 0, del: 0, maxR: 340, pRgb: isDarkMat ? '253, 224, 71' : '220, 38, 38', rRgb: isDarkMat ? '251, 146, 60' : '234, 88, 12', sRgb: '253, 224, 71' },
+              { dx: -44, dy: -28, del: 85, maxR: 280, pRgb: isDarkMat ? '251, 146, 60' : '234, 88, 12', rRgb: isDarkMat ? '248, 113, 113' : '185, 28, 28', sRgb: '251, 146, 60' },
+              { dx: 48, dy: 28, del: 165, maxR: 295, pRgb: isDarkMat ? '254, 240, 138' : '220, 38, 38', rRgb: isDarkMat ? '251, 191, 36' : '217, 119, 6', sRgb: '254, 240, 138' },
+              { dx: -26, dy: 38, del: 245, maxR: 255, pRgb: isDarkMat ? '248, 113, 113' : '194, 65, 12', rRgb: isDarkMat ? '253, 224, 71' : '220, 38, 38', sRgb: '252, 165, 165' },
+            ];
+            for (const n of nodes) {
+              const localEl = elapsed - n.del;
+              if (localEl <= 0) continue;
+              const nx = Math.max(pond.minX + 6, Math.min(pond.maxX - 6, ox + n.dx));
+              const ny = Math.max(pond.minY + 6, Math.min(pond.maxY - 6, oy + n.dy));
 
-        for (const r of ringDefs) {
-          const rp = (elapsed - r.del) / r.dur;
-          if (rp <= 0 || rp >= 1) continue;
-          const ease = 1 - Math.pow(1 - rp, 1.88);
-          const rad = 16 + ease * r.maxR;
-          const baseAlpha = Math.pow(1 - rp, 1.25);
+              const flashA = Math.max(0, 1 - localEl / 360);
+              if (flashA > 0) {
+                ctx.globalCompositeOperation = 'lighter';
+                draw3DFloorBloom(
+                  ctx,
+                  b,
+                  nx,
+                  ny,
+                  85 + (1 - flashA) * 75,
+                  `rgba(255, 252, 232, ${(flashA * 0.78).toFixed(3)})`,
+                  `rgba(249, 115, 22, ${(flashA * 0.44).toFixed(3)})`,
+                  'rgba(220, 38, 38, 0)',
+                );
+              }
 
-          drawWorldRingAtZ(ox, oy, 3.5, rad, r.col, baseAlpha * 0.92, r.w);
-
-          // Exact mirror-source reflected waves bouncing back off each of the 4 wooden rails
-          const mirrors: Array<{ mx: number; my: number; dist: number; wall: 'R' | 'L' | 'B' | 'T' }> = [
-            { mx: 2 * E - ox, my: oy, dist: E - ox, wall: 'R' },
-            { mx: -2 * E - ox, my: oy, dist: E + ox, wall: 'L' },
-            { mx: ox, my: 2 * E - oy, dist: E - oy, wall: 'B' },
-            { mx: ox, my: -2 * E - oy, dist: E + oy, wall: 'T' },
-          ];
-          for (const m of mirrors) {
-            if (rad > m.dist) {
-              const over = rad - m.dist;
-              const bounceAlpha = baseAlpha * 0.68 * Math.min(1, over / 24);
-              drawWorldRingAtZ(m.mx, m.my, 3.5, rad, r.bounceCol, bounceAlpha, r.w * 0.85);
-
-              const chordHalf = Math.sqrt(Math.max(0, rad * rad - m.dist * m.dist));
-              const rimAlpha = Math.max(0, (1 - over / 260) * baseAlpha * 0.8);
-              if (rimAlpha > 0.02 && chordHalf > 6) {
-                if (m.wall === 'R') {
-                  drawRailShimmer(E - 2, Math.max(-E, oy - chordHalf), E - 2, Math.min(E, oy + chordHalf), r.bounceCol, rimAlpha);
-                } else if (m.wall === 'L') {
-                  drawRailShimmer(-E + 2, Math.max(-E, oy - chordHalf), -E + 2, Math.min(E, oy + chordHalf), r.bounceCol, rimAlpha);
-                } else if (m.wall === 'B') {
-                  drawRailShimmer(Math.max(-E, ox - chordHalf), E - 2, Math.min(E, ox + chordHalf), E - 2, r.bounceCol, rimAlpha);
-                } else {
-                  drawRailShimmer(Math.max(-E, ox - chordHalf), -E + 2, Math.min(E, ox + chordHalf), -E + 2, r.bounceCol, rimAlpha);
-                }
+              const p1 = localEl / 780;
+              if (p1 < 1) {
+                const ease = 1 - Math.pow(1 - p1, 2.2);
+                drawBouncingPondWave(nx, ny, 14 + ease * n.maxR, (1 - p1) * 0.96, 3.3, n.pRgb, n.rRgb, n.sRgb);
+              }
+              const p2 = (localEl - 80) / 840;
+              if (p2 > 0 && p2 < 1) {
+                const ease = 1 - Math.pow(1 - p2, 2.15);
+                drawBouncingPondWave(nx, ny, 12 + ease * (n.maxR * 0.92), (1 - p2) * 0.86, 2.5, n.rRgb, n.pRgb, n.sRgb);
               }
             }
           }
-        }
-        ctx.restore();
+          ctx.restore(); // End strict 4-wall tabletop pond clip!
 
-        // B) Ground-zero luminous tile halo anchored directly on top of the winning tile (z = 19)
-        const gp = elapsed / 680;
-        if (gp > 0 && gp < 1) {
-          const gAlpha = gp < 0.14 ? gp / 0.14 : Math.pow(1 - (gp - 0.14) / 0.86, 1.5);
-          const pTile = projectWithBasis(b, ox, oy, 19);
-          const haloR = (30 + gp * 48) * pTile.scale;
+          // 3) Elevated 3D Volumetric Beams, Helix Ribbons, Halos & Ballistic Sparks (Additive Pass)
           ctx.save();
-          const hg = ctx.createRadialGradient(pTile.sx, pTile.sy, 2, pTile.sx, pTile.sy, haloR);
-          hg.addColorStop(0, `rgba(255, 255, 255, ${(gAlpha * 0.92).toFixed(3)})`);
-          hg.addColorStop(0.38, isRon ? `rgba(251, 146, 60, ${(gAlpha * 0.72).toFixed(3)})` : `rgba(56, 189, 248, ${(gAlpha * 0.72).toFixed(3)})`);
-          hg.addColorStop(1, 'rgba(255, 255, 255, 0)');
-          ctx.fillStyle = hg;
-          ctx.beginPath();
-          ctx.arc(pTile.sx, pTile.sy, haloR, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
-
-        // C) Crisp 3D Z-Axis Two-Layer Volumetric Light Pillar shooting vertically from the winning tile!
-        const bp = elapsed / 1080;
-        if (bp > 0 && bp < 1) {
-          const bAlpha = bp < 0.12 ? bp / 0.12 : Math.pow(1 - (bp - 0.12) / 0.88, 1.45);
-          const zReach = 60 + (1 - Math.pow(1 - Math.min(1, bp * 2.4), 2.6)) * 255;
-          const pBase = projectWithBasis(b, ox, oy, 18);
-          const pTop = projectWithBasis(b, ox, oy, zReach);
-          const outerHw = 28 * pBase.scale * (0.72 + bp * 0.45);
-          const coreHw = 9.5 * pBase.scale * (1.0 - bp * 0.25);
-
-          ctx.save();
-          const outerGrad = ctx.createLinearGradient(pBase.sx, pBase.sy, pTop.sx, pTop.sy);
-          outerGrad.addColorStop(0, isRon ? `rgba(239, 68, 68, ${(bAlpha * 0.72).toFixed(3)})` : `rgba(56, 189, 248, ${(bAlpha * 0.68).toFixed(3)})`);
-          outerGrad.addColorStop(0.42, `rgba(253, 224, 71, ${(bAlpha * 0.42).toFixed(3)})`);
-          outerGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-          ctx.fillStyle = outerGrad;
-          ctx.beginPath();
-          ctx.moveTo(pBase.sx - outerHw, pBase.sy);
-          ctx.lineTo(pTop.sx - outerHw * 1.38, pTop.sy);
-          ctx.lineTo(pTop.sx + outerHw * 1.38, pTop.sy);
-          ctx.lineTo(pBase.sx + outerHw, pBase.sy);
-          ctx.closePath();
-          ctx.fill();
-
-          const coreGrad = ctx.createLinearGradient(pBase.sx, pBase.sy, pTop.sx, pTop.sy);
-          coreGrad.addColorStop(0, `rgba(255, 255, 255, ${(bAlpha * 0.92).toFixed(3)})`);
-          coreGrad.addColorStop(0.48, `rgba(254, 249, 195, ${(bAlpha * 0.56).toFixed(3)})`);
-          coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-          ctx.fillStyle = coreGrad;
-          ctx.beginPath();
-          ctx.moveTo(pBase.sx - coreHw, pBase.sy);
-          ctx.lineTo(pTop.sx - coreHw * 0.65, pTop.sy);
-          ctx.lineTo(pTop.sx + coreHw * 0.65, pTop.sy);
-          ctx.lineTo(pBase.sx + coreHw, pBase.sy);
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
-        }
-
-        // D) Clean 3D Z-Axis Ascending Perspective Rings lifting vertically from the winning tile (+Z up!)
-        const zRingDefs = isRon
-          ? [
-              { del: 0, dur: 940, r0: 22, r1: 96, z1: 215, col: '253, 224, 71', core: true, w: 2.8 },
-              { del: 95, dur: 960, r0: 26, r1: 118, z1: 185, col: '251, 146, 60', core: false, w: 2.3 },
-              { del: 200, dur: 980, r0: 24, r1: 132, z1: 155, col: '239, 68, 68', core: false, w: 1.9 },
-              { del: 310, dur: 920, r0: 20, r1: 108, z1: 125, col: '254, 240, 138', core: false, w: 1.5 },
-            ]
-          : [
-              { del: 0, dur: 960, r0: 22, r1: 98, z1: 220, col: '224, 242, 254', core: true, w: 2.8 },
-              { del: 90, dur: 980, r0: 26, r1: 120, z1: 190, col: '56, 189, 248', core: false, w: 2.3 },
-              { del: 190, dur: 1000, r0: 24, r1: 136, z1: 160, col: '251, 191, 36', core: false, w: 1.9 },
-              { del: 300, dur: 940, r0: 20, r1: 110, z1: 128, col: '186, 230, 253', core: false, w: 1.5 },
+          ctx.globalCompositeOperation = 'lighter';
+          if (!isRon) {
+            const airP = elapsed / 680;
+            if (airP > 0 && airP < 1) {
+              const easeA = 1 - Math.pow(1 - airP, 2.1);
+              drawWorldRingAtZ(
+                ox,
+                oy,
+                14 + easeA * 118,
+                24 + easeA * 115,
+                `rgba(254, 240, 138, ${((1 - airP) * 0.78).toFixed(3)})`,
+                2.6,
+              );
+            }
+            drawVolumetric3DColumn(ctx, b, ox, oy, elapsed / 760, false, 40, 225);
+            draw3DHelixRibbons(ctx, b, ox, oy, elapsed / 920);
+            draw3DBallisticSparks(ctx, b, ox, oy, elapsed / 1000, false);
+          } else {
+            const beamNodes = [
+              { dx: 0, dy: 0, del: 0, h: 225, tx: 0, ty: 0 },
+              { dx: -44, dy: -28, del: 85, h: 158, tx: -0.14, ty: -0.08 },
+              { dx: 48, dy: 28, del: 165, h: 168, tx: 0.14, ty: 0.08 },
+              { dx: -26, dy: 38, del: 245, h: 138, tx: -0.09, ty: 0.11 },
             ];
-
-        ctx.save();
-        for (const zr of zRingDefs) {
-          const p = (elapsed - zr.del) / zr.dur;
-          if (p <= 0 || p >= 1) continue;
-          const easeZ = 1 - Math.pow(1 - p, 2.35);
-          const easeR = 1 - Math.pow(1 - p, 1.85);
-          const zNow = 18 + easeZ * zr.z1;
-          const rNow = zr.r0 + easeR * (zr.r1 - zr.r0);
-          const alpha = (p < 0.14 ? p / 0.14 : Math.pow(1 - (p - 0.14) / 0.86, 1.35)) * 0.92;
-          drawWorldRingAtZ(ox, oy, zNow, rNow, zr.col, alpha, zr.w * (1 - p * 0.35));
-          if (zr.core) {
-            drawWorldRingAtZ(ox, oy, zNow, rNow, '255, 255, 255', alpha * 0.72, 1.15);
+            for (const n of beamNodes) {
+              const localEl = elapsed - n.del;
+              if (localEl <= 0) continue;
+              drawVolumetric3DColumn(ctx, b, ox + n.dx, oy + n.dy, localEl / 640, true, 32, n.h, n.tx, n.ty);
+            }
+            for (const halo of [
+              { del: 30, dur: 580, z: 48, rMax: 140, col: '254, 240, 138' },
+              { del: 110, dur: 620, z: 96, rMax: 165, col: '251, 146, 60' },
+            ]) {
+              const hp = (elapsed - halo.del) / halo.dur;
+              if (hp > 0 && hp < 1) {
+                const easeH = 1 - Math.pow(1 - hp, 2.2);
+                drawWorldRingAtZ(
+                  ox,
+                  oy,
+                  halo.z,
+                  18 + easeH * halo.rMax,
+                  `rgba(${halo.col}, ${((1 - hp) * 0.82).toFixed(3)})`,
+                  2.6,
+                );
+              }
+            }
+            draw3DBallisticSparks(ctx, b, ox, oy, elapsed / 1000, true);
           }
+          ctx.restore();
         }
-
-        // E) 8 Clean Ascending Z-Axis Light Filaments rising crisply around the winning tile
-        const streakCol = isRon ? '254, 215, 170' : '186, 230, 253';
-        for (let si = 0; si < 8; si++) {
-          const sDel = si * 48;
-          const sp = (elapsed - sDel) / 860;
-          if (sp <= 0 || sp >= 1) continue;
-          const ang = (si / 8) * Math.PI * 2 + 0.32;
-          const dist = 20 + (si % 3) * 16 + sp * 22;
-          const sx = ox + Math.cos(ang) * dist;
-          const sy = oy + Math.sin(ang) * dist;
-          const zHead = 22 + (1 - Math.pow(1 - sp, 2.1)) * (190 + (si % 2) * 55);
-          const zTail = Math.max(18, zHead - (48 + (1 - sp) * 34));
-          const p0 = projectWithBasis(b, sx, sy, zTail);
-          const p1 = projectWithBasis(b, sx, sy, zHead);
-          const sAlpha = (sp < 0.18 ? sp / 0.18 : Math.pow(1 - (sp - 0.18) / 0.82, 1.4)) * 0.82;
-          const lg = ctx.createLinearGradient(p0.sx, p0.sy, p1.sx, p1.sy);
-          lg.addColorStop(0, `rgba(${streakCol}, 0)`);
-          lg.addColorStop(0.65, `rgba(${streakCol}, ${(sAlpha * 0.85).toFixed(3)})`);
-          lg.addColorStop(1, `rgba(255, 255, 255, ${sAlpha.toFixed(3)})`);
-          ctx.strokeStyle = lg;
-          ctx.lineWidth = si % 2 === 0 ? 2.1 : 1.45;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(p0.sx, p0.sy);
-          ctx.lineTo(p1.sx, p1.sy);
-          ctx.stroke();
-        }
-        ctx.restore();
       } else {
         this.horaFx = null;
       }

@@ -75,6 +75,7 @@ export interface LobbyMatchPrefs {
   aiDelayMs: number;
   aiPace: AiPaceMode;
   coachModelId: string | null;
+  coachModelExplicit?: boolean;
   shuffleSeatsOnStart?: boolean;
 }
 
@@ -104,7 +105,7 @@ const DEFAULT_LOBBY_PREFS: LobbyMatchPrefs = {
   humanStartSeat: 'random', // 기본: 내 시작 자리 랜덤 (동/남/서/북 선택 가능)
   playerName: '나',
   humanVoiceId: 'zundamon',
-  seatModels: ['kdens-s0', 'mars-transformer-ppo', 'arthals-resnet20'],
+  seatModels: ['aug-bc-s0', 'kdens-s0', 'arthals-resnet20'],
   seatVoices: ['kasukabe_tsumugi', 'shikoku_metan', 'meimei_himari'],
   randomPickTiers: [...DEFAULT_RANDOM_TIERS], // 기본: 연습 봇 제외 (고급 이상 딥러닝 AI만)
   randomPickInstalledOnly: false,
@@ -155,7 +156,10 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
                 ? 'normal'
                 : 'slow'
           : DEFAULT_LOBBY_PREFS.aiPace;
-    const rawCoach = parsed.coachModelId ?? DEFAULT_LOBBY_PREFS.coachModelId;
+    // Migrate legacy default coach (Mars-PPO) to Aug-BC (추천 ★) unless user explicitly chose a coach
+    const rawCoach = parsed.coachModelExplicit
+      ? (parsed.coachModelId ?? DEFAULT_LOBBY_PREFS.coachModelId)
+      : DEFAULT_COACH_MODEL_ID;
     const coachModelId =
       rawCoach && isCoachAndReviewAllowedModelId(rawCoach) ? rawCoach : DEFAULT_COACH_MODEL_ID;
     const oneClickDiscard = parsed.oneClickDiscardExplicit
@@ -1303,6 +1307,7 @@ export async function renderLobbyView(
       btn.addEventListener('click', () => {
         const next = btn.dataset.coachPill ?? '';
         prefs.coachModelId = isCoachAndReviewAllowedModelId(next) ? next : DEFAULT_COACH_MODEL_ID;
+        prefs.coachModelExplicit = true;
         saveLobbyPrefs(prefs);
         render();
       });

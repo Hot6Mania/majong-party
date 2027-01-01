@@ -328,7 +328,7 @@ export async function renderHistoryView(
 
     container.querySelector('#hist-sel-rec')?.addEventListener('click', () => {
       const avail = new Set(availableModels.map((m) => m.id));
-      const rec = ['mars-transformer-ppo', 'kdens-s0'].filter((id) => avail.has(id));
+      const rec = ['aug-bc-s0', 'kdens-s0'].filter((id) => avail.has(id));
       selectedIds = rec.length > 0 ? rec : availableModels.slice(0, 2).map((m) => m.id);
       saveSelectedReviewModelIds(selectedIds);
       render();

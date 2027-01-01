@@ -11867,7 +11867,7 @@ html[data-theme='light'] .mdm-caveat strong {
 /* Editorial 5+20 / 0+60 Turn Timer Typography (positioned cleanly left of right edge, above own hand!) */
 .mcr-hand-timer-typo {
   position: absolute;
-  right: clamp(160px, 24%, 340px);
+  right: 18px;
   bottom: 14px;
   z-index: 32;
   display: inline-flex;
@@ -11878,11 +11878,208 @@ html[data-theme='light'] .mdm-caveat strong {
   line-height: 0.9;
   font-family: 'Gowun Batang', 'Noto Serif KR', 'Georgia', serif;
   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.72));
+  transition: bottom 140ms ease;
+}
+.mcr-hand-timer-typo.is-above-actions {
+  bottom: 74px;
 }
 @media (max-width: 760px) {
   .mcr-hand-timer-typo {
-    right: clamp(60px, 18%, 116px);
+    right: 12px;
     bottom: 12px;
+    transform: scale(0.86);
+    transform-origin: bottom right;
+  }
+  .mcr-hand-timer-typo.is-above-actions {
+    bottom: 58px;
+  }
+}
+
+/* ==========================================================================
+   paipu-review 3D Floating Self Hand, Immersive Mode (`몰입 모드`),
+   & Zero-Clipping Compact In-Game Topbar (`.mcr-hud-bar`)
+   ========================================================================== */
+.mcr-play-shell .mcr-hud-bar {
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 5px 10px;
+}
+.mcr-play-shell .hud-left-grp,
+.mcr-play-shell .hud-right-grp {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.mcr-play-shell .hud-right-grp {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.mcr-play-shell .hud-right-grp::-webkit-scrollbar {
+  display: none;
+}
+.mcr-play-shell .mcr-hud-bar .mp-btn,
+.mcr-play-shell .hud-round-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.hud-exit-pill {
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.42);
+  background: rgba(244, 63, 94, 0.14);
+  font-weight: 800;
+}
+:root[data-theme='light'] .hud-exit-pill {
+  color: #be123c;
+  background: rgba(244, 63, 94, 0.1);
+}
+.hud-immersive-pill {
+  border-color: rgba(45, 212, 191, 0.48);
+  background: rgba(20, 184, 166, 0.16);
+  color: #5eead4;
+}
+:root[data-theme='light'] .hud-immersive-pill {
+  color: #0f766e;
+  background: rgba(20, 184, 166, 0.14);
+}
+.hud-orient-pill {
+  border-color: rgba(56, 189, 248, 0.46);
+  background: rgba(14, 165, 233, 0.15);
+  color: #7dd3fc;
+}
+.hud-icon-pill {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+@media (max-width: 860px) {
+  .mcr-play-shell .hud-desk-only {
+    display: none !important;
+  }
+  .mcr-play-shell .mcr-hud-bar {
+    padding: 4px 7px;
+    gap: 4px;
+  }
+  .mcr-play-shell .mcr-hud-bar .mp-btn-sm {
+    padding: 4px 7px;
+    font-size: 11.5px;
+    gap: 3px;
+  }
+  .mcr-play-shell .hud-round-pill {
+    padding: 3px 7px;
+    font-size: 11px;
+    gap: 5px;
+  }
+}
+
+/* Immersive Mode (`몰입 모드` — full-bleed 3D tabletop + translucent top-right exit pill) */
+.mcr-play-shell.is-immersive .mcr-hud-bar,
+.mcr-play-shell.is-immersive .mcr-right-panel {
+  display: none !important;
+}
+.mcr-play-shell.is-immersive .mcr-play-body {
+  display: flex;
+  flex: 1 1 0;
+  height: 100%;
+}
+.mcr-play-shell.is-immersive .mcr-play-main {
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+}
+.mcr-immersive-exit-btn {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top, 10px));
+  right: max(12px, env(safe-area-inset-right, 12px));
+  z-index: 38;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: rgba(248, 250, 252, 0.92);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+.mcr-immersive-exit-btn:hover {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(255, 255, 255, 0.48);
+  transform: translateY(-1px);
+}
+
+/* 3D Full-Bleed Tabletop with Transparent Floating Self Hand (paipu-review 204659 / 204706 style!) */
+.mcr-play-main.is-3d-floating {
+  position: relative;
+}
+.mcr-play-main.is-3d-floating .mcr-stage.is-3d {
+  flex: 1 1 0;
+  height: 100%;
+}
+.mcr-play-main.is-3d-floating .mcr-self-dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 22;
+  background: linear-gradient(180deg, rgba(6, 12, 20, 0) 0%, rgba(6, 12, 20, 0.22) 55%, rgba(6, 12, 20, 0.42) 100%);
+  border-top: none;
+  box-shadow: none;
+  padding: 0 8px max(6px, env(safe-area-inset-bottom, 6px));
+  pointer-events: none;
+}
+.mcr-play-main.is-3d-floating .mcr-self-dock .self-hand-strip,
+.mcr-play-main.is-3d-floating .mcr-self-dock .hand-tile-btn,
+.mcr-play-main.is-3d-floating .mcr-self-dock .mcr-yaku-roadmap {
+  pointer-events: auto;
+}
+.mcr-play-main.is-3d-floating .mcr-action-dock {
+  bottom: 112px;
+  right: 16px;
+}
+.mcr-play-main.is-3d-floating .mcr-hand-timer-typo {
+  bottom: 114px;
+  right: 18px;
+}
+.mcr-play-main.is-3d-floating .mcr-hand-timer-typo.is-above-actions {
+  bottom: 174px;
+}
+.mcr-play-main.is-3d-floating .mcr-wait-dock-btn {
+  bottom: 114px;
+}
+.mcr-play-main.is-3d-floating .mcr-coach-bar {
+  bottom: 112px;
+}
+.mcr-play-main.is-3d-floating .mcr-3d-left-dock {
+  bottom: 112px;
+}
+@media (max-width: 760px), (max-height: 520px) {
+  .mcr-play-main.is-3d-floating .mcr-action-dock {
+    bottom: 84px;
+    right: 10px;
+  }
+  .mcr-play-main.is-3d-floating .mcr-hand-timer-typo {
+    bottom: 86px;
+    right: 12px;
+  }
+  .mcr-play-main.is-3d-floating .mcr-hand-timer-typo.is-above-actions {
+    bottom: 138px;
+  }
+  .mcr-play-main.is-3d-floating .mcr-wait-dock-btn {
+    bottom: 84px;
+  }
+  .mcr-play-main.is-3d-floating .mcr-coach-bar {
+    bottom: 84px;
+  }
+  .mcr-play-main.is-3d-floating .mcr-3d-left-dock {
+    bottom: 84px;
   }
 }
 /* Compact Bottom-Right Live Ping Indicator (Online Tabletop) */
@@ -17221,4 +17418,554 @@ html[data-theme='light'] .dr-clk-num {
   .bm-insights-card ul {
     font-size: 11.5px;
   }
+}
+
+/* ============================================================================
+   1. Zero-Drift Fixed Left-End Self Hand Anchor + paipu-review Tsumo Drop Slide
+   ============================================================================ */
+.mcr-play-shell {
+  --hand-tile-w: clamp(38px, min(5.4vw, 9.6dvh), 68px);
+  --hand-tile-h: clamp(51px, min(7.24vw, 12.86dvh), 91px);
+  --hand-gap: 2px;
+  --hand-drawn-gap: 12px;
+}
+.mcr-play-shell.is-layout-sidebar {
+  --hand-tile-w: clamp(34px, min(4.3vw, 8.8dvh), 62px);
+  --hand-tile-h: clamp(46px, min(5.76vw, 11.8dvh), 83px);
+}
+@media (max-width: 760px) {
+  .mcr-play-shell,
+  .mcr-play-shell.is-layout-sidebar {
+    --hand-tile-w: clamp(22px, calc((100vw - 20px) / 14.35), 44px);
+    --hand-tile-h: clamp(30px, calc((100vw - 20px) / 14.35 * 1.34), 59px);
+    --hand-gap: 1px;
+    --hand-drawn-gap: 5px;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .mcr-play-shell,
+  .mcr-play-shell.is-layout-sidebar {
+    --hand-tile-w: clamp(28px, min(5.0vw, 11.0dvh), 48px);
+    --hand-tile-h: clamp(38px, min(6.7vw, 14.7dvh), 64px);
+    --hand-gap: 1.5px;
+    --hand-drawn-gap: 7px;
+  }
+}
+
+.mcr-play-shell .self-hand-strip .mj-tile.hd {
+  width: var(--hand-tile-w);
+  height: var(--hand-tile-h);
+}
+.mcr-play-shell .hand-tile-btn.is-drawn-gap {
+  margin-left: var(--hand-drawn-gap);
+}
+.mcr-play-shell .self-hand-row {
+  display: flex;
+  flex-direction: row !important;
+  align-items: flex-end !important;
+  justify-content: flex-start !important;
+  flex-wrap: nowrap !important;
+  gap: 8px;
+  width: min(100%, calc(var(--hand-tile-w) * 14 + var(--hand-gap) * 13 + var(--hand-drawn-gap) + 6px));
+  margin-inline: auto;
+  min-width: 0;
+}
+.mcr-play-shell .self-hand-strip {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start !important;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: var(--hand-gap);
+  width: auto !important;
+  max-width: 100%;
+}
+.mcr-play-shell .self-melds-strip {
+  margin-left: auto;
+  padding-left: 8px;
+  flex-shrink: 0;
+  justify-content: flex-end;
+}
+.mcr-play-shell .hand-tile-btn.is-spacer {
+  visibility: hidden;
+  pointer-events: none;
+  flex: 0 0 auto;
+}
+
+/* paipu-review exact Tsumo Top-to-Bottom Drop Slide Animation */
+.mcr-draw-clip {
+  display: inline-flex;
+  overflow: visible;
+  line-height: 0;
+}
+@keyframes mcrDrawSlide {
+  0% {
+    transform: translateY(-20px);
+    opacity: 0;
+  }
+  38% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.hand-tile-btn.is-drawn-anim .mcr-draw-clip .mj-tile {
+  animation: mcrDrawSlide 0.13s cubic-bezier(0.22, 0.96, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* ============================================================================
+   2. AI 직후 Rhythm-Game Vertical Note-Hit Key-Beams at EXACT Hand Tile Slots
+   ============================================================================ */
+.mcr-hand-beam-host {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 64;
+  overflow: hidden;
+}
+.mcr-hand-keybeam {
+  position: fixed;
+  pointer-events: none;
+  --hkb-c1: rgba(52, 211, 153, 0.92);
+  --hkb-c2: rgba(56, 189, 248, 0.56);
+  --hkb-c3: rgba(167, 243, 208, 0.14);
+  --hkb-border: #34d399;
+}
+.mcr-hand-keybeam.is-match {
+  --hkb-c1: rgba(52, 211, 153, 0.95);
+  --hkb-c2: rgba(56, 189, 248, 0.62);
+  --hkb-c3: rgba(254, 240, 138, 0.18);
+  --hkb-border: #34d399;
+}
+.mcr-hand-keybeam.is-best {
+  --hkb-c1: rgba(16, 185, 129, 0.96);
+  --hkb-c2: rgba(45, 212, 191, 0.62);
+  --hkb-c3: rgba(167, 243, 208, 0.16);
+  --hkb-border: #2dd4bf;
+}
+.mcr-hand-keybeam.is-inacc {
+  --hkb-c1: rgba(250, 204, 21, 0.94);
+  --hkb-c2: rgba(245, 158, 11, 0.52);
+  --hkb-c3: rgba(254, 240, 138, 0.14);
+  --hkb-border: #facc15;
+}
+.mcr-hand-keybeam.is-blunder {
+  --hkb-c1: rgba(248, 113, 113, 0.96);
+  --hkb-c2: rgba(239, 68, 68, 0.56);
+  --hkb-c3: rgba(254, 202, 202, 0.14);
+  --hkb-border: #f87171;
+}
+
+.mcr-hand-keybeam .hkb-pillar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% - 4px);
+  width: calc(100% + 12px);
+  height: clamp(190px, 34dvh, 330px);
+  transform-origin: bottom center;
+  transform: translateX(-50%) scaleY(0.06);
+  opacity: 0;
+  animation: hkbBeamShoot 0.96s cubic-bezier(0.14, 0.92, 0.26, 1) var(--hkb-delay, 0ms) forwards;
+}
+.mcr-hand-keybeam .hkb-outer {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px 999px 6px 6px;
+  background: linear-gradient(
+    to top,
+    var(--hkb-c1) 0%,
+    var(--hkb-c2) 34%,
+    var(--hkb-c3) 76%,
+    transparent 100%
+  );
+  filter: blur(5px);
+}
+.mcr-hand-keybeam .hkb-core {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 36%;
+  height: 92%;
+  border-radius: 999px 999px 3px 3px;
+  background: linear-gradient(
+    to top,
+    rgba(255, 255, 255, 0.98) 0%,
+    var(--hkb-c1) 30%,
+    var(--hkb-c2) 64%,
+    transparent 100%
+  );
+  filter: blur(1px);
+}
+.mcr-hand-keybeam .hkb-streak {
+  position: absolute;
+  bottom: 0;
+  width: 2.5px;
+  height: 58%;
+  border-radius: 999px;
+  background: linear-gradient(to top, rgba(255, 255, 255, 0.95), var(--hkb-c1), transparent);
+  opacity: 0;
+  animation: hkbStreakRise 0.72s cubic-bezier(0.18, 0.88, 0.3, 1) var(--hkb-delay, 0ms) forwards;
+}
+.mcr-hand-keybeam .hkb-streak.s1 { left: 20%; }
+.mcr-hand-keybeam .hkb-streak.s2 { right: 20%; animation-delay: calc(var(--hkb-delay, 0ms) + 45ms); }
+
+.mcr-hand-keybeam .hkb-judge-line {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 175%;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, var(--hkb-c1) 24%, #ffffff 50%, var(--hkb-c1) 76%, transparent 100%);
+  box-shadow: 0 0 14px var(--hkb-c1), 0 0 6px #ffffff;
+  transform: translate(-50%, -50%) scaleX(0.35);
+  opacity: 0;
+  animation: hkbJudgeFlash 0.62s cubic-bezier(0.16, 0.94, 0.28, 1) var(--hkb-delay, 0ms) forwards;
+}
+.mcr-hand-keybeam .hkb-pad {
+  position: absolute;
+  inset: -2px;
+  border-radius: 7px;
+  border: 2.5px solid var(--hkb-border);
+  background: radial-gradient(circle at 50% 25%, rgba(255, 255, 255, 0.56), var(--hkb-c2) 55%, transparent 100%);
+  box-shadow: 0 0 20px var(--hkb-c1), inset 0 0 12px rgba(255, 255, 255, 0.48);
+  opacity: 0;
+  animation: hkbPadHit 0.88s cubic-bezier(0.16, 0.9, 0.3, 1) var(--hkb-delay, 0ms) forwards;
+}
+.mcr-hand-keybeam .hkb-tag {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translate(-50%, 8px) scale(0.88);
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.52), 0 0 12px var(--hkb-c2);
+  opacity: 0;
+  animation: hkbTagPop 1.38s cubic-bezier(0.16, 0.9, 0.3, 1) var(--hkb-delay, 0ms) forwards;
+}
+.mcr-hand-keybeam .hkb-tag.is-match,
+.mcr-hand-keybeam .hkb-tag.is-best {
+  background: linear-gradient(135deg, #059669, #0d9488);
+  border: 1px solid rgba(167, 243, 208, 0.72);
+}
+.mcr-hand-keybeam .hkb-tag.is-inacc {
+  background: linear-gradient(135deg, #d97706, #eab308);
+  color: #111827;
+  border: 1px solid rgba(254, 240, 138, 0.8);
+}
+.mcr-hand-keybeam .hkb-tag.is-blunder {
+  background: linear-gradient(135deg, #dc2626, #e11d48);
+  border: 1px solid rgba(254, 202, 202, 0.72);
+}
+
+@keyframes hkbBeamShoot {
+  0%   { opacity: 0; transform: translateX(-50%) scaleY(0.06) scaleX(0.65); }
+  14%  { opacity: 1; transform: translateX(-50%) scaleY(1.06) scaleX(1.12); }
+  36%  { opacity: 0.84; transform: translateX(-50%) scaleY(1.0) scaleX(1.0); }
+  100% { opacity: 0; transform: translateX(-50%) scaleY(1.18) scaleX(0.45); }
+}
+@keyframes hkbJudgeFlash {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scaleX(0.28); }
+  18%  { opacity: 1; transform: translate(-50%, -50%) scaleX(1.24); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scaleX(1.65); }
+}
+@keyframes hkbPadHit {
+  0%   { opacity: 0; transform: scale(0.92); }
+  16%  { opacity: 1; transform: scale(1.05); }
+  45%  { opacity: 0.65; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1); }
+}
+@keyframes hkbStreakRise {
+  0%   { opacity: 0; transform: translateY(10px) scaleY(0.4); }
+  22%  { opacity: 0.95; transform: translateY(-28px) scaleY(1); }
+  100% { opacity: 0; transform: translateY(-135px) scaleY(0.7); }
+}
+@keyframes hkbTagPop {
+  0%   { opacity: 0; transform: translate(-50%, 10px) scale(0.84); }
+  12%  { opacity: 1; transform: translate(-50%, -4px) scale(1.04); }
+  22%  { opacity: 1; transform: translate(-50%, -6px) scale(1); }
+  78%  { opacity: 0.96; transform: translate(-50%, -10px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -18px) scale(0.96); }
+}
+
+/* Keep after-discard summary pill cleanly above floating 3D self hand */
+.mcr-after-portal .mcr-after-card {
+  bottom: 116px;
+}
+@media (max-width: 760px), (max-height: 520px) {
+  .mcr-after-portal .mcr-after-card {
+    bottom: 88px;
+    font-size: 11px;
+    padding: 5px 11px;
+    gap: 6px;
+  }
+}
+
+/* ============================================================================
+   3. Mahjong Soul Square-Portrait 3D Seat Badges (Zero Board Overlap!)
+   ============================================================================ */
+.mcr-3d-plate.is-square-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  width: 76px;
+}
+.mcr-3d-plate.is-square-badge.is-clickable-plate {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.mcr-3d-plate.is-square-badge .p3d-avatar-box {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: linear-gradient(155deg, #1e293b 0%, #0f172a 100%);
+  border: 2px solid rgba(241, 224, 186, 0.72);
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.52), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+.mcr-3d-plate.is-square-badge.is-turn .p3d-avatar-box {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.42), 0 0 18px rgba(251, 191, 36, 0.65);
+  transform: scale(1.04);
+}
+.mcr-3d-plate.is-square-badge .p3d-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.mcr-3d-plate.is-square-badge .p3d-wind-corner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 0 0 6px 0;
+  background: rgba(15, 23, 42, 0.88);
+  color: #fde68a;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 16px;
+  text-align: center;
+  border-right: 1px solid rgba(253, 230, 138, 0.45);
+  border-bottom: 1px solid rgba(253, 230, 138, 0.45);
+}
+.mcr-3d-plate.is-square-badge .p3d-corner-tag {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  padding: 0 4px;
+  height: 14px;
+  line-height: 14px;
+  border-radius: 4px;
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+.mcr-3d-plate.is-square-badge .p3d-corner-tag.is-ai {
+  background: rgba(79, 70, 229, 0.9);
+}
+.mcr-3d-plate.is-square-badge .p3d-flower-corner {
+  position: absolute;
+  bottom: 1px;
+  right: 1px;
+  padding: 0 4px;
+  height: 14px;
+  line-height: 14px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.86);
+  color: #fbcfe8;
+  font-size: 9px;
+  font-weight: 800;
+}
+.mcr-3d-plate.is-square-badge .p3d-conn-corner {
+  position: absolute;
+  bottom: 1px;
+  left: 1px;
+}
+.mcr-3d-plate.is-square-badge .p3d-name-bar {
+  max-width: 78px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(10, 15, 26, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+.mcr-3d-plate.is-square-badge .p3d-score-bar {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(10, 15, 26, 0.72);
+  color: #e2e8f0;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.mcr-3d-plate.is-square-badge .p3d-score-bar.pos { color: #86efac; }
+.mcr-3d-plate.is-square-badge .p3d-score-bar.neg { color: #fca5a5; }
+
+/* Compact square badges on mobile / narrow viewports */
+.mcr-3d-plate.is-square-badge.is-compact {
+  width: 58px;
+  gap: 1px;
+}
+.mcr-3d-plate.is-square-badge.is-compact .p3d-avatar-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border-width: 1.5px;
+}
+.mcr-3d-plate.is-square-badge.is-compact .p3d-wind-corner {
+  min-width: 13px;
+  height: 13px;
+  line-height: 13px;
+  font-size: 8.5px;
+}
+.mcr-3d-plate.is-square-badge.is-compact .p3d-corner-tag,
+.mcr-3d-plate.is-square-badge.is-compact .p3d-flower-corner {
+  height: 12px;
+  line-height: 12px;
+  font-size: 7.5px;
+  padding: 0 3px;
+}
+.mcr-3d-plate.is-square-badge.is-compact .p3d-name-bar {
+  max-width: 60px;
+  font-size: 9px;
+  padding: 1px 4px;
+}
+.mcr-3d-plate.is-square-badge.is-compact .p3d-score-bar {
+  font-size: 8.5px;
+  padding: 0 4px;
+}
+
+/* ============================================================================
+   4. Mobile Online Lobby (`/online`) Single-Screen Zero-Scroll Landscape & Compact Views
+   ============================================================================ */
+@media (max-height: 520px) and (orientation: landscape) {
+  .ol-shell {
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .ol-topbar {
+    padding: 4px 10px;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .ol-profile-pill {
+    padding: 3px 8px 3px 5px;
+    gap: 6px;
+  }
+  .ol-profile-pill .op-nick { font-size: 12px; }
+  .ol-profile-pill .op-sub { font-size: 10px; }
+  .ol-live-chip { padding: 3px 7px; font-size: 10.5px; }
+  .ol-top-ico-btn { padding: 3px 8px; font-size: 10.5px; gap: 3px; }
+  .ol-resume-banner,
+  .ol-invite-banner,
+  .ol-queue-bar {
+    margin: 4px 12px 0;
+    padding: 5px 10px;
+    font-size: 11.5px;
+  }
+  .ol-home-stage {
+    grid-template-columns: minmax(145px, 0.72fr) minmax(260px, 1.28fr) !important;
+    gap: 14px;
+    padding: 4px 14px;
+    align-items: center;
+    overflow: hidden !important;
+  }
+  .ol-medallion-col { gap: 6px; }
+  .ol-medallion-stage { width: min(145px, 38dvh) !important; }
+  .ol-mode-rail { gap: 7px; }
+  .ol-ripple-banner { padding: 7px 12px !important; }
+  .orb-title-img { height: 28px !important; }
+  .orb-sub { font-size: 10.5px; }
+  .ol-bottom-dock {
+    padding: 4px 8px max(4px, env(safe-area-inset-bottom, 4px)) !important;
+    gap: 6px !important;
+  }
+  .ol-dock-item {
+    min-width: 52px !important;
+    padding: 3px 7px !important;
+    gap: 2px !important;
+    font-size: 10px !important;
+  }
+  .ol-dock-ico { width: 20px !important; height: 20px !important; }
+  .ol-scene-scroll {
+    padding: 6px 12px 8px !important;
+    align-items: stretch;
+  }
+  .ol-scene-card {
+    padding: 10px 12px !important;
+    gap: 8px;
+  }
+  .ol-scene-head {
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+  }
+  .ol-scene-head h2 { font-size: 14.5px; }
+  .ol-two-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px;
+  }
+  .ol-fr-seats {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px;
+  }
+  .op-stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 860px) and (orientation: portrait) {
+  .ol-home-stage {
+    gap: 10px;
+    padding: 6px 12px;
+    align-content: center;
+  }
+  .ol-medallion-col { gap: 6px; }
+  .ol-medallion-stage { width: min(124px, 20dvh) !important; }
+  .ol-mode-rail { gap: 8px; }
+  .ol-ripple-banner { padding: 9px 12px !important; }
+  .orb-title-img { height: 32px !important; }
+  .ol-bottom-dock {
+    padding: 5px 6px max(6px, env(safe-area-inset-bottom, 6px)) !important;
+  }
+  .ol-dock-item {
+    min-width: 50px !important;
+    padding: 4px 6px !important;
+    font-size: 10.5px !important;
+  }
+  .ol-dock-ico { width: 22px !important; height: 22px !important; }
+  .ol-scene-scroll { padding: 8px 10px 10px !important; }
+  .ol-scene-card { padding: 11px 12px !important; }
+  .ol-fr-seats { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 6px; }
 }

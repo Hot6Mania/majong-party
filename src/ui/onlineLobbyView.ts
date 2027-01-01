@@ -36,10 +36,7 @@ import {
 } from './onlineStatsPanel.ts';
 import type { OnlinePlayerStatsResponse } from '../online/statsTypes.ts';
 import { renderSettingsView } from './settingsView.ts';
-import {
-  isMobileOrientationControlDevice,
-  setPreferredScreenOrientation,
-} from './mobileViewport.ts';
+import { setPreferredScreenOrientation } from './mobileViewport.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import type {
   FriendRoomView,
@@ -174,7 +171,6 @@ export class OnlineLobbyController {
   private authError = '';
   private toastText = '';
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
-  private orientationPref: 'landscape' | 'portrait' = 'landscape';
 
   // Ranked multi-length queue options (default: official 16-round Full)
   private selectedLengths = new Set<MatchLength>(['full']);
@@ -239,6 +235,7 @@ export class OnlineLobbyController {
   private pendingFriendCount = 0;
 
   constructor(container: HTMLElement, cb: OnlineLobbyCallbacks, opts?: { initialRoomCode?: string }) {
+    setPreferredScreenOrientation('landscape');
     this.outerContainer = container;
     this.outerContainer.innerHTML = '';
     const stageRoot = document.createElement('div');
@@ -1970,13 +1967,6 @@ export class OnlineLobbyController {
             <button type="button" class="ol-top-ico-btn" data-go-scene="rules" title="단위전 규칙 · 레이팅 변동 상세 안내">
               <span>규칙 · 레이팅</span>
             </button>
-            ${
-              isMobileOrientationControlDevice()
-                ? `<button type="button" class="ol-top-ico-btn" id="ol-top-orient" title="${this.orientationPref === 'landscape' ? '세로 모드로 전환' : '가로 모드로 전환'}">
-                    <span>${this.orientationPref === 'landscape' ? '세로 전환' : '가로 전환'}</span>
-                  </button>`
-                : ''
-            }
             <button type="button" class="ol-top-ico-btn" id="ol-top-feedback" title="버그 제보 · 대국 진단 로그 전달">
               <span>피드백</span>
             </button>
@@ -2057,14 +2047,6 @@ export class OnlineLobbyController {
     if (!user) return;
 
     this.container.querySelector('#ol-top-ai')?.addEventListener('click', () => this.cb.onBackToAiLobby());
-    this.container.querySelector('#ol-top-orient')?.addEventListener('click', () => {
-      this.orientationPref = this.orientationPref === 'landscape' ? 'portrait' : 'landscape';
-      setPreferredScreenOrientation(this.orientationPref, { fromUserGesture: true });
-      this.showToast(
-        this.orientationPref === 'landscape' ? '가로 모드로 전환했어요.' : '세로 모드로 전환했어요.',
-      );
-      this.render();
-    });
     this.container.querySelector('#ol-top-settings')?.addEventListener('click', () => {
       void this.navigateScene(this.scene === 'settings' ? 'home' : 'settings');
     });

@@ -14,7 +14,7 @@ import { formatActionLabelKo } from '../ai/features/action235.ts';
 import type { McrLegalAction } from '../mcr/mcrGame.ts';
 import { WIND_CHARS, WIND_NAMES_KO, tileNameKo } from '../mcr/tiles.ts';
 import { YAKU_INFO_MAP, Yaku } from '../mcr/yakuCatalog.ts';
-import { analyzeHandYakuPotential, evaluateFuroSafety } from '../mcr/yakuPotential.ts';
+import { analyzeHandYakuPotential } from '../mcr/yakuPotential.ts';
 import {
   attachBoard2DScaler,
   computeStageAppearanceStyling,
@@ -50,7 +50,14 @@ import type { OnlinePlayerStatsResponse } from '../online/statsTypes.ts';
 import { getTierByCode } from '../online/tierMeta.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
 import { type LiveAiCoachMode, type LobbyMatchPrefs, saveLobbyPrefs } from './lobbyView.ts';
-import { isFullscreenActive, isStandalonePwa, toggleAppFullscreen } from './mobileViewport.ts';
+import {
+  enterImmersiveTableModeOnMobile,
+  isFullscreenActive,
+  isMobileOrientationControlDevice,
+  isStandalonePwa,
+  setPreferredScreenOrientation,
+  toggleAppFullscreen,
+} from './mobileViewport.ts';
 import { inspectAllModelStatuses } from './modelsView.ts';
 import { normalizeStatsLength, openOnlineStatsModal, renderSeatMiniStatsHtml, type StatsLengthFilter } from './onlineStatsPanel.ts';
 import { openYakuGuideModal } from './yakuGuideModal.ts';
@@ -167,6 +174,8 @@ export class McrTableViewController {
   private hoveredTileId: number | null = null;
   private showChiPicker = false;
   private showThemePopover = false;
+  private immersiveMode = false;
+  private mobileOrientationPref: 'landscape' | 'portrait' = 'landscape';
   private rightPanelTab: 'ai' | 'settings' = 'ai';
   private audioMixerOpen = false;
   private dockExpanded = false;
@@ -178,6 +187,17 @@ export class McrTableViewController {
   private afterFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   private afterFeedbackSeq = 0;
   private afterPortalHost: HTMLDivElement | null = null;
+  private handBeamPortalHost: HTMLDivElement | null = null;
+  private handBeamClearTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastDrawnAnimKey = '';
+  private pendingSelfHandFlip: {
+    before: Map<string, DOMRect>;
+    drawnKey: string | null;
+    durationMs: number;
+    liftArc: boolean;
+    staggerMs: number;
+    movedKey?: string | null;
+  } | null = null;
   private fxPortalHost: HTMLDivElement | null = null;
   private coachCombo = 0;
   private lastCallPromptVersion = -1;
@@ -265,9 +285,10 @@ export class McrTableViewController {
         }
       } else if (e.key === 'Escape') {
         document.getElementById('mcr-yaku-modal')?.remove();
-        if (this.showThemePopover || this.inspectedOnlineSeat !== null) {
+        if (this.showThemePopover || this.inspectedOnlineSeat !== null || this.immersiveMode) {
           this.showThemePopover = false;
           this.inspectedOnlineSeat = null;
+          this.immersiveMode = false;
           this.render();
         }
       }
@@ -349,6 +370,8 @@ export class McrTableViewController {
       this.showChiPicker = false;
       this.waitPopPinned = false;
       this.manualHand = [];
+      this.lastDrawnAnimKey = '';
+      this.pendingSelfHandFlip = null;
       this.afterFeedback = null;
       this.lastAfterReview = null;
       this.coachCombo = 0;
@@ -434,12 +457,21 @@ export class McrTableViewController {
               : undefined;
           const winnerHandLen = settle?.revealedHands?.[actSeatIdx]?.length ?? actSeat.concealedCount;
 
+          const selfWinBtn =
+            kind === 'tsumo' && rel === 0
+              ? this.container.querySelector<HTMLElement>('#self-hand-strip .hand-tile-btn.is-drawn-gap, #self-hand-strip .hand-tile-btn:last-of-type')
+              : null;
+          const selfWinRect = selfWinBtn?.getBoundingClientRect();
+          const selfWinTileClientX =
+            selfWinRect && selfWinRect.width > 0 ? selfWinRect.left + selfWinRect.width * 0.5 : undefined;
+
           this.renderer3d?.triggerHoraFx(kind, rel, {
             loserSeatRel: loserRel,
             loserRiverIdx,
             isRobbingKong: Boolean(settle?.isRobbingKong),
             winnerHandLen,
             winningTile: settle?.winningTile,
+            selfWinTileClientX,
           });
           if (kind === 'ron') {
             // Hold winning tile slot hidden until the stolen Ron tile lands in the tsumo slot (~610ms)
@@ -661,8 +693,153 @@ export class McrTableViewController {
     }, 2100);
   }
 
+  /** Capture pre-render self hand tile rects keyed by `tileId#occurrence` (skipping optional discarded index for exact tedashi->resort FLIP!) */
+  private captureSelfHandRects(skipHidx?: number): { rects: Map<string, DOMRect>; drawnKey: string | null } {
+    const rects = new Map<string, DOMRect>();
+    let drawnKey: string | null = null;
+    const occMap = new Map<number, number>();
+    const btns = this.container.querySelectorAll<HTMLElement>('#self-hand-strip .hand-tile-btn[data-tid]');
+    btns.forEach((btn) => {
+      const hidx = Number(btn.dataset.hidx ?? -1);
+      if (skipHidx !== undefined && hidx === skipHidx) return;
+      const tid = Number(btn.dataset.tid ?? -1);
+      if (!Number.isFinite(tid) || tid < 0) return;
+      const occ = (occMap.get(tid) ?? 0) + 1;
+      occMap.set(tid, occ);
+      const key = `${tid}#${occ}`;
+      const r = btn.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        rects.set(key, r);
+        if (btn.classList.contains('is-drawn-gap')) {
+          drawnKey = key;
+        }
+      }
+    });
+    return { rects, drawnKey };
+  }
+
+  /** Silky paipu-review FLIP glide when drawn tile enters sorted hand or when auto-sort / manual reorder runs */
+  private animateSelfHandFlipGlide(
+    before: Map<string, DOMRect>,
+    opts: { durationMs?: number; staggerMs?: number; liftArc?: boolean; movedKey?: string | null; drawnKey?: string | null } = {},
+  ): void {
+    if (before.size === 0) return;
+    const dur = opts.durationMs ?? 270;
+    const stagger = opts.staggerMs ?? 0;
+    const liftArc = Boolean(opts.liftArc);
+    const movedKey = opts.movedKey ?? null;
+    const drawnKey = opts.drawnKey ?? null;
+    let movedIdx = 0;
+
+    this.container.querySelectorAll<HTMLElement>('#self-hand-strip [data-hand-key]').forEach((el) => {
+      const k = el.getAttribute('data-hand-key');
+      const prev = k ? before.get(k) : undefined;
+      if (!prev) return;
+      const after = el.getBoundingClientRect();
+      const dx = prev.left - after.left;
+      const dy = prev.top - after.top;
+      if (Math.hypot(dx, dy) < 0.8) return;
+
+      const isMoved = Boolean(movedKey && k === movedKey);
+      const isDrawnEntering = Boolean(drawnKey && k === drawnKey);
+      const delay = stagger > 0 ? Math.min(96, movedIdx * stagger) : 0;
+      movedIdx++;
+
+      if (isMoved) {
+        el.style.zIndex = '18';
+        const anim = el.animate(
+          [
+            { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(1.06)` },
+            { transform: 'translate3d(0, 0, 0) scale(1)' },
+          ],
+          { duration: dur, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
+        );
+        anim.onfinish = () => { el.style.zIndex = ''; };
+        anim.oncancel = () => { el.style.zIndex = ''; };
+      } else if (isDrawnEntering && Math.abs(dx) > 12) {
+        // Drawn tile hops cleanly in an upper arc right into its sorted slot (paipu-review 리패 정리!)
+        el.style.zIndex = '16';
+        const arcY = -Math.min(26, Math.max(12, Math.abs(dx) * 0.09));
+        const anim = el.animate(
+          [
+            { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` },
+            { transform: `translate3d(${(dx * 0.48).toFixed(1)}px, ${(dy * 0.48 + arcY).toFixed(1)}px, 0)`, offset: 0.46 },
+            { transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration: Math.max(250, dur), easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
+        );
+        anim.onfinish = () => { el.style.zIndex = ''; };
+        anim.oncancel = () => { el.style.zIndex = ''; };
+      } else if (liftArc && Math.abs(dx) > 22) {
+        const arcY = dx < 0 ? -7 : 3;
+        el.animate(
+          [
+            { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` },
+            { transform: `translate3d(${(dx * 0.42).toFixed(1)}px, ${(dy * 0.42 + arcY).toFixed(1)}px, 0)`, offset: 0.48 },
+            { transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration: dur, delay, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
+        );
+      } else {
+        el.animate(
+          [
+            { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` },
+            { transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration: dur, delay, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
+        );
+      }
+    });
+  }
+
+  /**
+   * Rhythm-game note-hit vertical key-beams shooting straight upward from the EXACT screen
+   * slot of the player's discarded hand tile AND the AI #1 recommended hand tile!
+   */
+  private spawnHandCoachKeyBeams(beams: Array<{
+    rect: DOMRect;
+    tone: 'match' | 'inacc' | 'blunder' | 'best';
+    label: string;
+    delayMs?: number;
+  }>): void {
+    if (beams.length === 0) return;
+    if (!this.handBeamPortalHost) {
+      const host = document.createElement('div');
+      host.className = 'mcr-hand-beam-host';
+      document.body.appendChild(host);
+      this.handBeamPortalHost = host;
+    }
+    const seq = this.afterFeedbackSeq;
+    this.handBeamPortalHost.innerHTML = beams
+      .map((b, i) => {
+        const delayStyle = b.delayMs ? `--hkb-delay:${b.delayMs}ms;` : '--hkb-delay:0ms;';
+        return `
+          <div class="mcr-hand-keybeam is-${b.tone}" data-hkb-seq="${seq}-${i}" style="left:${b.rect.left.toFixed(1)}px;top:${b.rect.top.toFixed(1)}px;width:${b.rect.width.toFixed(1)}px;height:${b.rect.height.toFixed(1)}px;${delayStyle}">
+            <span class="hkb-pillar" aria-hidden="true">
+              <span class="hkb-outer"></span>
+              <span class="hkb-core"></span>
+              <span class="hkb-streak s1"></span>
+              <span class="hkb-streak s2"></span>
+            </span>
+            <span class="hkb-judge-line" aria-hidden="true"></span>
+            <span class="hkb-pad" aria-hidden="true"></span>
+            <span class="hkb-tag is-${b.tone}">${esc(b.label)}</span>
+          </div>
+        `;
+      })
+      .join('');
+    if (this.handBeamClearTimer) clearTimeout(this.handBeamClearTimer);
+    this.handBeamClearTimer = setTimeout(() => {
+      this.handBeamClearTimer = null;
+      if (this.handBeamPortalHost) this.handBeamPortalHost.innerHTML = '';
+    }, 1550);
+  }
+
   /** Capture pre-action AI evaluation for 'after' (버린 직후) mode before dispatching */
-  private async dispatchHumanAction(action: McrLegalAction, opts?: { silent?: boolean }): Promise<void> {
+  private async dispatchHumanAction(
+    action: McrLegalAction,
+    opts?: { silent?: boolean; sourceEl?: HTMLElement | null },
+  ): Promise<void> {
     const snap = this.lastSnap;
     // Absolute guarantee: when 자동 화료 is ON and a legal Hu exists, NEVER allow discard/skip to override Hu!
     if (snap && action.type !== 'hu') {
@@ -671,6 +848,33 @@ export class McrTableViewController {
         action = forcedHu;
       }
     }
+
+    // Locate exact discarded hand tile DOM element BEFORE engine mutates hand (for FLIP & rhythm key-beams!)
+    let discardBtnEl: HTMLElement | null = opts?.sourceEl ?? null;
+    if (action.type === 'discard' && action.tile !== undefined) {
+      if (!discardBtnEl) {
+        discardBtnEl =
+          this.container.querySelector<HTMLElement>(
+            `#self-hand-strip .hand-tile-btn.is-drawn-gap[data-tid="${action.tile}"]`,
+          ) ??
+          Array.from(
+            this.container.querySelectorAll<HTMLElement>(`#self-hand-strip .hand-tile-btn[data-tid="${action.tile}"]`),
+          ).pop() ??
+          null;
+      }
+      const skipIdx = discardBtnEl ? Number(discardBtnEl.dataset.hidx ?? -1) : -1;
+      const cap = this.captureSelfHandRects(skipIdx >= 0 ? skipIdx : undefined);
+      if (cap.rects.size > 0) {
+        this.pendingSelfHandFlip = {
+          before: cap.rects,
+          drawnKey: cap.drawnKey,
+          durationMs: 265,
+          liftArc: false,
+          staggerMs: 0,
+        };
+      }
+    }
+
     if (
       snap &&
       this.lobbyPrefs.aiCoachMode === 'after' &&
@@ -699,6 +903,48 @@ export class McrTableViewController {
       const evDiff =
         top.ev !== undefined && matched?.ev !== undefined ? matched.ev - top.ev : undefined;
       const seq = ++this.afterFeedbackSeq;
+
+      // Fire rhythm-game vertical light beams directly from the EXACT hand tile positions!
+      if (action.type === 'discard') {
+        const beamList: Array<{ rect: DOMRect; tone: 'match' | 'inacc' | 'blunder' | 'best'; label: string; delayMs?: number }> = [];
+        const actualRect = discardBtnEl?.getBoundingClientRect();
+        const isExactBest = sameLegalAction(top.action, action);
+        if (actualRect && actualRect.width > 0) {
+          beamList.push({
+            rect: actualRect,
+            tone: verdict,
+            label:
+              verdict === 'match'
+                ? this.coachCombo >= 2
+                  ? `PERFECT ×${this.coachCombo}`
+                  : `BEST ${Math.round(actualProb * 100)}%`
+                : `내 선택 ${Math.round(actualProb * 100)}%`,
+            delayMs: 0,
+          });
+        }
+        if (!isExactBest && top.action.type === 'discard' && top.action.tile !== undefined) {
+          const allBestBtns = Array.from(
+            this.container.querySelectorAll<HTMLElement>(
+              `#self-hand-strip .hand-tile-btn[data-tid="${top.action.tile}"]`,
+            ),
+          );
+          const bestBtnEl =
+            allBestBtns.find((b) => b !== discardBtnEl) ?? allBestBtns[allBestBtns.length - 1] ?? null;
+          const bestRect = bestBtnEl?.getBoundingClientRect();
+          if (bestRect && bestRect.width > 0) {
+            beamList.push({
+              rect: bestRect,
+              tone: 'best',
+              label: `AI 추천 ${Math.round(top.prob * 100)}%`,
+              delayMs: 90,
+            });
+          }
+        }
+        if (beamList.length > 0) {
+          this.spawnHandCoachKeyBeams(beamList);
+        }
+      }
+
       this.afterFeedback = {
         verdict,
         actualAction: action,
@@ -814,9 +1060,12 @@ export class McrTableViewController {
       </div>
     `;
 
-    // paipu-review 2-stage floating tile + rhythm-game key-beam + staggered (내 선택 -> AI 추천) flow!
-    const floatTilesHtml =
-      fb.verdict === 'match'
+    // For hand discards, the rhythm-game key-beams already fire directly from the exact hand tile positions!
+    // Keep floating center comparison tiles for non-discard call decisions (Chi/Pon/Kan/Skip) to avoid clutter.
+    const isDiscardAfter = fb.actualAction.type === 'discard';
+    const floatTilesHtml = isDiscardAfter
+      ? ''
+      : fb.verdict === 'match'
         ? `
           <div class="mcr-after-float-stage is-match">
             <div class="maf-tile-unit is-best is-solo">
@@ -1420,7 +1669,6 @@ export class McrTableViewController {
     if (!hasSpecial) return '';
 
     const selfSeat = snap.seats[snap.viewerSeat];
-    const selfHand = selfSeat.hand ?? [];
     const showAiProbs = this.lobbyPrefs.aiCoachMode === 'always' && snap.coachHints && snap.coachHints.length > 0;
     const probTagFor = (type: McrLegalAction['type']): string => {
       if (!showAiProbs || !snap.coachHints) return '';
@@ -1429,11 +1677,6 @@ export class McrTableViewController {
         .reduce((acc, c) => acc + c.prob, 0);
       const pct = Math.round(sum * 100);
       return pct >= 1 ? `<small class="act-ai-pct">${pct}%</small>` : '';
-    };
-    const furoTipFor = (type: 'chi' | 'pon' | 'daiminkan', tile: number | undefined): string => {
-      if (snap.sessionKind === 'remote_ws' || !this.lobbyPrefs.showYakuRoadmap || tile === undefined) return '';
-      const hint = evaluateFuroSafety(selfHand, selfSeat.melds, tile, type, snap.roundWind, snap.viewerSeat);
-      return `<small class="act-furo-tip is-${hint.status}">${esc(hint.label)}</small>`;
     };
 
     const btns: string[] = [];
@@ -1449,17 +1692,17 @@ export class McrTableViewController {
         `<button class="act-btn act-flower" data-act="flower">보화 ${esc(tileNameKo(flower.tile ?? 34))}</button>`,
       );
     }
-    if (daimin) btns.push(`<button class="act-btn act-kan" data-act="daiminkan">대명깡 ${furoTipFor('daiminkan', daimin.tile)} ${probTagFor('daiminkan')}</button>`);
+    if (daimin) btns.push(`<button class="act-btn act-kan" data-act="daiminkan">대명깡 ${probTagFor('daiminkan')}</button>`);
     if (ankan) btns.push(`<button class="act-btn act-kan" data-act="ankan">안깡 ${esc(tileNameKo(ankan.tile ?? 0))} ${probTagFor('ankan')}</button>`);
     if (shomin) btns.push(`<button class="act-btn act-kan" data-act="shominkan">가깡 ${esc(tileNameKo(shomin.tile ?? 0))} ${probTagFor('shominkan')}</button>`);
-    if (pon) btns.push(`<button class="act-btn act-pon" data-act="pon">퐁 ${furoTipFor('pon', pon.tile)} ${probTagFor('pon')}</button>`);
+    if (pon) btns.push(`<button class="act-btn act-pon" data-act="pon">퐁 ${probTagFor('pon')}</button>`);
     if (chis.length === 1) {
       const [c1, c2] = chis[0].consume!;
       btns.push(
-        `<button class="act-btn act-chi" data-act="chi" data-chi-idx="0">치 ${esc(tileNameKo(c1))}·${esc(tileNameKo(c2))} ${furoTipFor('chi', chis[0].tile)} ${probTagFor('chi')}</button>`,
+        `<button class="act-btn act-chi" data-act="chi" data-chi-idx="0">치 ${esc(tileNameKo(c1))}·${esc(tileNameKo(c2))} ${probTagFor('chi')}</button>`,
       );
     } else if (chis.length > 1) {
-      btns.push(`<button class="act-btn act-chi" data-act="chi-open">치 ${chis.length}종 ${furoTipFor('chi', chis[0].tile)} ${probTagFor('chi')}</button>`);
+      btns.push(`<button class="act-btn act-chi" data-act="chi-open">치 ${chis.length}종 ${probTagFor('chi')}</button>`);
     }
     if (skip) btns.push(`<button class="act-btn act-skip" data-act="skip">패스 ${probTagFor('skip')}</button>`);
 
@@ -1856,30 +2099,18 @@ export class McrTableViewController {
   private position3DPlates(): void {
     if (!this.renderer3d) return;
     const anchors = this.renderer3d.getSeatPlateAnchors();
-    const topEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-top');
-    const leftEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-left');
-    const rightEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-right');
-    const selfEl = this.container.querySelector<HTMLElement>('.mcr-3d-plate.hud-self');
-    if (topEl) {
-      topEl.style.left = `${Math.round(anchors.top.x)}px`;
-      topEl.style.top = `${Math.round(anchors.top.y)}px`;
-      topEl.style.transform = 'translate(-50%, -50%)';
-    }
-    if (leftEl) {
-      leftEl.style.left = `${Math.round(anchors.left.x)}px`;
-      leftEl.style.top = `${Math.round(anchors.left.y)}px`;
-      leftEl.style.transform = 'translate(0, -50%)';
-    }
-    if (rightEl) {
-      rightEl.style.left = `${Math.round(anchors.right.x)}px`;
-      rightEl.style.top = `${Math.round(anchors.right.y)}px`;
-      rightEl.style.transform = 'translate(-100%, -50%)';
-    }
-    if (selfEl) {
-      selfEl.style.left = `${Math.round(anchors.self.x)}px`;
-      selfEl.style.top = `${Math.round(anchors.self.y)}px`;
-      selfEl.style.transform = 'translate(-50%, -50%)';
-    }
+    const apply = (sel: string, a: { x: number; y: number; tx: string; ty: string }) => {
+      const el = this.container.querySelector<HTMLElement>(sel);
+      if (!el) return;
+      el.style.left = `${Math.round(a.x)}px`;
+      el.style.top = `${Math.round(a.y)}px`;
+      el.style.transform = `translate(${a.tx}, ${a.ty})`;
+      el.classList.toggle('is-compact', anchors.compact);
+    };
+    apply('.mcr-3d-plate.hud-top', anchors.top);
+    apply('.mcr-3d-plate.hud-left', anchors.left);
+    apply('.mcr-3d-plate.hud-right', anchors.right);
+    apply('.mcr-3d-plate.hud-self', anchors.self);
   }
 
   private renderSettingsBodyHtml(): string {
@@ -1927,6 +2158,11 @@ export class McrTableViewController {
       </div>
       <div class="tp-audio-wrap" style="margin-top:10px">
         ${renderAudioMixerHtml('dock', this.audioMixerOpen)}
+      </div>
+      <div class="tp-quick-links" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:6px">
+        <button type="button" class="mp-btn mp-btn-xs mp-btn-yaku" id="pop-open-yaku">역 도감</button>
+        ${!isStandalonePwa() ? `<button type="button" class="mp-btn mp-btn-xs" id="pop-toggle-fs">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
+        <button type="button" class="mp-btn mp-btn-xs" id="pop-open-feedback">피드백</button>
       </div>
     `;
   }
@@ -2337,7 +2573,7 @@ export class McrTableViewController {
     return parts.join('');
   }
 
-  private renderMyHandTimerHtml(snap: McrTableSnapshot): string {
+  private renderMyHandTimerHtml(snap: McrTableSnapshot, hasActionDock = false): string {
     if (
       snap.sessionKind !== 'remote_ws' ||
       snap.isSpectator ||
@@ -2352,7 +2588,7 @@ export class McrTableViewController {
     // Strictly show ONLY when it is the local player's own turn/claim — never show opponents' timer!
     if (!tt.activeSeats.includes(snap.viewerSeat)) return '';
     return `
-      <div class="mcr-hand-timer-typo" id="mcr-online-timer" aria-live="off">
+      <div class="mcr-hand-timer-typo ${hasActionDock ? 'is-above-actions' : ''}" id="mcr-online-timer" aria-live="off">
         <span class="mht-base" id="ot-base-sec">-</span>
         <span class="mht-bank-grp">
           <span class="mht-plus">+</span><span class="mht-bank" id="ot-bank-sec">-</span>
@@ -2490,16 +2726,22 @@ export class McrTableViewController {
     const preAnchors = is3d ? this.renderer3d?.getSeatPlateAnchors() ?? null : null;
     const plateInlineStyle = (cls: string): string => {
       if (!preAnchors) return '';
-      if (cls === 'hud-top') {
-        return `style="left:${Math.round(preAnchors.top.x)}px;top:${Math.round(preAnchors.top.y)}px;transform:translate(-50%,-50%)"`;
-      }
-      if (cls === 'hud-left') {
-        return `style="left:${Math.round(preAnchors.left.x)}px;top:${Math.round(preAnchors.left.y)}px;transform:translate(0,-50%)"`;
-      }
-      if (cls === 'hud-right') {
-        return `style="left:${Math.round(preAnchors.right.x)}px;top:${Math.round(preAnchors.right.y)}px;transform:translate(-100%,-50%)"`;
-      }
-      return `style="left:${Math.round(preAnchors.self.x)}px;top:${Math.round(preAnchors.self.y)}px;transform:translate(-50%,-50%)"`;
+      const a =
+        cls === 'hud-top'
+          ? preAnchors.top
+          : cls === 'hud-left'
+            ? preAnchors.left
+            : cls === 'hud-right'
+              ? preAnchors.right
+              : preAnchors.self;
+      return `style="left:${Math.round(a.x)}px;top:${Math.round(a.y)}px;transform:translate(${a.tx},${a.ty})"`;
+    };
+    const voicePortraitFor = (voiceId: string): string => {
+      if (voiceId === 'zundamon') return '/stamps/c0_e1.png';
+      if (voiceId === 'kasukabe_tsumugi') return '/stamps/c1_e1.png';
+      if (voiceId === 'shikoku_metan') return '/stamps/c2_e1.png';
+      if (voiceId === 'meimei_himari') return '/stamps/c0_e4.png';
+      return '/stamps/c1_e4.png';
     };
 
     const oppHudHtml = is3d
@@ -2516,22 +2758,36 @@ export class McrTableViewController {
             const tier = isOnline && st.tierCode ? getTierByCode(st.tierCode) : null;
             const connTag =
               st.connectionState === 'disconnected'
-                ? `<span class="mcr-conn-bolt" title="네트워크 끊김 · 자동화료 및 빠른 쯔모기리 중">${renderRippleIcon('bolt', 12)}</span>`
+                ? `<span class="mcr-conn-bolt" title="네트워크 끊김 · 자동화료 및 빠른 쯔모기리 중">${renderRippleIcon('bolt', 11)}</span>`
                 : st.connectionState === 'afk'
-                  ? `<span class="mcr-conn-afk" title="자리비움 자동 대행 중">${renderRippleIcon('afk', 12)}</span>`
+                  ? `<span class="mcr-conn-afk" title="자리비움 자동 대행 중">${renderRippleIcon('afk', 11)}</span>`
                   : st.connectionState === 'reconnecting'
                     ? `<span class="mcr-conn-reconn" title="재접속 대기 중">…</span>`
                     : '';
             const inspectAttr = isOnline
               ? `data-inspect-seat="${abs}" title="${rel === 0 ? '클릭해 내 스탯 보기' : '클릭해 스탯·프로필·친구추가·신고'}"`
               : '';
-            return `<div class="mcr-3d-plate ${cls} ${isTurn ? 'is-turn' : ''} ${isOnline ? 'is-clickable-plate' : ''}" ${inspectAttr} ${plateInlineStyle(cls)}>
-              <span class="mcr-wind-chip">${WIND_NAMES_KO[abs]}가</span>
-              ${tier ? `<span class="mcr-tier-pill" style="background:${tier.color}">${tier.shortKo}</span>` : renderAiBadgeHtml(st.isHuman)}
-              <span class="p-name">${esc(st.name)}</span>
-              ${connTag}
-              <span class="p-score ${st.score > 0 ? 'pos' : st.score < 0 ? 'neg' : ''}">${st.score > 0 ? `+${st.score}` : st.score}</span>
-              ${renderFlowerBadgeHtml(st.flowers.length)}
+            const portraitUrl = voicePortraitFor(st.voiceId);
+            const scoreStr = st.score > 0 ? `+${st.score}` : String(st.score);
+            const cornerTag = tier
+              ? `<span class="p3d-corner-tag" style="background:${tier.color}">${tier.shortKo}</span>`
+              : !st.isHuman
+                ? `<span class="p3d-corner-tag is-ai">AI</span>`
+                : '';
+            const flowerCorner =
+              st.flowers.length > 0
+                ? `<span class="p3d-flower-corner" title="화패 ${st.flowers.length}장">🌸${st.flowers.length}</span>`
+                : '';
+            return `<div class="mcr-3d-plate is-square-badge ${cls} ${preAnchors?.compact ? 'is-compact' : ''} ${isTurn ? 'is-turn' : ''} ${isOnline ? 'is-clickable-plate' : ''}" ${inspectAttr} ${plateInlineStyle(cls)}>
+              <div class="p3d-avatar-box">
+                <img src="${portraitUrl}" alt="" class="p3d-avatar-img" draggable="false" />
+                <span class="p3d-wind-corner">${WIND_CHARS[abs]}</span>
+                ${cornerTag}
+                ${flowerCorner}
+                ${connTag ? `<span class="p3d-conn-corner">${connTag}</span>` : ''}
+              </div>
+              <div class="p3d-name-bar" title="${esc(st.name)}">${esc(st.name)}</div>
+              <div class="p3d-score-bar ${st.score > 0 ? 'pos' : st.score < 0 ? 'neg' : ''}">${scoreStr}</div>
             </div>`;
           })
           .join('')
@@ -2556,10 +2812,24 @@ export class McrTableViewController {
       winHandIdx = ord.winTile !== null ? displayHand.length - 1 : -1;
     }
 
-    const handHtml = displayHand
+    // Exact paipu-review drawn-tile drop key (animates top-to-bottom slide ONCE per fresh draw!)
+    const drawAnimKey =
+      !isRoundOver && selfSeat.hasDrawn && selfSeat.drawnTile !== null
+        ? `${snap.roundIndex}:${snap.wallRemaining}:${selfSeat.drawnTile}:${selfSeat.river.length}:${selfSeat.melds.length}:${snap.actionSeq ?? snap.lastActionLabel?.seq ?? 0}`
+        : '';
+    const shouldAnimateDraw = Boolean(drawAnimKey && drawAnimKey !== this.lastDrawnAnimKey);
+    if (shouldAnimateDraw) {
+      this.lastDrawnAnimKey = drawAnimKey;
+    }
+
+    const occHandMap = new Map<number, number>();
+    const handTilesHtml = displayHand
       .map((t, idx) => {
+        const occ = (occHandMap.get(t) ?? 0) + 1;
+        occHandMap.set(t, occ);
         const isWinEndTile = idx === winHandIdx;
         const isLastDrawn = isWinEndTile || (idx === displayHand.length - 1 && selfSeat.hasDrawn);
+        const isFreshDrawAnim = isLastDrawn && !isWinEndTile && shouldAnimateDraw;
         const isSelected = this.selectedTileIdx === idx;
         const isTenpaiDiscard = this.lobbyPrefs.showTenpaiAssist && snap.discardTenpaiMap.has(t);
         const has8Fan = isTenpaiDiscard && snap.discardTenpaiMap.get(t)!.hasEligible8FanWait;
@@ -2596,6 +2866,7 @@ export class McrTableViewController {
           canDiscard ? 'is-clickable' : '',
           canReorder ? 'is-draggable' : '',
           isLastDrawn ? 'is-drawn-gap' : '',
+          isFreshDrawAnim ? 'is-drawn-anim' : '',
           isWinEndTile ? 'is-win-end-btn' : '',
           isWinEndTile && this.ronLandingPending ? 'is-ron-landing-hidden' : '',
           isSelected ? 'is-selected' : '',
@@ -2607,13 +2878,24 @@ export class McrTableViewController {
         const dot = isTenpaiDiscard
           ? `<span class="tp-dot ${has8Fan ? 'ok' : 'low'}" title="${has8Fan ? '최소 8점 충족 텐파이' : '8점 미만 텐파이'}"></span>`
           : '';
-        return `<button class="hand-tile-btn ${cls}" data-hidx="${idx}" data-tid="${t}" data-can-click="${canDiscard ? '1' : '0'}" data-can-reorder="${canReorder ? '1' : '0'}" type="button">
+        const tileSvgHtml = renderTileSvg(t, 'hd', isWinEndTile ? 'is-win-tile' : '');
+        const tileInnerHtml = isLastDrawn && !isWinEndTile
+          ? `<span class="mcr-draw-clip">${tileSvgHtml}</span>`
+          : tileSvgHtml;
+        return `<button class="hand-tile-btn ${cls}" data-hidx="${idx}" data-tid="${t}" data-hand-key="${t}#${occ}" data-can-click="${canDiscard ? '1' : '0'}" data-can-reorder="${canReorder ? '1' : '0'}" type="button">
           ${probBarHtml}
-          <span class="hand-tile-wrap">${dot}${renderTileSvg(t, 'hd', isWinEndTile ? 'is-win-tile' : '')}</span>
+          <span class="hand-tile-wrap">${dot}${tileInnerHtml}</span>
           ${dealInHtml}
         </button>`;
       })
       .join('');
+
+    // Reserve exact pixel-identical drawn-tile slot when not holding a drawn tile (0.000px horizontal drift!)
+    const idleProbSpacerHtml = aiMode === 'always' ? `<span class="mcr-prob-bar is-idle" aria-hidden="true"></span>` : '';
+    const needDrawnSpacer = !selfSeat.hasDrawn && !isSelfWinner && displayHand.length % 3 === 1;
+    const handHtml = needDrawnSpacer
+      ? `${handTilesHtml}<span class="hand-tile-btn is-drawn-gap is-spacer" aria-hidden="true">${idleProbSpacerHtml}<span class="hand-tile-wrap"><span class="mj-tile hd" aria-hidden="true"></span></span></span>`
+      : handTilesHtml;
 
     const selfMeldsHtml = !is3d
       ? selfSeat.melds
@@ -2629,13 +2911,23 @@ export class McrTableViewController {
       : '';
 
     const hasWaitsDock = this.lobbyPrefs.showTenpaiAssist && snap.currentTenpaiWaits.length > 0;
-    const aiHudLabel = aiMode === 'always' ? 'AI 항상' : aiMode === 'after' ? 'AI 직후' : 'AI OFF';
+    const aiHudLabel = aiMode === 'always' ? 'AI상시' : aiMode === 'after' ? 'AI직후' : 'AI끔';
+    const actionDockHtml = this.renderActionDockHtml(snap);
+    const hasActionDock = Boolean(actionDockHtml);
+    const muted = playAudio.isAllMuted();
+    const svgVol = muted
+      ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`
+      : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+    const svgImmersive = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>`;
+    const svgExitImmersive = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>`;
+    const svgOrient = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><line x1="17" y1="10" x2="17" y2="14"/></svg>`;
+    const isMobOrient = isMobileOrientationControlDevice();
 
     this.container.innerHTML = `
-      <div class="mcr-play-shell ${isSidebarUi ? 'is-layout-sidebar' : 'is-layout-overlay'}" ${stageLook.dataAttrs}>
+      <div class="mcr-play-shell ${isSidebarUi ? 'is-layout-sidebar' : 'is-layout-overlay'} ${this.immersiveMode ? 'is-immersive' : ''} ${is3d ? 'is-mode-3d' : 'is-mode-2d'}" ${stageLook.dataAttrs}>
         <div class="mcr-hud-bar">
           <div class="hud-left-grp">
-            <button class="mp-btn mp-btn-sm" id="tb-exit">← 로비</button>
+            <button class="mp-btn mp-btn-sm hud-exit-pill" id="tb-exit" title="로비로 돌아가기">종료</button>
             ${
               isOnline && !isSpectator && snap.onlineMode === 'friend' && snap.phase !== 'match_end'
                 ? `<button class="mp-btn mp-btn-sm mp-btn-danger" id="tb-friend-end-vote" title="우인전 실제 플레이어 투표를 통해 대국을 조기 종료합니다">${
@@ -2645,36 +2937,42 @@ export class McrTableViewController {
             }
             <div class="hud-round-pill">
               <b>${WIND_CHARS[snap.roundWind]}${snap.roundNumber}局</b>
-              <span>${snap.roundIndex + 1}/${snap.totalRounds}국</span>
-              <span>남은 패 <b>${snap.wallRemaining}</b>장</span>
+              <span class="hud-desk-only">${snap.roundIndex + 1}/${snap.totalRounds}국</span>
+              <span><em class="hud-desk-only">남은 패 </em><b>${snap.wallRemaining}</b>장</span>
             </div>
           </div>
           <div class="hud-right-grp">
-            <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="tb-toggle-3d">${is3d ? '3D 탁자' : '2D 탁자'}</button>
-            <button class="mp-btn mp-btn-sm ${isSidebarUi ? 'is-on' : ''}" id="tb-layout-btn" title="우측 AI·설정 패널 UI ↔ 전체 화면 UI 전환">${isSidebarUi ? '우측 패널' : '전체 화면'}</button>
-            <button class="mp-btn mp-btn-sm ${(!isSidebarUi && this.showThemePopover) || (isSidebarUi && this.rightPanelTab === 'settings') ? 'is-on' : ''}" id="tb-theme-btn">설정</button>
             ${
               !isOnline
-                ? `<button class="mp-btn mp-btn-sm ${aiMode !== 'off' ? 'is-on' : ''}" id="tb-ai-mode" title="단축키 A">${aiHudLabel}</button>
-                   <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showDealInBar ? 'is-on' : ''}" id="tb-dealin">방총률</button>
-                   <button class="mp-btn mp-btn-sm ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="tb-roadmap" title="목표 역 어시스트 ON/OFF">목표 역</button>`
+                ? `<button class="mp-btn mp-btn-sm hud-ai-pill ${aiMode !== 'off' ? 'is-on' : ''}" id="tb-ai-mode" title="단축키 A">${aiHudLabel}</button>
+                   <button class="mp-btn mp-btn-sm hud-desk-only ${this.lobbyPrefs.showDealInBar ? 'is-on' : ''}" id="tb-dealin">위험도</button>
+                   <button class="mp-btn mp-btn-sm hud-desk-only ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="tb-roadmap" title="목표 역 어시스트 ON/OFF">목표 역</button>`
                 : ''
             }
-            <button class="mp-btn mp-btn-sm mp-btn-yaku" id="tb-yaku-guide" title="단축키 Y">역 도감</button>
+            <button class="mp-btn mp-btn-sm hud-icon-pill ${!muted ? 'is-on' : ''}" id="tb-mute" title="${muted ? '소리 켜기' : '음소거'}" aria-label="음소거 전환">${svgVol}</button>
+            <button class="mp-btn mp-btn-sm hud-immersive-pill" id="tb-immersive" title="몰입 모드 (상단바·우측 패널 숨기고 탁자 전체화면)">${svgImmersive}<span>몰입</span></button>
+            ${
+              isMobOrient && !isOnline
+                ? `<button class="mp-btn mp-btn-sm hud-orient-pill" id="tb-orient" title="가로·세로 화면 방향 전환">${svgOrient}<span>${this.mobileOrientationPref === 'landscape' ? '세로' : '가로'}</span></button>`
+                : ''
+            }
+            <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="tb-toggle-3d">${is3d ? '3D' : '2D'}</button>
+            <button class="mp-btn mp-btn-sm hud-desk-only ${isSidebarUi ? 'is-on' : ''}" id="tb-layout-btn" title="우측 AI·설정 패널 UI ↔ 전체 화면 UI 전환">${isSidebarUi ? '패널' : '전체'}</button>
+            <button class="mp-btn mp-btn-sm mp-btn-yaku hud-desk-only" id="tb-yaku-guide" title="단축키 Y">역 도감</button>
             ${
               isOnline && !isSpectator && selfSeat.userId
                 ? `<button class="mp-btn mp-btn-sm" id="tb-online-stats" title="내 단위전·우인전 상세 스탯 및 역 달성 기록 보기">스탯</button>`
                 : ''
             }
-            ${!isStandalonePwa() ? `<button class="mp-btn mp-btn-sm ${isFullscreenActive() ? 'is-on' : ''}" id="tb-fullscreen" title="전체화면 전환 (모바일 주소창 숨김)">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
-            <button class="mp-btn mp-btn-sm" id="tb-feedback" title="대국 중 버그 제보 · 기능 건의 (Discord 전달)">피드백</button>
-            <button class="mp-btn mp-btn-sm" id="tb-mute" title="마스터 음소거 전환">${playAudio.isAllMuted() ? '음소거' : '소리 켜짐'}</button>
+            ${!isStandalonePwa() ? `<button class="mp-btn mp-btn-sm hud-desk-only ${isFullscreenActive() ? 'is-on' : ''}" id="tb-fullscreen" title="전체화면 전환 (모바일 주소창 숨김)">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
+            <button class="mp-btn mp-btn-sm hud-desk-only" id="tb-feedback" title="대국 중 버그 제보 · 기능 건의 (Discord 전달)">피드백</button>
+            <button class="mp-btn mp-btn-sm ${(!isSidebarUi && this.showThemePopover) || (isSidebarUi && this.rightPanelTab === 'settings') ? 'is-on' : ''}" id="tb-theme-btn">설정</button>
           </div>
           ${themePopoverHtml}
         </div>
 
         <div class="mcr-play-body">
-          <div class="mcr-play-main">
+          <div class="mcr-play-main ${is3d ? 'is-3d-floating' : ''}">
             <div class="mcr-stage pr-play-stage ${is3d ? 'is-3d is-tilt-3d' : 'is-2d'}" id="mcr-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
               ${
                 is3d
@@ -2684,6 +2982,12 @@ export class McrTableViewController {
                       highlightTileId: this.lobbyPrefs.showTenpaiAssist ? this.hoveredTileId : null,
                       outerStyleAttr: stageLook.outerStyleAttr,
                     })
+              }
+
+              ${
+                this.immersiveMode
+                  ? `<button type="button" class="mcr-immersive-exit-btn" id="tb-exit-immersive" title="몰입 모드 해제 (ESC)">${svgExitImmersive}<span>몰입 해제</span></button>`
+                  : ''
               }
 
               ${this.renderLeftAutoDockHtml(isOnline, isSpectator)}
@@ -2699,8 +3003,8 @@ export class McrTableViewController {
 
               ${this.renderTenpaiTooltipHtml(snap)}
               <div class="mcr-drag-hint" id="mcr-drag-hint" aria-hidden="true">놓으면 타패</div>
-              ${this.renderActionDockHtml(snap)}
-              ${this.renderMyHandTimerHtml(snap)}
+              ${actionDockHtml}
+              ${this.renderMyHandTimerHtml(snap, hasActionDock)}
               ${this.renderOnlinePingChipHtml(snap)}
               ${this.renderCoachBarHtml(snap)}
               ${this.renderAfterDiscardPortalHtml()}
@@ -2708,17 +3012,17 @@ export class McrTableViewController {
 
             <div class="mcr-self-dock ${hasDealInRow ? 'has-dealin' : ''} ${aiMode === 'always' ? 'has-ai-bars' : ''}">
               ${this.renderYakuRoadmapHtml(snap)}
+              ${
+                !is3d
+                  ? `<div class="self-badge ${snap.currentSeat === snap.viewerSeat && snap.phase === 'turn' ? 'is-turn' : ''} ${isOnline ? 'is-clickable-plate' : ''}" ${isOnline ? `data-inspect-seat="${snap.viewerSeat}" title="클릭해 내 스탯 보기"` : ''}>
+                      <span class="mcr-wind-chip">${WIND_NAMES_KO[selfSeat.seat]}가</span>
+                      <strong>${esc(selfSeat.name)}</strong>
+                      <span class="self-score ${selfSeat.score > 0 ? 'pos' : selfSeat.score < 0 ? 'neg' : ''}">${selfSeat.score > 0 ? `+${selfSeat.score}` : selfSeat.score}</span>
+                      ${renderFlowerBadgeHtml(selfSeat.flowers.length)}
+                    </div>`
+                  : ''
+              }
               <div class="self-hand-row">
-                ${
-                  !is3d
-                    ? `<div class="self-badge ${snap.currentSeat === snap.viewerSeat && snap.phase === 'turn' ? 'is-turn' : ''} ${isOnline ? 'is-clickable-plate' : ''}" ${isOnline ? `data-inspect-seat="${snap.viewerSeat}" title="클릭해 내 스탯 보기"` : ''}>
-                        <span class="mcr-wind-chip">${WIND_NAMES_KO[selfSeat.seat]}가</span>
-                        <strong>${esc(selfSeat.name)}</strong>
-                        <span class="self-score ${selfSeat.score > 0 ? 'pos' : selfSeat.score < 0 ? 'neg' : ''}">${selfSeat.score > 0 ? `+${selfSeat.score}` : selfSeat.score}</span>
-                        ${renderFlowerBadgeHtml(selfSeat.flowers.length)}
-                      </div>`
-                    : ''
-                }
                 <div class="self-hand-strip ${!this.lobbyPrefs.autoSort ? 'is-manual-sort' : ''}" id="self-hand-strip">
                   ${handHtml}
                 </div>
@@ -2733,6 +3037,18 @@ export class McrTableViewController {
         ${this.renderSettlementModalHtml(snap)}
       </div>
     `;
+
+    if (this.pendingSelfHandFlip) {
+      const flip = this.pendingSelfHandFlip;
+      this.pendingSelfHandFlip = null;
+      this.animateSelfHandFlipGlide(flip.before, {
+        durationMs: flip.durationMs,
+        staggerMs: flip.staggerMs,
+        liftArc: flip.liftArc,
+        drawnKey: flip.drawnKey,
+        movedKey: flip.movedKey,
+      });
+    }
 
     if (prevStampScrollTop > 0) {
       const stampScrollEl = this.container.querySelector<HTMLElement>('.msh-panel-inner');
@@ -2942,6 +3258,24 @@ export class McrTableViewController {
       this.render();
     });
 
+    this.container.querySelector('#tb-immersive')?.addEventListener('click', () => {
+      this.immersiveMode = true;
+      this.showThemePopover = false;
+      enterImmersiveTableModeOnMobile();
+      this.render();
+    });
+
+    this.container.querySelector('#tb-exit-immersive')?.addEventListener('click', () => {
+      this.immersiveMode = false;
+      this.render();
+    });
+
+    this.container.querySelector('#tb-orient')?.addEventListener('click', () => {
+      this.mobileOrientationPref = this.mobileOrientationPref === 'landscape' ? 'portrait' : 'landscape';
+      setPreferredScreenOrientation(this.mobileOrientationPref, { fromUserGesture: true });
+      this.render();
+    });
+
     this.container.querySelector('#tb-layout-btn')?.addEventListener('click', () => {
       this.lobbyPrefs.tableUiLayout = this.lobbyPrefs.tableUiLayout === 'sidebar' ? 'overlay' : 'sidebar';
       this.lobbyPrefs.tableUiLayoutExplicit = true;
@@ -3017,9 +3351,27 @@ export class McrTableViewController {
         this.audioMixerOpen = open;
       },
       onAudioChanged: () => {
-        const muteBtn = this.container.querySelector<HTMLButtonElement>('#tb-mute');
-        if (muteBtn) muteBtn.textContent = playAudio.isAllMuted() ? '음소거' : '소리 켜짐';
+        this.render();
       },
+    });
+
+    this.container.querySelector('#pop-open-yaku')?.addEventListener('click', () => {
+      this.showThemePopover = false;
+      openYakuGuideModal();
+    });
+    this.container.querySelector('#pop-toggle-fs')?.addEventListener('click', () => {
+      this.showThemePopover = false;
+      void toggleAppFullscreen().then(() => this.render());
+    });
+    this.container.querySelector('#pop-open-feedback')?.addEventListener('click', () => {
+      this.showThemePopover = false;
+      openFeedbackModal({
+        currentView: snap.sessionKind === 'remote_ws' ? 'online_table' : 'ai_table',
+        extraMeta: {
+          국: `${snap.roundIndex + 1}/${snap.totalRounds}`,
+          시점: this.appearancePrefs.mode.toUpperCase(),
+        },
+      });
     });
 
     this.container.querySelector<HTMLInputElement>('#pop-dealin')?.addEventListener('change', (e) => {
@@ -3135,6 +3487,19 @@ export class McrTableViewController {
 
     // Exact 6-option left convenience slide-out dock
     this.container.querySelector('#dock-auto-sort')?.addEventListener('click', () => {
+      const animateSortBack = !this.lobbyPrefs.autoSort;
+      if (animateSortBack) {
+        const cap = this.captureSelfHandRects();
+        if (cap.rects.size > 0) {
+          this.pendingSelfHandFlip = {
+            before: cap.rects,
+            drawnKey: null,
+            durationMs: 340,
+            staggerMs: 12,
+            liftArc: true,
+          };
+        }
+      }
       this.lobbyPrefs.autoSort = !this.lobbyPrefs.autoSort;
       saveLobbyPrefs(this.lobbyPrefs);
       this.render();
@@ -3206,7 +3571,7 @@ export class McrTableViewController {
       }
     };
 
-    const executeHandDiscard = (tid: number) => {
+    const executeHandDiscard = (tid: number, sourceEl?: HTMLElement | null) => {
       const autoHu = this.getAutoHuAction(snap);
       if (autoHu) {
         void this.dispatchHumanAction(autoHu);
@@ -3215,7 +3580,7 @@ export class McrTableViewController {
       if (!canDiscard) return;
       this.selectedTileIdx = null;
       this.hoveredTileId = null;
-      void this.dispatchHumanAction({ type: 'discard', tile: tid });
+      void this.dispatchHumanAction({ type: 'discard', tile: tid }, { sourceEl });
     };
 
     if (handStrip) {
@@ -3423,7 +3788,7 @@ export class McrTableViewController {
             if (!cancelled && canClick && lastDy <= DISCARD_COMMIT_Y) {
               btn.classList.remove('is-dragging');
               btn.style.transform = '';
-              executeHandDiscard(tid);
+              executeHandDiscard(tid, btn);
             } else {
               btn.classList.remove('is-dragging');
               btn.classList.add('is-drag-snapback');
@@ -3440,16 +3805,31 @@ export class McrTableViewController {
               targetReorderIdx !== reorderStartIdx &&
               reorderStartIdx <= maxReorderIdx &&
               targetReorderIdx <= maxReorderIdx;
-            btn.classList.remove('is-dragging');
-            clearSiblingShifts();
-            btn.style.transform = '';
             if (didMove) {
+              const cap = this.captureSelfHandRects();
+              const movedKey = btn.getAttribute('data-hand-key');
+              btn.classList.remove('is-dragging');
+              clearSiblingShifts();
+              btn.style.transform = '';
               const [moved] = this.manualHand.splice(reorderStartIdx, 1);
               this.manualHand.splice(targetReorderIdx, 0, moved);
               this.selectedTileIdx = null;
+              if (cap.rects.size > 0) {
+                this.pendingSelfHandFlip = {
+                  before: cap.rects,
+                  drawnKey: null,
+                  movedKey,
+                  durationMs: 250,
+                  liftArc: false,
+                  staggerMs: 0,
+                };
+              }
               playAudio.playDraw();
               this.render();
             } else {
+              btn.classList.remove('is-dragging');
+              clearSiblingShifts();
+              btn.style.transform = '';
               btn.classList.add('is-drag-snapback');
               setTimeout(() => btn.classList.remove('is-drag-snapback'), 220);
             }
@@ -3477,7 +3857,7 @@ export class McrTableViewController {
       btn.addEventListener('click', () => {
         if (performance.now() < this.suppressHandClickUntil || !canClick) return;
         if (this.lobbyPrefs.oneClickDiscard || this.selectedTileIdx === hidx) {
-          executeHandDiscard(tid);
+          executeHandDiscard(tid, btn);
         } else {
           this.selectedTileIdx = hidx;
           this.hoveredTileId = tid;
@@ -3488,7 +3868,7 @@ export class McrTableViewController {
 
       btn.addEventListener('dblclick', () => {
         if (performance.now() < this.suppressHandClickUntil || !canClick) return;
-        executeHandDiscard(tid);
+        executeHandDiscard(tid, btn);
       });
     });
 
@@ -3909,12 +4289,15 @@ export class McrTableViewController {
     if (this.activeStampTimer) clearTimeout(this.activeStampTimer);
     if (this.callShoutTimer) clearTimeout(this.callShoutTimer);
     if (this.afterFeedbackTimer) clearTimeout(this.afterFeedbackTimer);
+    if (this.handBeamClearTimer) clearTimeout(this.handBeamClearTimer);
     if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
     if (this.ronLandingTimer) clearTimeout(this.ronLandingTimer);
     if (this.pendingNoCallFallbackTimer) clearTimeout(this.pendingNoCallFallbackTimer);
     if (this.rankFirstSlamTimer) clearTimeout(this.rankFirstSlamTimer);
     this.afterPortalHost?.remove();
     this.afterPortalHost = null;
+    this.handBeamPortalHost?.remove();
+    this.handBeamPortalHost = null;
     this.fxPortalHost?.remove();
     this.fxPortalHost = null;
     this.clearPhaseTimers();
