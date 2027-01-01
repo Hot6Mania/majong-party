@@ -15712,10 +15712,21 @@ html[data-theme='light'] .mdm-caveat strong {
   justify-content: center;
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: 6px;
   background: #5865f2;
-  color: #fff;
+  color: #ffffff !important;
   flex-shrink: 0;
+}
+.mp-set-discord-ico svg {
+  color: #ffffff !important;
+  fill: #ffffff !important;
+}
+.mp-set-acct-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 2px;
 }
 .mp-set-login-stack {
   display: flex;
@@ -25934,10 +25945,13 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
 }
 .ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .mp-set-copy span,
 .ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .mp-set-res-lbl,
-.ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .mp-set-linked-left span,
+.ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .mp-set-linked-left > div span,
 .ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .mp-set-metric span,
 .ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .mp-sub {
   color: #4b6182 !important;
+}
+.ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .mp-set-discord-ico {
+  color: #ffffff !important;
 }
 .ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .mp-set-row,
 .ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .mp-set-acct-box,
@@ -25947,6 +25961,14 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   background: #ffffff !important;
   border: 1px solid #d4e3f3 !important;
   color: #182742 !important;
+}
+.ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .mp-set-acct-box {
+  padding: 16px 18px !important;
+  gap: 12px;
+}
+.ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .mp-set-linked-row {
+  background: #f8fbff !important;
+  padding: 12px 14px !important;
 }
 .ol-shell.is-modern-ui .mp-seg-group {
   background: #eaf3fe;
@@ -25967,6 +25989,18 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   background: #ffffff !important;
   border-color: #d4e3f3 !important;
   color: #182742 !important;
+}
+.ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .pr-appearance-block {
+  border: 1px solid #d4e3f3 !important;
+  border-radius: 2px;
+  padding: 10px 16px 12px !important;
+}
+.ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .pr-play-theme-row {
+  padding: 9px 0;
+  border-bottom-color: #e2edf8;
+}
+.ol-shell.is-modern-ui .mp-settings-shell.is-online-embedded .pr-3d-mode-row {
+  margin-top: 8px;
 }
 
 /* Profile Settings (`프로필 설정` tab inside Profile Scene) */
