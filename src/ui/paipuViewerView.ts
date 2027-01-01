@@ -130,6 +130,7 @@ export class PaipuViewerController {
   private showWallOpen = false; // `패산` 모달 오버레이
   private showAllHands = false; // 손패 표시 (다른 사람 손패 전부 표시) — 기본 끔
   private showDealInTiles = false; // 방총패 표시 — 기본 끔
+  private showSeatPlates = false; // 탁자 위 플레이어 표시 (이름표) — 패보에서는 손패 가림 방지를 위해 기본 숨김
   private showNicknames = true; // 닉네임 표시 — 기본 켜짐
   private showRoundPicker = false;
   private focusPlayerIdx: number;
@@ -208,6 +209,7 @@ export class PaipuViewerController {
       this.fxEnabled = localStorage.getItem('mahjong_party_paipu_fx_v2') === '1';
       this.showAllHands = localStorage.getItem('mahjong_party_paipu_hands_v1') === '1';
       this.showDealInTiles = localStorage.getItem('mahjong_party_paipu_dealin_v1') === '1';
+      this.showSeatPlates = localStorage.getItem('mahjong_party_paipu_plates_v1') === '1';
       this.showNicknames = localStorage.getItem('mahjong_party_paipu_nicks_v1') !== '0';
       const isMobInit = this.isMobileViewport();
       this.dockExpanded = isMobInit ? false : localStorage.getItem('mahjong_party_paipu_dock_exp_v1') === '1';
@@ -475,8 +477,9 @@ export class PaipuViewerController {
 
     if (kind === 'discard') {
       playAudio.playDiscard();
-      if (actSeat.river.length > 0 && act.tile !== undefined) {
-        this.renderer3d?.triggerDiscardFlight(rel, actSeat.river.length - 1, act.tile);
+      const visRiverLen = actSeat.river.filter((r) => !r.claimed).length;
+      if (visRiverLen > 0 && act.tile !== undefined) {
+        this.renderer3d?.triggerDiscardFlight(rel, visRiverLen - 1, act.tile);
       }
     } else if (kind === 'flower') {
       playAudio.playActionVoice(actSeat.voiceId, 'flower');
@@ -509,7 +512,9 @@ export class PaipuViewerController {
       const loserRel =
         loserSeatAbs !== undefined ? ((loserSeatAbs - snap.viewerSeat) % 4 + 4) % 4 : undefined;
       const loserRiverIdx =
-        loserSeatAbs !== undefined ? Math.max(0, snap.seats[loserSeatAbs].river.length - 1) : undefined;
+        loserSeatAbs !== undefined
+          ? Math.max(0, snap.seats[loserSeatAbs].river.filter((r) => !r.claimed).length - 1)
+          : undefined;
       const winnerHandLen = settle?.revealedHands?.[act.seat]?.length ?? actSeat.concealedCount;
       this.renderer3d?.triggerHoraFx(kind, rel, {
         loserSeatRel: loserRel,
@@ -1286,7 +1291,10 @@ export class PaipuViewerController {
         <button type="button" class="dock-btn ${this.fxEnabled ? 'is-on' : ''}" id="rv-dock-fx" title="타패 · 보화 · 후로 · 화료 연출 재생">
           <span class="dk-k">연</span><span class="dk-l">연출 재생</span>
         </button>
-        <button type="button" class="dock-btn ${this.showNicknames ? 'is-on' : ''}" id="rv-dock-nicks" title="탁자 이름표에 닉네임 표시 (이름표 클릭 시 시점 전환)">
+        <button type="button" class="dock-btn ${this.showSeatPlates ? 'is-on' : ''}" id="rv-dock-plates" title="탁자 위 상대 플레이어 이름표 표시/숨김 (패보 기본 숨김)">
+          <span class="dk-k">명</span><span class="dk-l">플레이어 표시</span>
+        </button>
+        <button type="button" class="dock-btn ${this.showNicknames ? 'is-on' : ''}" id="rv-dock-nicks" title="닉네임 표시 (끄면 방위명만 표시)">
           <span class="dk-k">닉</span><span class="dk-l">닉네임 표시</span>
         </button>
         <button type="button" class="dock-btn ${this.showWallOpen ? 'is-on' : ''}" id="rv-dock-wall" title="남은 패산 · 향후 쯔모 · 끝단 보충 보기">
@@ -2264,8 +2272,9 @@ export class PaipuViewerController {
     const stageLook = computeStageAppearanceStyling(this.appearancePrefs, is3d, darkTheme);
     const roundLabelKo = `${['동', '남', '서', '북'][round.roundWind]} ${round.roundNumber}국`;
 
-    const oppHudHtml = is3d
-      ? [
+    const oppHudHtml =
+      is3d && this.showSeatPlates
+        ? [
           { rel: 2, cls: 'hud-top' },
           { rel: 3, cls: 'hud-left' },
           { rel: 1, cls: 'hud-right' },
@@ -2406,6 +2415,7 @@ export class PaipuViewerController {
                       showTsumogiri: true,
                       revealAllHands: this.showAllHands,
                       showNicknames: this.showNicknames,
+                      hideSeatPlates: !this.showSeatPlates,
                       clickableSeatPlates: true,
                       outerStyleAttr: stageLook.outerStyleAttr,
                     })
@@ -2645,6 +2655,11 @@ export class PaipuViewerController {
     this.container.querySelector('#rv-dock-fx')?.addEventListener('click', () => {
       this.fxEnabled = !this.fxEnabled;
       try { localStorage.setItem('mahjong_party_paipu_fx_v2', this.fxEnabled ? '1' : '0'); } catch { /* ignore */ }
+      this.render();
+    });
+    this.container.querySelector('#rv-dock-plates')?.addEventListener('click', () => {
+      this.showSeatPlates = !this.showSeatPlates;
+      try { localStorage.setItem('mahjong_party_paipu_plates_v1', this.showSeatPlates ? '1' : '0'); } catch { /* ignore */ }
       this.render();
     });
     this.container.querySelector('#rv-dock-nicks')?.addEventListener('click', () => {

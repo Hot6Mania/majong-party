@@ -60,6 +60,7 @@ export interface Board2DRenderOptions {
   highlightTileId?: number | null;
   revealAllHands?: boolean;
   showNicknames?: boolean;
+  hideSeatPlates?: boolean;
   clickableSeatPlates?: boolean;
   outerStyleAttr?: string;
   initialScale?: string;
@@ -529,7 +530,9 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
 
   const showNicknames = opts.showNicknames !== false;
   const clickablePlates = Boolean(opts.clickableSeatPlates);
-  const seatPlatesHtml = seatSlots
+  const seatPlatesHtml = opts.hideSeatPlates
+    ? ''
+    : seatSlots
     .map(({ abs, dir, isSelf }) => {
       const st = snap.seats[abs];
       const isThinking = snap.aiThinkingSeat === abs;

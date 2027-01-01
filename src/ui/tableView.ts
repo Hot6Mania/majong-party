@@ -384,8 +384,9 @@ export class McrTableViewController {
         const kind = snap.lastActionLabel.kind;
         if (kind === 'discard') {
           playAudio.playDiscard();
-          if (actSeat.river.length > 0 && snap.lastActionLabel.tile !== undefined) {
-            this.renderer3d?.triggerDiscardFlight(rel, actSeat.river.length - 1, snap.lastActionLabel.tile);
+          const visRiverLen = actSeat.river.filter((r) => !r.claimed).length;
+          if (visRiverLen > 0 && snap.lastActionLabel.tile !== undefined) {
+            this.renderer3d?.triggerDiscardFlight(rel, visRiverLen - 1, snap.lastActionLabel.tile);
           }
         } else if (kind === 'flower') {
           playAudio.playActionVoice(actSeat.voiceId, 'flower');
@@ -428,7 +429,9 @@ export class McrTableViewController {
           const loserRel =
             loserSeatAbs !== undefined ? ((loserSeatAbs - snap.viewerSeat) % 4 + 4) % 4 : undefined;
           const loserRiverIdx =
-            loserSeatAbs !== undefined ? Math.max(0, snap.seats[loserSeatAbs].river.length - 1) : undefined;
+            loserSeatAbs !== undefined
+              ? Math.max(0, snap.seats[loserSeatAbs].river.filter((r) => !r.claimed).length - 1)
+              : undefined;
           const winnerHandLen = settle?.revealedHands?.[actSeatIdx]?.length ?? actSeat.concealedCount;
 
           this.renderer3d?.triggerHoraFx(kind, rel, {

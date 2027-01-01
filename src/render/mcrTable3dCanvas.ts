@@ -1203,6 +1203,8 @@ function drawRiverForSeat(
   } | null,
 ): void {
   if (!st.river.length) return;
+  const vis = st.river.filter((rv) => !rv.claimed);
+  if (!vis.length) return;
   const rotQ = dir === 'bottom' ? 0 : dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
   const isVertWorld = dir === 'bottom' || dir === 'top';
 
@@ -1212,24 +1214,22 @@ function drawRiverForSeat(
     y: number;
     tile: number;
     tsumogiri: boolean;
-    claimed: boolean;
     isLast: boolean;
     isRonTile: boolean;
   }> = [];
-  for (let i = 0; i < st.river.length; i++) {
-    const rv = st.river[i];
+  for (let i = 0; i < vis.length; i++) {
+    const rv = vis[i];
     const wPos = getRiverTileWorldPos(dir, i);
     const isRonTile = Boolean(
-      ronGhostInfo && ronGhostInfo.loserSeat === st.seat && i === st.river.length - 1,
+      ronGhostInfo && ronGhostInfo.loserSeat === st.seat && i === vis.length - 1,
     );
-    const isLast = snap.lastDiscarder === st.seat && i === st.river.length - 1 && !rv.claimed;
+    const isLast = snap.lastDiscarder === st.seat && i === vis.length - 1;
     items.push({
       idx: i,
       x: wPos.x,
       y: wPos.y,
       tile: rv.tile,
       tsumogiri: Boolean(rv.tsumogiri),
-      claimed: Boolean(rv.claimed),
       isLast,
       isRonTile,
     });
@@ -1269,7 +1269,7 @@ function drawRiverForSeat(
       tz: 18,
       code: tileIdToCode(it.tile),
       rotQuarter: rotQ,
-      dim: !it.isRonTile && ((showTsumogiri && it.tsumogiri) || it.claimed),
+      dim: !it.isRonTile && showTsumogiri && it.tsumogiri,
       highlight: it.isRonTile ? 'win' : isSame ? 'same' : it.isLast ? 'last' : 'none',
       jitterDeg: it.isRonTile ? 0 : (((it.idx * 7) % 5) - 2) * 0.28,
     });
@@ -2062,18 +2062,19 @@ export class McrTable3DRenderer {
     const cssH = Math.max(220, rect.height || this.canvas.clientHeight || 560);
     const cam = createCamera(cssW, cssH);
     const b = computeCameraBasis(cam);
-    // Position plates cleanly in the 3 safe outer corners outside opponent hands & open melds:
-    //  - top (대면): top-right wood rim (melds extend toward top-left)
-    //  - left (상가): top-left wood rim (melds extend toward bottom-left)
-    //  - right (하가): bottom-right wood rim (melds extend toward top-right)
-    const pTop = projectWithBasis(b, 210, -310, 22);
-    const pLeft = projectWithBasis(b, -385, -210, 22);
-    const pRight = projectWithBasis(b, 385, 200, 22);
+    // Position plates cleanly in the 3 wide empty margins OUTSIDE the perspective trapezoid
+    // so they NEVER cover any opponent concealed/revealed hand tile or open meld block:
+    //  - top (대면): centered cleanly ABOVE the far top rail (`wy = -415`)
+    //  - left (상가): outer upper-left margin (`sx = 10px`, where trapezoid narrows)
+    //  - right (하가): outer upper-right margin (`sx = cssW - 10px`, clear of hand & bottom toolbar)
+    const pTop = projectWithBasis(b, 0, -415, 16);
+    const pLeft = projectWithBasis(b, -470, -295, 16);
+    const pRight = projectWithBasis(b, 470, -295, 16);
     const pSelf = projectWithBasis(b, -215, 226, 12);
     return {
-      top: { x: Math.max(130, Math.min(cssW - 86, pTop.sx)), y: Math.max(16, Math.min(cssH * 0.16, pTop.sy)) },
-      left: { x: Math.max(8, Math.min(cssW * 0.24, pLeft.sx)), y: Math.max(42, Math.min(cssH * 0.34, pLeft.sy)) },
-      right: { x: Math.max(cssW * 0.76, Math.min(cssW - 8, pRight.sx)), y: Math.max(cssH * 0.56, Math.min(cssH - 26, pRight.sy)) },
+      top: { x: Math.round(cssW * 0.5), y: Math.max(16, Math.min(24, Math.round(pTop.sy))) },
+      left: { x: 10, y: Math.max(20, Math.min(Math.round(cssH * 0.16), Math.round(pLeft.sy))) },
+      right: { x: Math.max(160, cssW - 10), y: Math.max(20, Math.min(Math.round(cssH * 0.16), Math.round(pRight.sy))) },
       self: { x: Math.max(60, Math.min(cssW * 0.44, pSelf.sx)), y: Math.max(cssH * 0.56, Math.min(cssH - 18, pSelf.sy)) },
     };
   }
@@ -2573,8 +2574,9 @@ export class McrTable3DRenderer {
       : null;
 
     const drawRiverMaybeSkip = (st: SeatSnapshot, dir: SeatDir) => {
-      if (activeFlight && activeFlight.dir === dir && st.river.length - 1 === activeFlight.riverIdx) {
-        const trimmed: SeatSnapshot = { ...st, river: st.river.slice(0, -1) };
+      const visibleRiver = st.river.filter((rv) => !rv.claimed);
+      if (activeFlight && activeFlight.dir === dir && visibleRiver.length - 1 === activeFlight.riverIdx) {
+        const trimmed: SeatSnapshot = { ...st, river: visibleRiver.slice(0, -1) };
         drawRiverForSeat(ctx, cam, b, this.backTheme, snap, trimmed, dir, tsumoDim, hi, ronGhostInfo);
       } else {
         drawRiverForSeat(ctx, cam, b, this.backTheme, snap, st, dir, tsumoDim, hi, ronGhostInfo);
