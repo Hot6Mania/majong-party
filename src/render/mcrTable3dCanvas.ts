@@ -1247,9 +1247,12 @@ function orderRevealedHandWithWinTile(
 function getWinningHandTileWorldPos(dir: SeatDir, handLen: number): { x: number; y: number } {
   const count = Math.max(1, handLen);
   if (dir === 'bottom') {
-    // Viewer's left-anchored self hand sits immediately over the bottom felt; align with drawn/winning tile
-    const lx = Math.min(206, Math.max(-175, -210 + (count - 1) * 32 + 18));
-    return seatToWorld('bottom', lx, 316);
+    // Centered on the south 3D felt so the slammed winning tile aligns 1:1 with the 3D floor revealed hand!
+    const step = 31.2;
+    const totalW = (count - 1) * step + 14;
+    const leftAnchor = -totalW * 0.5;
+    const lx = leftAnchor + (count - 1) * step + 14;
+    return seatToWorld('bottom', lx, 278);
   }
   const step = 29.2;
   const leftAnchor = -242 + step * 0.5;
@@ -1902,50 +1905,80 @@ function drawHandForSeat(
   st: SeatSnapshot,
   dir: SeatDir,
   hideWinnerTile = false,
+  handReveal?: { dir: SeatDir; elapsedMs: number; delayMs: number; tileStaggerMs: number; flipDurMs: number } | null,
 ): void {
-  if (dir === 'bottom') return; // Self hand is rendered as crisp interactive foreground tiles!
-  const step = 29.2;
-  const leftAnchor = -242 + step * 0.5;
-  // Opponent hands are populated ONLY when revealed (round_end / match_end / paipu '손패 표시' ON)
-  const revealed = st.hand !== null;
-  const ly = revealed ? 312 : 310;
+  const isWinner = snap.settlement?.kind === 'hu' && snap.settlement.winnerSeat === st.seat;
+  // Self hand stays as interactive 2D foreground tiles during normal play,
+  // EXCEPT when self wins (`Hu`): lay the winning hand face-up onto the 3D tabletop floor (`도패`)!
+  if (dir === 'bottom' && !isWinner) return;
 
-  if (revealed && st.hand) {
-    const rotQ = dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
-    const isVert = dir === 'top';
-    const isWinner = snap.settlement?.kind === 'hu' && snap.settlement.winnerSeat === st.seat;
+  const isBottomWin = dir === 'bottom' && isWinner;
+  const step = isBottomWin ? 31.2 : 29.2;
+  // Opponent hands are populated ONLY when revealed (round_end / match_end / paipu '손패 표시' ON)
+  const revealed = isBottomWin || st.hand !== null;
+  const ly = isBottomWin ? 278 : revealed ? 312 : 310;
+
+  if (revealed && (st.hand || isBottomWin)) {
+    const rotQ = dir === 'bottom' ? 0 : dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
+    const isVert = dir === 'top' || dir === 'bottom';
     const winnerFullHand =
       isWinner && snap.settlement?.revealedHands?.[st.seat]?.length
         ? snap.settlement.revealedHands[st.seat]
-        : st.hand;
+        : (st.hand ?? []);
     const ordered = isWinner
       ? orderRevealedHandWithWinTile(winnerFullHand, snap.settlement?.winningTile)
-      : { tiles: st.hand, winIdx: -1 };
+      : { tiles: st.hand ?? [], winIdx: -1 };
+    const totalW = (Math.max(1, ordered.tiles.length) - 1) * step + (ordered.winIdx >= 0 ? 14 : 0);
+    const leftAnchor = isBottomWin ? -totalW * 0.5 : -242 + step * 0.5;
+    const isAnimatingReveal = Boolean(handReveal && handReveal.dir === dir);
+
     const items = ordered.tiles
       .map((t, i) => {
         const isWin = i === ordered.winIdx;
-        const lx = leftAnchor + i * step + (isWin ? 12 : 0);
+        const lx = leftAnchor + i * step + (isWin ? (isBottomWin ? 14 : 12) : 0);
         const w = seatToWorld(dir, lx, ly);
-        return { x: w.x, y: w.y, tile: t, isWin };
+        return { x: w.x, y: w.y, tile: t, isWin, idx: i };
       })
       .filter((it) => !(hideWinnerTile && it.isWin));
     items.sort((a, c) => (Math.abs(a.y - c.y) > 4 ? a.y - c.y : Math.abs(c.x) - Math.abs(a.x)));
+
     for (const it of items) {
+      let zLift = it.isWin ? 2 : 0;
+      let jitterDeg = 0;
+
+      if (isAnimatingReveal && handReveal && !it.isWin) {
+        const tileStart = handReveal.delayMs + it.idx * handReveal.tileStaggerMs;
+        const localE = handReveal.elapsedMs - tileStart;
+        if (localE < 0) {
+          if (dir !== 'bottom') {
+            drawStandingOpponentTile3D(ctx, cam, b, backPal, dir, it.x, it.y);
+          }
+          continue;
+        }
+        const p = Math.min(1, localE / Math.max(1, handReveal.flipDurMs));
+        const ease = 1 - Math.pow(1 - p, 2.8);
+        zLift = (1 - ease) * 18;
+        jitterDeg = (1 - ease) * (it.idx % 2 === 0 ? -6 : 6);
+      }
+
       drawLaidTile3D(ctx, cam, b, backPal, {
         cx: it.x,
         cy: it.y,
-        zBase: it.isWin ? 2 : 0,
-        wx: isVert ? 28.2 : 39.5,
-        wy: isVert ? 39.5 : 28.2,
+        zBase: zLift,
+        wx: isVert ? (isBottomWin ? 30.2 : 28.2) : 39.5,
+        wy: isVert ? (isBottomWin ? 41.5 : 39.5) : 28.2,
         tz: 18,
         code: tileIdToCode(it.tile),
         rotQuarter: rotQ,
         highlight: it.isWin ? 'win' : 'none',
+        jitterDeg,
       });
     }
     return;
   }
 
+  if (dir === 'bottom') return;
+  const leftAnchor = -242 + step * 0.5;
   const slots: Array<{ x: number; y: number }> = [];
   for (let i = 0; i < st.concealedCount; i++) {
     const isDr = st.hasDrawn && i === st.concealedCount - 1;
@@ -2227,6 +2260,22 @@ export class McrTable3DRenderer {
     flightDurationMs: number;
     landRingFired: boolean;
   } | null = null;
+  private tsumoSlamAnim: {
+    dir: SeatDir;
+    x: number;
+    y: number;
+    tile: number;
+    startedAt: number;
+    durationMs: number;
+    impactFired: boolean;
+  } | null = null;
+  private handRevealAnim: {
+    dir: SeatDir;
+    startedAt: number;
+    delayMs: number;
+    tileStaggerMs: number;
+    flipDurMs: number;
+  } | null = null;
   private ghostScratchCanvas: HTMLCanvasElement | null = null;
   private ankanRevealAnim: { startedAt: number; durationMs: number } | null = null;
   private flightAnim: {
@@ -2333,6 +2382,8 @@ export class McrTable3DRenderer {
     let origin = winTargetPos;
     let ronWinTarget: { dir: SeatDir; riverIdx: number } | undefined;
     this.ronClaimFlight = null;
+    this.tsumoSlamAnim = null;
+    const nowMs = performance.now();
 
     if (kind === 'ron' && opts?.loserSeatRel !== undefined) {
       const loserDir = dirs[((opts.loserSeatRel % 4) + 4) % 4];
@@ -2354,39 +2405,48 @@ export class McrTable3DRenderer {
           toX: winTargetPos.x,
           toY: winTargetPos.y,
           tile: opts.winningTile,
-          startedAt: performance.now(),
+          startedAt: nowMs,
           takeoffDelayMs: 240,
-          flightDurationMs: 370,
+          flightDurationMs: 380,
           landRingFired: false,
         };
       }
-    }
-
-    if (kind === 'tsumo' && winDir === 'bottom' && opts?.selfWinTileClientX !== undefined) {
-      const rect = this.canvas.getBoundingClientRect();
-      if (rect.width > 100 && rect.height > 100) {
-        const targetSx = opts.selfWinTileClientX - rect.left;
-        const cam0 = createCamera(rect.width, rect.height);
-        const b0 = computeCameraBasis(cam0);
-        let lo = -335;
-        let hi = 335;
-        for (let i = 0; i < 14; i++) {
-          const mid = (lo + hi) * 0.5;
-          if (projectWithBasis(b0, mid, 312, 6).sx < targetSx) lo = mid;
-          else hi = mid;
-        }
-        origin = { x: (lo + hi) * 0.5, y: 312 };
+      this.handRevealAnim = {
+        dir: winDir,
+        startedAt: nowMs,
+        delayMs: 630,
+        tileStaggerMs: 26,
+        flipDurMs: 165,
+      };
+    } else {
+      // Physical 3D Tsumo winning-tile high-drop SLAM ("쾅!!") right onto the 3D tabletop floor!
+      if (opts?.winningTile !== undefined && opts.winningTile >= 0) {
+        this.tsumoSlamAnim = {
+          dir: winDir,
+          x: winTargetPos.x,
+          y: winTargetPos.y,
+          tile: opts.winningTile,
+          startedAt: nowMs,
+          durationMs: 350,
+          impactFired: false,
+        };
       }
+      this.handRevealAnim = {
+        dir: winDir,
+        startedAt: nowMs,
+        delayMs: 340,
+        tileStaggerMs: 26,
+        flipDurMs: 165,
+      };
     }
 
-    const nowMs = performance.now();
-    this.impactShakeAt = nowMs;
+    this.impactShakeAt = kind === 'ron' ? nowMs : 0;
     this.horaFx = {
       kind,
       ox: origin.x,
       oy: origin.y,
       startedAt: nowMs,
-      durationMs: 1680,
+      durationMs: 2100,
       ronWinTarget,
     };
     this.scheduleFrame();
@@ -2985,12 +3045,13 @@ export class McrTable3DRenderer {
     if (ronFlight && ronElapsed >= ronTotalMs) {
       if (!ronFlight.landRingFired) {
         ronFlight.landRingFired = true;
+        this.impactShakeAt = now;
         this.slamRing = {
           x: ronFlight.toX,
           y: ronFlight.toY,
           color: '251, 191, 36',
           startedAt: now,
-          durationMs: 620,
+          durationMs: 740,
         };
       }
       if (ronElapsed > ronTotalMs + 140) {
@@ -2998,6 +3059,52 @@ export class McrTable3DRenderer {
       }
     }
     if (ronStillPending) keepAnimating = true;
+
+    const tsumoSlam = this.tsumoSlamAnim;
+    const tsumoElapsed = tsumoSlam ? now - tsumoSlam.startedAt : 0;
+    const tsumoInAir = Boolean(tsumoSlam && tsumoElapsed < tsumoSlam.durationMs);
+    if (tsumoSlam) {
+      if (tsumoElapsed >= tsumoSlam.durationMs * 0.9 && !tsumoSlam.impactFired) {
+        tsumoSlam.impactFired = true;
+        this.impactShakeAt = now;
+        this.slamRing = {
+          x: tsumoSlam.x,
+          y: tsumoSlam.y,
+          color: '56, 189, 248',
+          startedAt: now,
+          durationMs: 760,
+        };
+      }
+      if (tsumoElapsed > tsumoSlam.durationMs + 160) {
+        this.tsumoSlamAnim = null;
+      } else {
+        keepAnimating = true;
+      }
+    }
+
+    let activeHandReveal: {
+      dir: SeatDir;
+      elapsedMs: number;
+      delayMs: number;
+      tileStaggerMs: number;
+      flipDurMs: number;
+    } | null = null;
+    if (this.handRevealAnim) {
+      const revElapsed = now - this.handRevealAnim.startedAt;
+      const revTotal = this.handRevealAnim.delayMs + 14 * this.handRevealAnim.tileStaggerMs + this.handRevealAnim.flipDurMs + 80;
+      if (revElapsed < revTotal) {
+        keepAnimating = true;
+        activeHandReveal = {
+          dir: this.handRevealAnim.dir,
+          elapsedMs: revElapsed,
+          delayMs: this.handRevealAnim.delayMs,
+          tileStaggerMs: this.handRevealAnim.tileStaggerMs,
+          flipDurMs: this.handRevealAnim.flipDurMs,
+        };
+      } else {
+        this.handRevealAnim = null;
+      }
+    }
 
     // Determine whether the loser's discarded winning tile should render as a clean offscreen-composited ghost
     const isRonSettlement = Boolean(
@@ -3105,12 +3212,17 @@ export class McrTable3DRenderer {
       }
     };
 
-    const hideWinDir = ronStillPending && ronFlight ? ronFlight.toDir : null;
-    drawHandForSeat(ctx, cam, b, this.backTheme, snap, top, 'top', hideWinDir === 'top');
+    const hideWinDir =
+      ronStillPending && ronFlight
+        ? ronFlight.toDir
+        : tsumoInAir && tsumoSlam
+          ? tsumoSlam.dir
+          : null;
+    drawHandForSeat(ctx, cam, b, this.backTheme, snap, top, 'top', hideWinDir === 'top', activeHandReveal);
     drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, top, 'top', hi, ankanRevealElapsed);
     drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, right, 'right', hi, ankanRevealElapsed);
-    drawHandForSeat(ctx, cam, b, this.backTheme, snap, left, 'left', hideWinDir === 'left');
-    drawHandForSeat(ctx, cam, b, this.backTheme, snap, right, 'right', hideWinDir === 'right');
+    drawHandForSeat(ctx, cam, b, this.backTheme, snap, left, 'left', hideWinDir === 'left', activeHandReveal);
+    drawHandForSeat(ctx, cam, b, this.backTheme, snap, right, 'right', hideWinDir === 'right', activeHandReveal);
 
     drawRiverMaybeSkip(top, 'top');
     drawFlowersMaybeSkip(top, 'top');
@@ -3125,6 +3237,8 @@ export class McrTable3DRenderer {
     drawFlowersMaybeSkip(bottom, 'bottom');
     drawRiverMaybeSkip(bottom, 'bottom');
     drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, bottom, 'bottom', hi, ankanRevealElapsed);
+    // Lay down viewer's own winning hand face-up on the 3D south tabletop floor when self wins!
+    drawHandForSeat(ctx, cam, b, this.backTheme, snap, bottom, 'bottom', hideWinDir === 'bottom', activeHandReveal);
 
     // 4. 3D Curved Parabolic Discard Flight (paipu-review rigid tile arc!)
     if (activeFlight) {
@@ -3516,14 +3630,17 @@ export class McrTable3DRenderer {
       }
     }
 
-    // 7. 3D Ron Claim Flight: Winning tile physically lifts off loser's river -> arcs into winner's hand!
+    // 7. 3D Ron Claim Flight: Winning tile physically lifts off loser's river -> high arc -> steep SLAM ("쾅!") into winner's hand!
     if (ronInAir && ronFlight) {
       keepAnimating = true;
       const ft = Math.max(0, Math.min(1, (ronElapsed - ronFlight.takeoffDelayMs) / ronFlight.flightDurationMs));
-      const ease = 1 - Math.pow(1 - ft, 2.4);
+      const ease = 1 - Math.pow(1 - ft, 2.3);
       const cx = ronFlight.fromX + (ronFlight.toX - ronFlight.fromX) * ease;
       const cy = ronFlight.fromY + (ronFlight.toY - ronFlight.fromY) * ease;
-      const arcZ = 4 + Math.sin(ft * Math.PI) * 76;
+      const arcZ =
+        ft < 0.7
+          ? 6 + Math.sin((ft / 0.7) * Math.PI * 0.5) * 88
+          : 94 * Math.pow(1 - (ft - 0.7) / 0.3, 2.4);
 
       // Luminous golden-crimson arc trail behind the claimed Ron tile
       ctx.save();
@@ -3572,6 +3689,47 @@ export class McrTable3DRenderer {
         highlight: 'win',
         jitterDeg: Math.sin(ft * Math.PI) * 9,
       });
+    }
+
+    // 7b. 3D Tsumo High-Drop SLAM ("쾅!!"): Drawn winning tile hovers high then slams straight onto the 3D tabletop!
+    if (tsumoSlam) {
+      const st = Math.max(0, Math.min(1, tsumoElapsed / tsumoSlam.durationMs));
+      const rotQ = tsumoSlam.dir === 'bottom' ? 0 : tsumoSlam.dir === 'right' ? 3 : tsumoSlam.dir === 'top' ? 2 : 1;
+      const isVert = tsumoSlam.dir === 'bottom' || tsumoSlam.dir === 'top';
+      if (st < 1) {
+        const dropZ =
+          st < 0.26
+            ? 96 + Math.sin((st / 0.26) * Math.PI * 0.5) * 16
+            : 112 * Math.pow(1 - (st - 0.26) / 0.74, 2.75);
+        const tilt = (1 - st) * -10;
+        drawLaidTile3D(ctx, cam, b, this.backTheme, {
+          cx: tsumoSlam.x,
+          cy: tsumoSlam.y,
+          zBase: dropZ,
+          wx: isVert ? 32 : 42,
+          wy: isVert ? 42 : 32,
+          tz: 19,
+          code: tileIdToCode(tsumoSlam.tile),
+          rotQuarter: rotQ,
+          highlight: 'win',
+          jitterDeg: tilt,
+        });
+      } else {
+        const postP = Math.min(1, (tsumoElapsed - tsumoSlam.durationMs) / 140);
+        const pt = projectWithBasis(b, tsumoSlam.x, tsumoSlam.y, 4);
+        const flashR = 44 * pt.scale * (0.65 + postP * 1.15);
+        const alpha = (1 - postP) * 0.85;
+        ctx.save();
+        const fg = ctx.createRadialGradient(pt.sx, pt.sy, 2, pt.sx, pt.sy, flashR);
+        fg.addColorStop(0, `rgba(255, 255, 255, ${alpha.toFixed(3)})`);
+        fg.addColorStop(0.4, `rgba(125, 211, 252, ${(alpha * 0.8).toFixed(3)})`);
+        fg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(pt.sx, pt.sy, flashR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     if (keepAnimating) this.scheduleFrame();

@@ -31,6 +31,7 @@ export interface SeatSnapshot {
   isHuman: boolean;
   aiModelId?: string;
   voiceId: string;
+  avatarIconId?: string;
   score: number;
   /** Visible concealed hand ONLY for viewerSeat (or when round_end/match_end/spectator reveals hands) */
   hand: number[] | null;

@@ -44,7 +44,7 @@ import {
 } from '../storage/tableAppearance.ts';
 import { bindAudioMixerEvents, renderAudioMixerHtml } from './audioMixerUi.ts';
 import { onlineClient } from '../online/onlineClient.ts';
-import { ONLINE_STAMPS } from '../online/protocol.ts';
+import { ONLINE_STAMPS, resolveProfileIconUrl } from '../online/protocol.ts';
 import { renderRippleIcon } from '../online/rippleIcons.ts';
 import type { OnlinePlayerStatsResponse } from '../online/statsTypes.ts';
 import { getTierByCode } from '../online/tierMeta.ts';
@@ -226,6 +226,20 @@ export class McrTableViewController {
   private phaseBannerTimers: ReturnType<typeof setTimeout>[] = [];
   private settlementDelayTimer: ReturnType<typeof setTimeout> | null = null;
   private settlementDelayActive = false;
+  private settlementDelayStartedAt = 0;
+  private tempHora3dActive = false;
+  private pendingHoraFxCall: {
+    kind: 'tsumo' | 'ron';
+    rel: number;
+    opts: {
+      loserSeatRel?: number;
+      loserRiverIdx?: number;
+      isRobbingKong?: boolean;
+      winnerHandLen?: number;
+      winningTile?: number;
+      selfWinTileClientX?: number;
+    };
+  } | null = null;
   private ronLandingPending = false;
   private ronLandingTimer: ReturnType<typeof setTimeout> | null = null;
   private settleRevealedCount = 0;
@@ -354,6 +368,8 @@ export class McrTableViewController {
 
     if (snap.roundIndex !== this.lastRoundIdx) {
       this.lastRoundIdx = snap.roundIndex;
+      this.tempHora3dActive = false;
+      this.pendingHoraFxCall = null;
       // 다음 국 시작 시 후로 끄기는 자동 해제 (디폴트 OFF)
       this.lobbyPrefs.noCallForHuman = false;
       this.lastAutoHuKey = '';
@@ -476,16 +492,24 @@ export class McrTableViewController {
           const selfWinTileClientX =
             selfWinRect && selfWinRect.width > 0 ? selfWinRect.left + selfWinRect.width * 0.5 : undefined;
 
-          this.renderer3d?.triggerHoraFx(kind, rel, {
+          // Auto-switch to 3D tabletop during Hu so 2D players ALSO experience the full 3D winning-tile slam & hand reveal!
+          if (this.appearancePrefs.mode !== '3d') {
+            this.tempHora3dActive = true;
+          }
+          const horaFxOpts = {
             loserSeatRel: loserRel,
             loserRiverIdx,
             isRobbingKong: Boolean(settle?.isRobbingKong),
             winnerHandLen,
             winningTile: settle?.winningTile,
             selfWinTileClientX,
-          });
+          };
+          if (this.renderer3d && this.appearancePrefs.mode === '3d') {
+            this.renderer3d.triggerHoraFx(kind, rel, horaFxOpts);
+          } else {
+            this.pendingHoraFxCall = { kind, rel, opts: horaFxOpts };
+          }
           if (kind === 'ron') {
-            // Hold winning tile slot hidden until the stolen Ron tile lands in the tsumo slot (~610ms)
             this.ronLandingPending = true;
             if (this.ronLandingTimer) clearTimeout(this.ronLandingTimer);
             const ronRoundIdx = snap.roundIndex;
@@ -500,9 +524,14 @@ export class McrTableViewController {
                   el.classList.remove('is-ron-landing-hidden');
                   el.classList.add('is-ron-landed-pop');
                 });
-            }, 610);
+            }, 620);
           } else {
             this.ronLandingPending = false;
+            const tsumoRoundIdx = snap.roundIndex;
+            setTimeout(() => {
+              if (!this.lastSnap || this.lastSnap.roundIndex !== tsumoRoundIdx) return;
+              playAudio.playDiscard();
+            }, 340);
           }
           this.triggerCallShout('후', 'win', pos, kind);
 
@@ -513,14 +542,17 @@ export class McrTableViewController {
               if (!this.lastSnap || this.lastSnap.roundIndex !== snap.roundIndex) return;
               this.renderer3d?.triggerAnkanRevealFx();
               playAudio.playAnkanReveal();
-            }, 460);
+            }, kind === 'ron' ? 760 : 520);
           }
 
-          // Give the player a comfortable beat to perceive the winning tile, Z-axis blast, & revealed hands before modal!
+          // Rich wait beat to fully enjoy the 3D winning-tile slam ("쾅!"), domino hand reveal,
+          // and full revealed winning hand on the 3D tabletop before opening the settlement modal!
           this.settlementDelayActive = true;
+          this.settlementDelayStartedAt = performance.now();
           if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
           const settleRoundIdx = snap.roundIndex;
-          const delayMs = hasAnkan ? 2200 : 1950;
+          const baseDelayMs = kind === 'ron' ? 3500 : 3100;
+          const delayMs = hasAnkan ? baseDelayMs + 350 : baseDelayMs;
           this.settlementDelayTimer = setTimeout(() => {
             this.settlementDelayTimer = null;
             if (!this.lastSnap || this.lastSnap.roundIndex !== settleRoundIdx) return;
@@ -2769,7 +2801,7 @@ export class McrTableViewController {
       snap.viewerLegalActions.some((a) => a.type === 'discard');
 
     const audioPrefs = playAudio.getPrefs();
-    const is3d = this.appearancePrefs.mode === '3d';
+    const is3d = this.appearancePrefs.mode === '3d' || this.tempHora3dActive;
     const darkTheme = document.documentElement.dataset.theme !== 'light';
     const stageLook = computeStageAppearanceStyling(this.appearancePrefs, is3d, darkTheme);
     const aiMode = isOnline ? 'off' : this.lobbyPrefs.aiCoachMode;
@@ -2802,13 +2834,6 @@ export class McrTableViewController {
               : preAnchors.self;
       return `style="left:${Math.round(a.x)}px;top:${Math.round(a.y)}px;transform:translate(${a.tx},${a.ty})"`;
     };
-    const voicePortraitFor = (voiceId: string): string => {
-      if (voiceId === 'zundamon') return '/stamps/c0_e1.png';
-      if (voiceId === 'kasukabe_tsumugi') return '/stamps/c1_e1.png';
-      if (voiceId === 'shikoku_metan') return '/stamps/c2_e1.png';
-      if (voiceId === 'meimei_himari') return '/stamps/c0_e4.png';
-      return '/stamps/c1_e4.png';
-    };
 
     const oppHudHtml = is3d
       ? [
@@ -2833,7 +2858,7 @@ export class McrTableViewController {
             const inspectAttr = isOnline
               ? `data-inspect-seat="${abs}" title="${rel === 0 ? '클릭해 내 스탯 보기' : '클릭해 스탯·프로필·친구추가·신고'}"`
               : '';
-            const portraitUrl = voicePortraitFor(st.voiceId);
+            const portraitUrl = resolveProfileIconUrl(st.avatarIconId, st.voiceId);
             const scoreStr = st.score > 0 ? `+${st.score}` : String(st.score);
             const cornerTag = tier
               ? `<span class="p3d-corner-tag" style="background:${tier.color}">${tier.shortKo}</span>`
@@ -3097,11 +3122,12 @@ export class McrTableViewController {
               ${this.renderAfterDiscardPortalHtml()}
             </div>
 
-            <div class="mcr-self-dock ${hasDealInRow ? 'has-dealin' : ''} ${aiMode === 'always' ? 'has-ai-bars' : ''}">
+            <div class="mcr-self-dock ${hasDealInRow ? 'has-dealin' : ''} ${aiMode === 'always' ? 'has-ai-bars' : ''} ${is3d && isSelfWinner ? 'is-hora-3d-hidden' : ''}">
               ${this.renderYakuRoadmapHtml(snap)}
               ${
                 !is3d
                   ? `<div class="self-badge ${snap.currentSeat === snap.viewerSeat && snap.phase === 'turn' ? 'is-turn' : ''} ${isOnline ? 'is-clickable-plate' : ''}" ${isOnline ? `data-inspect-seat="${snap.viewerSeat}" title="클릭해 내 스탯 보기"` : ''}>
+                      <img src="${esc(resolveProfileIconUrl(selfSeat.avatarIconId, selfSeat.voiceId))}" alt="" class="self-badge-avatar" draggable="false" />
                       <span class="mcr-wind-chip">${WIND_NAMES_KO[selfSeat.seat]}가</span>
                       <strong>${esc(selfSeat.name)}</strong>
                       <span class="self-score ${selfSeat.score > 0 ? 'pos' : selfSeat.score < 0 ? 'neg' : ''}">${selfSeat.score > 0 ? `+${selfSeat.score}` : selfSeat.score}</span>
@@ -3191,6 +3217,11 @@ export class McrTableViewController {
           showTsumogiri: this.lobbyPrefs.showTsumogiri,
           highlightTileId: this.lobbyPrefs.showTenpaiAssist ? this.hoveredTileId : null,
         });
+        if (this.pendingHoraFxCall) {
+          const p = this.pendingHoraFxCall;
+          this.pendingHoraFxCall = null;
+          this.renderer3d.triggerHoraFx(p.kind, p.rel, p.opts);
+        }
         this.renderer3d.render(snap);
         this.position3DPlates();
       }
@@ -3554,6 +3585,22 @@ export class McrTableViewController {
     }
     const stageEl = this.container.querySelector<HTMLElement>('#mcr-stage');
     if (stageEl) {
+      // Tap stage after 1.4s of 3D Hora showcase to optionally open settlement modal early
+      stageEl.addEventListener('click', (e) => {
+        if (!this.settlementDelayActive) return;
+        if ((e.target as HTMLElement).closest('button, .mcr-theme-pop')) return;
+        if (performance.now() - this.settlementDelayStartedAt < 1400) return;
+        if (this.settlementDelayTimer) {
+          clearTimeout(this.settlementDelayTimer);
+          this.settlementDelayTimer = null;
+        }
+        this.settlementDelayActive = false;
+        this.render();
+        if (this.lastSnap?.settlement?.kind === 'hu') {
+          this.startSettlementYakuReveal(this.lastSnap);
+        }
+      });
+
       // Prevent accidental browser text highlighting when double-clicking stage
       stageEl.addEventListener('mousedown', (e) => {
         if (e.detail >= 2) e.preventDefault();

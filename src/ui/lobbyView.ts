@@ -6,6 +6,7 @@
 
 import { MATCH_LENGTH_LABELS, type MatchLength, type McrPlayerConfig } from '../mcr/mcrGame.ts';
 import { WIND_CHARS } from '../mcr/tiles.ts';
+import { resolveProfileIconUrl } from '../online/protocol.ts';
 import { CHARACTER_VOICES } from '../render/playAudio.ts';
 import { aiPaceToBaseDelayMs } from '../session/localMcrSession.ts';
 import type { AiPaceMode } from '../session/types.ts';
@@ -32,6 +33,7 @@ import {
   renderAppearanceControlsHtml,
 } from '../storage/tableAppearance.ts';
 import { bindAudioMixerEvents, renderAudioMixerHtml } from './audioMixerUi.ts';
+import { bindProfileIconPicker, renderProfileIconPickerHtml } from './avatarPickerUi.ts';
 import { openBenchmarkReportModal } from './benchmarkReportModal.ts';
 import { openModelDetailModal } from './modelDetailModal.ts';
 import { type ModelStatusInfo, inspectAllModelStatuses } from './modelsView.ts';
@@ -52,6 +54,7 @@ export interface LobbyMatchPrefs {
   humanStartSeat: HumanStartSeatPref;
   playerName: string;
   humanVoiceId: string;
+  humanAvatarIconId?: string;
   seatModels: [string, string, string]; // 하가, 대면, 상가 (내 위치 기준 상대 순서)
   seatVoices: [string, string, string];
   randomPickTiers: RandomPickTier[];
@@ -107,6 +110,7 @@ const DEFAULT_LOBBY_PREFS: LobbyMatchPrefs = {
   humanStartSeat: 'random', // 기본: 내 시작 자리 랜덤 (동/남/서/북 선택 가능)
   playerName: '나',
   humanVoiceId: 'zundamon',
+  humanAvatarIconId: '',
   seatModels: ['aug-bc-s0', 'kdens-s0', 'arthals-resnet20'],
   seatVoices: ['kasukabe_tsumugi', 'shikoku_metan', 'meimei_himari'],
   randomPickTiers: [...DEFAULT_RANDOM_TIERS], // 기본: 연습 봇 제외 (고급 이상 딥러닝 AI만)
@@ -499,6 +503,7 @@ export async function renderLobbyView(
       name: prefs.playerName || '나',
       isHuman: true,
       voiceId: prefs.humanVoiceId,
+      avatarIconId: prefs.humanAvatarIconId || '',
     };
     for (let rel = 0; rel < 3; rel++) {
       const pIdx = (humanSeatIdx + rel + 1) % 4;
@@ -823,7 +828,8 @@ export async function renderLobbyView(
             </div>
           </div>
           <div class="mp-hero-actions">
-            <label class="mp-hero-nick-box" title="대국 탁자 이름표에 표시되는 내 닉네임">
+            <label class="mp-hero-nick-box" title="대국 탁자 이름표에 표시되는 내 프로필 아이콘 · 닉네임">
+              <img src="${esc(resolveProfileIconUrl(prefs.humanAvatarIconId, prefs.humanVoiceId))}" alt="" class="mp-hero-avatar-mini" id="lobby-hero-avatar" draggable="false" />
               <span>내 닉네임</span>
               <input id="lobby-hero-name" class="mp-input mp-hero-nick-input" maxlength="16" placeholder="닉네임 입력" value="${esc(prefs.playerName)}" />
             </label>
@@ -887,6 +893,13 @@ export async function renderLobbyView(
                 <select id="lobby-human-voice" class="mp-select">${buildVoiceOptionsHtml(prefs.humanVoiceId)}</select>
               </label>
             </div>
+
+            ${renderProfileIconPickerHtml({
+              idPrefix: 'lobby-avatar',
+              selectedIconId: prefs.humanAvatarIconId || '',
+              voiceId: prefs.humanVoiceId,
+              compact: true,
+            })}
 
             <div class="mp-toss-assist">
               <div class="mta-head">
@@ -1220,9 +1233,19 @@ export async function renderLobbyView(
     container.querySelector<HTMLInputElement>('#lobby-hero-name')?.addEventListener('input', (e) => {
       syncNameInputs((e.target as HTMLInputElement).value, 'lobby-hero-name');
     });
+    const lobbyAvatarPicker = bindProfileIconPicker(container, 'lobby-avatar', {
+      getVoiceId: () => prefs.humanVoiceId,
+      onPick: (iconId, resolvedUrl) => {
+        prefs.humanAvatarIconId = iconId;
+        saveLobbyPrefs(prefs);
+        const heroAv = container.querySelector<HTMLImageElement>('#lobby-hero-avatar');
+        if (heroAv) heroAv.src = resolvedUrl;
+      },
+    });
     container.querySelector<HTMLSelectElement>('#lobby-human-voice')?.addEventListener('change', (e) => {
       prefs.humanVoiceId = (e.target as HTMLSelectElement).value;
       saveLobbyPrefs(prefs);
+      lobbyAvatarPicker.syncVoice(prefs.humanVoiceId);
     });
     container.querySelectorAll<HTMLButtonElement>('[data-ai-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {

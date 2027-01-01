@@ -359,10 +359,14 @@ export class OnlineClient {
     }
   }
 
-  async createGuest(nickname: string, avatarVoiceId: string): Promise<{ ok: true; user: OnlineUserProfile } | { ok: false; error: string }> {
+  async createGuest(
+    nickname: string,
+    avatarVoiceId: string,
+    avatarIconId?: string,
+  ): Promise<{ ok: true; user: OnlineUserProfile } | { ok: false; error: string }> {
     const res = await this.apiRequest<{ ok: boolean; token?: string; user?: OnlineUserProfile; error?: string }>(
       '/api/auth/guest',
-      { method: 'POST', body: { nickname, avatarVoiceId }, auth: false },
+      { method: 'POST', body: { nickname, avatarVoiceId, avatarIconId }, auth: false },
     );
     if (res.ok && res.token && res.user) {
       this.setToken(res.token);
@@ -633,6 +637,7 @@ export class OnlineClient {
   async updateProfile(partial: {
     nickname?: string;
     avatarVoiceId?: string;
+    avatarIconId?: string;
     titleId?: string;
   }): Promise<{ ok: true; user: OnlineUserProfile } | { ok: false; error: string }> {
     const res = await this.apiRequest<{ ok: boolean; user?: OnlineUserProfile; error?: string }>(

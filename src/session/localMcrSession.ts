@@ -189,6 +189,7 @@ export class LocalMcrSession implements McrGameSession {
         isHuman: p.isHuman,
         aiModelId: p.aiModelId,
         voiceId: p.voiceId,
+        avatarIconId: p.avatarIconId,
         score: e.scores[st.playerIdx],
         hand: showHand ? [...st.hand] : null,
         concealedCount: st.hand.length,

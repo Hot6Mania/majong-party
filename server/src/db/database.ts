@@ -57,6 +57,7 @@ export class OnlineDatabase {
       }
     };
     safeAlter('ALTER TABLE users ADD COLUMN total_table_points REAL NOT NULL DEFAULT 0');
+    safeAlter("ALTER TABLE users ADD COLUMN avatar_icon_id TEXT NOT NULL DEFAULT ''");
     safeAlter('ALTER TABLE match_players ADD COLUMN table_points REAL NOT NULL DEFAULT 0');
     safeAlter('ALTER TABLE tournament_entries ADD COLUMN best_mp REAL NOT NULL DEFAULT 0');
     safeAlter('ALTER TABLE tournament_entries ADD COLUMN total_mp REAL NOT NULL DEFAULT 0');

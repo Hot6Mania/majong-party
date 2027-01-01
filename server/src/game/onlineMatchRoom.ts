@@ -65,6 +65,7 @@ export interface OnlineRoomPlayerMeta {
   friendCode?: string;
   name: string;
   voiceId: string;
+  avatarIconId?: string;
   isHuman: boolean;
   aiModelId?: string;
   rating: number;
@@ -1079,6 +1080,7 @@ export class OnlineMatchRoom {
         isHuman: pMeta.isHuman,
         aiModelId: pMeta.aiModelId,
         voiceId: pMeta.voiceId,
+        avatarIconId: pMeta.avatarIconId,
         score: e.scores[st.playerIdx],
         hand: showHand ? [...st.hand] : null,
         concealedCount: st.hand.length,

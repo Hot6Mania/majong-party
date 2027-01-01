@@ -117,6 +117,7 @@ export interface McrPlayerConfig {
   isHuman: boolean;
   aiModelId?: string;
   voiceId: string;
+  avatarIconId?: string;
 }
 
 export interface McrSeatRuntime {

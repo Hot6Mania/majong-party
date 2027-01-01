@@ -11901,6 +11901,14 @@ html[data-theme='light'] .mdm-caveat strong {
   color: #047857;
 }
 
+/* Smoothly hide flat 2D foreground hand while viewer's winning hand is showcased face-up on the 3D floor! */
+.mcr-self-dock.is-hora-3d-hidden {
+  opacity: 0 !important;
+  transform: translateY(18px);
+  pointer-events: none !important;
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+
 /* Mobile Touch-Scrub ("드르르륵 올라가면서 화면 같은 패 보이기") — Live Table & Paipu Viewer */
 .hand-tile-btn.is-touch-scrub,
 .rv-hand-tile-wrap.is-touch-scrub,
@@ -19557,5 +19565,236 @@ html[data-theme='light'] .dr-clk-num {
 @media (max-width: 350px) {
   .mta-switch-list {
     grid-template-columns: 1fr !important;
+  }
+}
+
+/* ============================================================================
+ * Selectable Profile Avatar Icon Picker (AI Match Lobby + Online Lobby + In-Game)
+ * ============================================================================ */
+.mp-avatar-picker {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-soft, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+}
+.mp-avatar-picker.is-compact {
+  padding: 9px 11px;
+}
+.mp-ap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.mp-ap-preview-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.mp-ap-preview-img {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 1.5px solid var(--accent, #22c55e);
+  background: rgba(15, 23, 42, 0.55);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  flex: 0 0 auto;
+}
+.mp-ap-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.mp-ap-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.2;
+}
+.mp-ap-cur {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mp-ap-hint {
+  font-size: 11px;
+  color: var(--text-sub);
+  opacity: 0.85;
+  white-space: nowrap;
+}
+.mp-ap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+  gap: 6px;
+}
+.mp-ap-opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1.5px solid transparent;
+  background: rgba(15, 23, 42, 0.35);
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+html[data-theme='light'] .mp-ap-opt {
+  background: rgba(15, 23, 42, 0.06);
+}
+.mp-ap-opt img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 7px;
+  display: block;
+}
+.mp-ap-opt:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 255, 255, 0.32);
+}
+.mp-ap-opt.is-active {
+  border-color: var(--accent, #22c55e);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #22c55e) 35%, transparent);
+  transform: translateY(-1px);
+}
+.mp-ap-opt.is-active::after {
+  content: '✓';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent, #22c55e);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+.mp-ap-tag {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  padding: 1px 0;
+  border-radius: 0 0 6px 6px;
+  background: rgba(9, 14, 24, 0.8);
+  color: #f8fafc;
+  font-size: 9.5px;
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+/* AI Lobby hero nickname avatar thumbnail */
+.mp-hero-avatar-mini {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 23, 42, 0.45);
+  flex: 0 0 auto;
+}
+
+/* Online Lobby top-left profile pill & Profile Hero Card avatar */
+.ol-avatar-thumb-wrap {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1.5px solid rgba(243, 235, 216, 0.38);
+  background: rgba(11, 16, 26, 0.65);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  flex: 0 0 auto;
+}
+.ol-avatar-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.op-hero-avatar-box {
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid rgba(243, 235, 216, 0.35);
+  background: rgba(15, 23, 42, 0.55);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+  flex: 0 0 auto;
+}
+.op-hero-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 2D self badge mini avatar */
+.self-badge-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(15, 23, 42, 0.5);
+  flex: 0 0 auto;
+}
+
+@media (max-width: 760px), (max-height: 500px) {
+  .mp-avatar-picker {
+    padding: 8px 9px;
+    margin-top: 8px;
+  }
+  .mp-ap-hint {
+    display: none;
+  }
+  .mp-ap-preview-img {
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+  }
+  .mp-ap-grid {
+    display: flex;
+    overflow-x: auto;
+    gap: 5px;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .mp-ap-grid::-webkit-scrollbar {
+    display: none;
+  }
+  .mp-ap-opt {
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+  }
+  .ol-avatar-thumb-wrap {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .op-hero-avatar-box {
+    width: 48px;
+    height: 48px;
+    border-radius: 11px;
   }
 }

@@ -9,7 +9,11 @@
  */
 
 import { createHash, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
-import type { ActiveMatchSummaryInfo, OnlineUserProfile } from '../../../src/online/protocol.ts';
+import {
+  ALLOWED_AVATAR_ICON_IDS,
+  type ActiveMatchSummaryInfo,
+  type OnlineUserProfile,
+} from '../../../src/online/protocol.ts';
 import { CURRENT_SEASON, INITIAL_RATING, INITIAL_TIER_CODE, type TierCode } from '../../../src/online/tierMeta.ts';
 import type { OnlineDatabase } from '../db/database.ts';
 
@@ -74,6 +78,7 @@ interface UserRow {
   nickname_tag: string;
   nickname_changed_at: number;
   avatar_voice_id: string;
+  avatar_icon_id?: string;
   title_id: string;
   is_guest: number;
   rating: number;
@@ -155,6 +160,7 @@ export class AuthService {
       nicknameTag: row.nickname_tag,
       displayName: `${row.nickname}#${row.nickname_tag}`,
       avatarVoiceId: row.avatar_voice_id,
+      avatarIconId: row.avatar_icon_id || '',
       titleId: row.title_id,
       seasonId: CURRENT_SEASON.id,
       seasonLabel: CURRENT_SEASON.fullLabelKo,
@@ -214,16 +220,18 @@ export class AuthService {
     this.store.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
   }
 
-  /** Create an instant Guest user with chosen nickname + avatar voice */
+  /** Create an instant Guest user with chosen nickname + avatar voice + optional profile icon */
   createGuestAccount(params: {
     nickname: string;
     avatarVoiceId?: string;
+    avatarIconId?: string;
     deviceLabel?: string;
   }): { ok: true; token: string; user: OnlineUserProfile } | { ok: false; error: string } {
     const check = validateNickname(params.nickname);
     if (!check.ok) return check;
 
     const voiceId = ALLOWED_VOICES.has(params.avatarVoiceId || '') ? params.avatarVoiceId! : 'zundamon';
+    const iconId = ALLOWED_AVATAR_ICON_IDS.has(params.avatarIconId || '') ? (params.avatarIconId || '') : '';
     const userId = randomUUID();
     const friendCode = this.generateUniqueFriendCode();
     const nickTag = this.generateUniqueNickTag(check.normalized);
@@ -234,9 +242,9 @@ export class AuthService {
         .prepare(`
           INSERT INTO users (
             id, friend_code, nickname, nickname_norm, nickname_tag,
-            nickname_changed_at, avatar_voice_id, is_guest,
+            nickname_changed_at, avatar_voice_id, avatar_icon_id, is_guest,
             rating, peak_rating, tier_code, created_at, last_seen_at
-          ) VALUES (?, ?, ?, ?, ?, 0, ?, 1, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, 1, ?, ?, ?, ?, ?)
         `)
         .run(
           userId,
@@ -245,6 +253,7 @@ export class AuthService {
           check.normalized,
           nickTag,
           voiceId,
+          iconId,
           INITIAL_RATING,
           INITIAL_RATING,
           INITIAL_TIER_CODE,
@@ -366,11 +375,12 @@ export class AuthService {
     return { ok: true, token: created.token, user: this.getProfileById(created.user.id)! };
   }
 
-  /** Update nickname (first change free, then 30-day cooldown) and/or avatar voice & title */
+  /** Update nickname (first change free, then 30-day cooldown) and/or avatar voice, icon & title */
   updateProfile(params: {
     userId: string;
     nickname?: string;
     avatarVoiceId?: string;
+    avatarIconId?: string;
     titleId?: string;
     forceAdminBypass?: boolean;
   }): { ok: true; user: OnlineUserProfile } | { ok: false; error: string } {
@@ -398,6 +408,9 @@ export class AuthService {
 
     if (params.avatarVoiceId !== undefined && ALLOWED_VOICES.has(params.avatarVoiceId)) {
       this.store.db.prepare('UPDATE users SET avatar_voice_id = ? WHERE id = ?').run(params.avatarVoiceId, row.id);
+    }
+    if (params.avatarIconId !== undefined && ALLOWED_AVATAR_ICON_IDS.has(params.avatarIconId)) {
+      this.store.db.prepare('UPDATE users SET avatar_icon_id = ? WHERE id = ?').run(params.avatarIconId, row.id);
     }
     if (params.titleId !== undefined) {
       const safeTitle = String(params.titleId).slice(0, 32);

@@ -37,6 +37,33 @@ export const ONLINE_STAMPS = [
 
 export type OnlineStampId = (typeof ONLINE_STAMPS)[number]['id'];
 
+export const PROFILE_AVATAR_ICONS = ONLINE_STAMPS;
+export type ProfileAvatarIconId = OnlineStampId;
+
+export const ALLOWED_AVATAR_ICON_IDS: ReadonlySet<string> = new Set([
+  '',
+  ...PROFILE_AVATAR_ICONS.map((x) => x.id),
+]);
+
+/**
+ * Resolve a player's portrait URL from their chosen `avatarIconId` (if set),
+ * otherwise falling back cleanly to their character voice default.
+ */
+export function resolveProfileIconUrl(
+  avatarIconId?: string | null,
+  voiceId?: string | null,
+): string {
+  if (avatarIconId) {
+    const found = PROFILE_AVATAR_ICONS.find((x) => x.id === avatarIconId);
+    if (found) return found.img;
+  }
+  if (voiceId === 'zundamon') return '/stamps/c0_e1.png';
+  if (voiceId === 'kasukabe_tsumugi') return '/stamps/c1_e1.png';
+  if (voiceId === 'shikoku_metan') return '/stamps/c2_e1.png';
+  if (voiceId === 'meimei_himari') return '/stamps/c0_e4.png';
+  return '/stamps/c1_e4.png';
+}
+
 export interface ActiveMatchSummaryInfo {
   matchId: string;
   mode: OnlineMatchMode;
@@ -51,6 +78,7 @@ export interface OnlineUserProfile {
   nicknameTag: string;
   displayName: string; // e.g. '치즈나베#4821' or '치즈나베'
   avatarVoiceId: string;
+  avatarIconId?: string;
   titleId: string;
   seasonId?: string;
   seasonLabel?: string;
@@ -81,6 +109,7 @@ export interface FriendSummary {
   nickname: string;
   nicknameTag: string;
   avatarVoiceId: string;
+  avatarIconId?: string;
   rating: number;
   tierCode: TierCode;
   status: 'accepted' | 'pending_out' | 'pending_in' | 'blocked';
@@ -97,6 +126,7 @@ export interface FriendRoomSeatView {
   tierCode?: TierCode;
   rating?: number;
   voiceId: string;
+  avatarIconId?: string;
   aiModelId?: string;
   ready: boolean;
 }

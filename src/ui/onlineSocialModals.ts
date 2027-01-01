@@ -5,10 +5,15 @@
 
 import { MATCH_LENGTH_LABELS } from '../mcr/mcrGame.ts';
 import { onlineClient } from '../online/onlineClient.ts';
-import type { OnlinePaipuDetailResponse, SpectateMatchSummary } from '../online/protocol.ts';
+import {
+  resolveProfileIconUrl,
+  type OnlinePaipuDetailResponse,
+  type SpectateMatchSummary,
+} from '../online/protocol.ts';
 import { renderRippleIcon } from '../online/rippleIcons.ts';
 import { CURRENT_SEASON, computeTierProgress, getTierByCode, renderTierEmblemSvg } from '../online/tierMeta.ts';
 import { CHARACTER_VOICES, playAudio } from '../render/playAudio.ts';
+import { bindProfileIconPicker, renderProfileIconPickerHtml } from './avatarPickerUi.ts';
 
 function esc(s: unknown): string {
   return String(s ?? '')
@@ -139,6 +144,9 @@ export async function openOnlineProfileModal(onUpdated?: () => void): Promise<vo
       </div>
       <div class="mp-modal-body">
         <div class="op-hero-card">
+          <div class="op-hero-avatar-box">
+            <img src="${esc(resolveProfileIconUrl(user.avatarIconId, user.avatarVoiceId))}" alt="" class="op-hero-avatar-img" id="prof-modal-hero-avatar" draggable="false" />
+          </div>
           <div class="op-emblem">${renderTierEmblemSvg(user.tierCode, 64)}</div>
           <div class="op-meta">
             <div class="op-nick-line">
@@ -162,7 +170,7 @@ export async function openOnlineProfileModal(onUpdated?: () => void): Promise<vo
         </div>
 
         <div class="op-section">
-          <h4>닉네임 · 대국 보이스</h4>
+          <h4>닉네임 · 프로필 아이콘 · 대국 보이스</h4>
           <div class="mp-form-row">
             <label>닉네임 (2~12자${canRenameNow ? '' : `, ${renameDaysLeft}일 후 변경 가능`})
               <input id="prof-nick" class="mp-input" maxlength="12" value="${esc(user.nickname)}" ${canRenameNow ? '' : 'disabled'} />
@@ -173,6 +181,12 @@ export async function openOnlineProfileModal(onUpdated?: () => void): Promise<vo
               </select>
             </label>
           </div>
+          ${renderProfileIconPickerHtml({
+            idPrefix: 'prof-modal-avatar',
+            selectedIconId: user.avatarIconId || '',
+            voiceId: user.avatarVoiceId,
+            compact: true,
+          })}
           <div class="op-btn-row">
             <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="prof-save-btn">저장하기</button>
             <button type="button" class="mp-btn mp-btn-sm" id="prof-copy-code">${renderRippleIcon('copy', 14)} 친구 코드 복사</button>
@@ -201,9 +215,19 @@ export async function openOnlineProfileModal(onUpdated?: () => void): Promise<vo
     </div>`,
   );
 
+  const modalAvatarPicker = bindProfileIconPicker(modal, 'prof-modal-avatar', {
+    getVoiceId: () =>
+      modal.querySelector<HTMLSelectElement>('#prof-voice')?.value ?? user.avatarVoiceId,
+    onPick: (_iconId, resolvedUrl) => {
+      const heroImg = modal.querySelector<HTMLImageElement>('#prof-modal-hero-avatar');
+      if (heroImg) heroImg.src = resolvedUrl;
+    },
+  });
+
   modal.querySelector('#prof-voice')?.addEventListener('change', (e) => {
     const vid = (e.target as HTMLSelectElement).value;
     playAudio.playActionVoice(vid, 'hu');
+    modalAvatarPicker.syncVoice(vid);
   });
 
   modal.querySelector('#prof-copy-code')?.addEventListener('click', async () => {
@@ -223,6 +247,7 @@ export async function openOnlineProfileModal(onUpdated?: () => void): Promise<vo
     const r = await onlineClient.updateProfile({
       nickname: canRenameNow ? nickInput.value.trim() : undefined,
       avatarVoiceId: voiceSel.value,
+      avatarIconId: modalAvatarPicker.getValue(),
     });
     if (r.ok) {
       msgEl.textContent = '저장되었어요.';

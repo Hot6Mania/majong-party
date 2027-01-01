@@ -256,6 +256,7 @@ export class OnlinePartyServer {
               friendCode: u.friendCode,
               name: u.nickname,
               voiceId: u.avatarVoiceId,
+              avatarIconId: u.avatarIconId || '',
               isHuman: true,
               rating: u.rating,
               tierCode: u.tierCode,
@@ -433,6 +434,7 @@ export class OnlinePartyServer {
           friendCode: slot.user.friendCode,
           name: slot.user.nickname,
           voiceId: slot.user.avatarVoiceId,
+          avatarIconId: slot.user.avatarIconId || '',
           isHuman: true,
           rating: slot.user.rating,
           tierCode: slot.user.tierCode,
@@ -1067,6 +1069,7 @@ export class OnlinePartyServer {
         const r = this.auth.createGuestAccount({
           nickname: body.nickname,
           avatarVoiceId: body.avatarVoiceId,
+          avatarIconId: body.avatarIconId,
           deviceLabel: body.deviceLabel,
         });
         this.sendJson(req, res, r.ok ? 200 : 400, r);
@@ -1554,6 +1557,7 @@ export class OnlinePartyServer {
           userId: user.id,
           nickname: body.nickname,
           avatarVoiceId: body.avatarVoiceId,
+          avatarIconId: body.avatarIconId,
           titleId: body.titleId,
         });
         this.sendJson(req, res, r.ok ? 200 : 400, r);

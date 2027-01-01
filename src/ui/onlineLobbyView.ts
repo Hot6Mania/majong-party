@@ -21,7 +21,9 @@ import {
   type OnlineLeaderboardItem,
 } from '../online/onlineClient.ts';
 import { PondRippleCanvas } from '../online/pondRippleCanvas.ts';
+import { resolveProfileIconUrl } from '../online/protocol.ts';
 import { downloadRemoteModelToVault } from '../storage/mcrModelVault.ts';
+import { bindProfileIconPicker, renderProfileIconPickerHtml } from './avatarPickerUi.ts';
 import {
   type DateTimeRangePickerHandle,
   bindDateTimeRangePicker,
@@ -262,6 +264,7 @@ export class OnlineLobbyController {
         prev.user?.nickname !== next.user?.nickname ||
         prev.user?.rating !== next.user?.rating ||
         prev.user?.avatarVoiceId !== next.user?.avatarVoiceId ||
+        prev.user?.avatarIconId !== next.user?.avatarIconId ||
         prev.user?.activeMatchId !== next.user?.activeMatchId ||
         prev.user?.isGuest !== next.user?.isGuest;
       if (userChanged) {
@@ -662,6 +665,12 @@ export class OnlineLobbyController {
                 ${CHARACTER_VOICES.map((v) => `<option value="${v.id}">${v.label}</option>`).join('')}
               </select>
             </label>
+            ${renderProfileIconPickerHtml({
+              idPrefix: 'ol-guest-avatar',
+              selectedIconId: '',
+              voiceId: CHARACTER_VOICES[0]?.id ?? 'zundamon',
+              compact: true,
+            })}
             <button type="button" class="mp-btn mp-btn-primary mp-btn-xl" id="ol-guest-start">
               온라인 로비 입장
             </button>
@@ -1733,6 +1742,9 @@ export class OnlineLobbyController {
       return `
         <div class="ol-scene-card">
           <div class="op-hero-card">
+            <div class="op-hero-avatar-box">
+              <img src="${esc(resolveProfileIconUrl(user.avatarIconId, user.avatarVoiceId))}" alt="" class="op-hero-avatar-img" id="ol-prof-hero-avatar" draggable="false" />
+            </div>
             <div class="op-emblem">${renderTierEmblemSvg(user.tierCode, 64)}</div>
             <div class="op-meta">
               <div class="op-nick-line">
@@ -1767,7 +1779,7 @@ export class OnlineLobbyController {
           </div>
 
           <div class="op-section">
-            <h4>닉네임 · 대국 보이스</h4>
+            <h4>닉네임 · 프로필 아이콘 · 대국 보이스</h4>
             <div class="mp-form-row">
               <label>닉네임 (2~12자${canRenameNow ? '' : `, ${renameDaysLeft}일 후 변경 가능`})
                 <input id="prof-nick" class="mp-input" maxlength="12" value="${esc(user.nickname)}" ${canRenameNow ? '' : 'disabled'} />
@@ -1778,6 +1790,12 @@ export class OnlineLobbyController {
                 </select>
               </label>
             </div>
+            ${renderProfileIconPickerHtml({
+              idPrefix: 'ol-prof-avatar',
+              selectedIconId: user.avatarIconId || '',
+              voiceId: user.avatarVoiceId,
+              compact: true,
+            })}
             <div class="op-btn-row">
               <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="prof-save-btn">저장하기</button>
               <button type="button" class="mp-btn mp-btn-sm" id="prof-copy-code">${renderRippleIcon('copy', 14)} 친구 코드 복사</button>
@@ -1939,7 +1957,8 @@ export class OnlineLobbyController {
           <div class="ol-top-left">
             ${
               isHome
-                ? `<button type="button" class="ol-profile-pill" data-go-scene="profile" title="프로필 · 닉네임 · Discord 연동">
+                ? `<button type="button" class="ol-profile-pill" data-go-scene="profile" title="프로필 · 아이콘 · 닉네임 · Discord 연동">
+                    <div class="ol-avatar-thumb-wrap"><img src="${esc(resolveProfileIconUrl(user.avatarIconId, user.avatarVoiceId))}" alt="" class="ol-avatar-thumb" draggable="false" /></div>
                     <div class="ol-emblem-wrap">${renderTierEmblemSvg(user.tierCode, 46)}</div>
                     <div class="ol-prof-text">
                       <div class="ol-prof-top">
@@ -2030,11 +2049,19 @@ export class OnlineLobbyController {
     this.container.querySelector('#ol-discord-login')?.addEventListener('click', () => {
       onlineClient.startDiscordAuth('login');
     });
+    const guestAvatarPicker = bindProfileIconPicker(this.container, 'ol-guest-avatar', {
+      getVoiceId: () =>
+        this.container.querySelector<HTMLSelectElement>('#ol-guest-voice')?.value ?? 'zundamon',
+    });
+    this.container.querySelector<HTMLSelectElement>('#ol-guest-voice')?.addEventListener('change', (e) => {
+      guestAvatarPicker.syncVoice((e.target as HTMLSelectElement).value);
+    });
     this.container.querySelector('#ol-guest-start')?.addEventListener('click', async () => {
       const nick = this.container.querySelector<HTMLInputElement>('#ol-guest-nick')!.value.trim();
       const voice = this.container.querySelector<HTMLSelectElement>('#ol-guest-voice')!.value;
+      const avatarIconId = guestAvatarPicker.getValue();
       this.authError = '';
-      const r = await onlineClient.createGuest(nick, voice);
+      const r = await onlineClient.createGuest(nick, voice, avatarIconId);
       if (!r.ok) {
         this.authError = r.error;
         this.render();
@@ -2622,8 +2649,18 @@ export class OnlineLobbyController {
     }
 
     // Profile Scene
+    const profAvatarPicker = bindProfileIconPicker(this.container, 'ol-prof-avatar', {
+      getVoiceId: () =>
+        this.container.querySelector<HTMLSelectElement>('#prof-voice')?.value ?? user.avatarVoiceId,
+      onPick: (_iconId, resolvedUrl) => {
+        const heroImg = this.container.querySelector<HTMLImageElement>('#ol-prof-hero-avatar');
+        if (heroImg) heroImg.src = resolvedUrl;
+      },
+    });
     this.container.querySelector('#prof-voice')?.addEventListener('change', (e) => {
-      playAudio.playActionVoice((e.target as HTMLSelectElement).value, 'hu');
+      const vid = (e.target as HTMLSelectElement).value;
+      playAudio.playActionVoice(vid, 'hu');
+      profAvatarPicker.syncVoice(vid);
     });
     this.container.querySelector('#prof-copy-code')?.addEventListener('click', async () => {
       try {
@@ -2639,6 +2676,7 @@ export class OnlineLobbyController {
       const r = await onlineClient.updateProfile({
         nickname: nickInput.disabled ? undefined : nickInput.value.trim(),
         avatarVoiceId: voiceSel.value,
+        avatarIconId: profAvatarPicker.getValue(),
       });
       this.showToast(r.ok ? '프로필이 저장되었어요.' : r.error);
     });
