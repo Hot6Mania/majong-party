@@ -157,10 +157,8 @@ export async function openFriendProfileModal(opts: {
   let profile: FriendProfileDetailResponse | null = null;
   let submitting = false;
   let errText = '';
-  let selectedStampId = '';
   let pickerOpen = false;
   let draftText = '';
-  const quickEmojis = ['🀄', '🎴', '👑', '🔥', '🎉', '👍', '😭', '🤔', '✨'];
 
   const presLabel = (p: FriendProfileDetailResponse['presence']): string => {
     if (p === 'in_match') return '<span class="of-dot is-match"></span> 대국 중';
@@ -278,25 +276,13 @@ export async function openFriendProfileModal(opts: {
             ? `<div class="fp-gb-form-wrap">
                 <div class="fp-gb-form">
                   <input id="fp-gb-input" class="mp-input" maxlength="160" value="${esc(draftText)}" placeholder="방명록 메시지를 입력해 주세요…" />
-                  <button type="button" class="mui-gb-act-btn ${pickerOpen ? 'is-on' : ''}" id="fp-gb-emo-toggle" title="이모티콘 · 스탬프"><span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg> 스탬프</span></button>
+                  <button type="button" class="mui-gb-act-btn ${pickerOpen ? 'is-on' : ''}" id="fp-gb-emo-toggle" title="스탬프 선택 (누르면 바로 전송)"><span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg> 스탬프</span></button>
                   <button type="button" class="mui-gb-act-btn is-submit" id="fp-gb-submit" ${submitting ? 'disabled' : ''}><span>남기기</span></button>
                 </div>
-                ${
-                  selectedStampId
-                    ? `<div class="mui-gb-sel-stamp">
-                        <img src="${esc(resolveProfileIconUrl(selectedStampId, ''))}" alt="" />
-                        <span>스탬프 첨부됨</span>
-                        <button type="button" id="fp-gb-clear-stamp">✕ 해제</button>
-                      </div>`
-                    : ''
-                }
                 <div class="mui-gb-picker ${pickerOpen ? 'is-open' : ''}">
-                  <div class="mui-gb-emoji-row">
-                    ${quickEmojis.map((em) => `<button type="button" class="mui-gb-emo-btn" data-fp-emo="${em}">${em}</button>`).join('')}
-                  </div>
                   <div class="mui-gb-stamp-grid">
                     ${ONLINE_STAMPS.map(
-                      (st) => `<button type="button" class="mui-gb-stamp-btn ${selectedStampId === st.id ? 'is-active' : ''}" data-fp-stamp="${st.id}" title="${esc(st.label)}">
+                      (st) => `<button type="button" class="mui-gb-stamp-btn" data-fp-stamp="${st.id}" title="${esc(st.label)} · 누르면 바로 전송" ${submitting ? 'disabled' : ''}>
                         <img src="${st.img}" alt="${esc(st.label)}" draggable="false" />
                       </button>`,
                     ).join('')}
@@ -376,16 +362,15 @@ export async function openFriendProfileModal(opts: {
     const submitGb = async () => {
       const inp = body.querySelector<HTMLInputElement>('#fp-gb-input');
       const txt = inp?.value.trim() || '';
-      if ((!txt && !selectedStampId) || submitting) return;
+      if (!txt || submitting) return;
       submitting = true;
       errText = '';
       draftText = txt;
       renderContent();
-      const r = await onlineClient.postGuestbook(p.userId, txt, selectedStampId);
+      const r = await onlineClient.postGuestbook(p.userId, txt, '');
       submitting = false;
       if (r.ok) {
         draftText = '';
-        selectedStampId = '';
         pickerOpen = false;
         profile = await onlineClient.getFriendProfile(p.userId);
       } else {
@@ -403,25 +388,23 @@ export async function openFriendProfileModal(opts: {
       pickerOpen = !pickerOpen;
       renderContent();
     });
-    body.querySelector('#fp-gb-clear-stamp')?.addEventListener('click', () => {
-      draftText = gbInp?.value ?? draftText;
-      selectedStampId = '';
-      renderContent();
-    });
-    body.querySelectorAll<HTMLButtonElement>('[data-fp-emo]').forEach((b) => {
-      b.addEventListener('click', () => {
-        draftText = `${gbInp?.value ?? draftText}${b.dataset.fpEmo || ''}`.slice(0, 160);
-        if (gbInp) {
-          gbInp.value = draftText;
-          gbInp.focus();
-        }
-      });
-    });
     body.querySelectorAll<HTMLButtonElement>('[data-fp-stamp]').forEach((b) => {
-      b.addEventListener('click', () => {
-        draftText = gbInp?.value ?? draftText;
+      b.addEventListener('click', async () => {
+        if (submitting) return;
         const sid = b.dataset.fpStamp || '';
-        selectedStampId = selectedStampId === sid ? '' : sid;
+        if (!sid) return;
+        draftText = gbInp?.value ?? draftText;
+        submitting = true;
+        errText = '';
+        pickerOpen = false;
+        renderContent();
+        const r = await onlineClient.postGuestbook(p.userId, '', sid);
+        submitting = false;
+        if (r.ok) {
+          profile = await onlineClient.getFriendProfile(p.userId);
+        } else {
+          errText = r.error;
+        }
         renderContent();
       });
     });

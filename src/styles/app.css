@@ -26026,5 +26026,270 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   box-shadow: 0 1.5px 0 #0b1629;
 }
 
+/* ============================================================================
+ * 7H. Site-Wide Custom Modern UI Scrollbars & Studio Single-Line + Win Score UI
+ * ============================================================================ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(18, 138, 250, 0.38) transparent;
+}
+[data-theme='dark'] * {
+  scrollbar-color: rgba(96, 165, 250, 0.36) transparent;
+}
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(24, 39, 66, 0.24);
+  border-radius: 99px;
+  border: 1.5px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(18, 138, 250, 0.72);
+  border: 1.5px solid transparent;
+  background-clip: padding-box;
+}
+[data-theme='dark'] *::-webkit-scrollbar-thumb {
+  background: rgba(148, 195, 245, 0.28);
+  border: 1.5px solid transparent;
+  background-clip: padding-box;
+}
+[data-theme='dark'] *::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.72);
+  border: 1.5px solid transparent;
+  background-clip: padding-box;
+}
+
+/* Studio (`/studio`) — Crisp Single-Line Top Bar, Single-Line Hand Strip & Custom Scrollbar */
+.mp-studio-dialog {
+  width: min(1160px, 96vw) !important;
+  scrollbar-gutter: stable;
+}
+@media (min-width: 900px) {
+  .mp-studio-dialog .st-top-bar {
+    flex-wrap: nowrap !important;
+    gap: 8px;
+  }
+  .mp-studio-dialog .st-top-bar .mp-seg-group,
+  .mp-studio-dialog .st-ctx-pills {
+    flex-wrap: nowrap !important;
+    flex-shrink: 0;
+    gap: 5px;
+  }
+  .mp-studio-dialog .st-top-bar .mp-seg-btn,
+  .mp-studio-dialog .st-top-bar .mp-btn,
+  .mp-studio-dialog .st-mini-sel {
+    white-space: nowrap;
+  }
+  .mp-studio-dialog .st-pal-head {
+    flex-wrap: nowrap !important;
+  }
+  .mp-studio-dialog .st-hand-wrap {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    gap: 10px;
+  }
+  .mp-studio-dialog .st-hand-strip {
+    flex-wrap: nowrap !important;
+    gap: 2px;
+  }
+  .mp-studio-dialog .st-melds-strip {
+    flex-wrap: nowrap !important;
+  }
+}
+
+/* Studio Complete Winning Hand (`화료형`) Score & Matched Yakus Panel */
+.st-win-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 2px;
+  border: 1.5px solid #cbd9ea;
+  border-left: 5px solid #12b89d;
+  background: linear-gradient(100deg, #f4fbf8 0%, #ffffff 100%);
+  color: #182742;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+}
+.st-win-panel.is-short {
+  border-left-color: #f59e0b;
+  background: linear-gradient(100deg, #fffbeb 0%, #ffffff 100%);
+}
+[data-theme='dark'] .st-win-panel {
+  background: linear-gradient(100deg, rgba(16, 46, 44, 0.88) 0%, rgba(15, 25, 42, 0.94) 100%);
+  border-color: rgba(52, 211, 153, 0.32);
+  color: #f1f5f9;
+}
+[data-theme='dark'] .st-win-panel.is-short {
+  background: linear-gradient(100deg, rgba(58, 38, 14, 0.84) 0%, rgba(18, 25, 40, 0.94) 100%);
+  border-color: rgba(245, 158, 11, 0.38);
+}
+.st-win-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.st-win-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.st-win-tile-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.st-win-tile-tag .mj-tile.sm {
+  width: 20px;
+  height: 28px;
+}
+.st-win-score-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 2px;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  border-left: 3px solid #12b89d;
+  background: #dcf8ef;
+  color: #065f46;
+}
+.st-win-score-badge b {
+  font-size: 14px;
+  font-weight: 900;
+}
+.st-win-score-badge.is-warn {
+  border-left-color: #d97706;
+  background: #fef3c7;
+  color: #92400e;
+}
+[data-theme='dark'] .st-win-score-badge {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}
+[data-theme='dark'] .st-win-score-badge.is-warn {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+.st-win-elig-tag {
+  font-size: 11.5px;
+  font-weight: 900;
+  padding: 3px 10px;
+  border-radius: 2px;
+  transform: skewX(-10deg);
+}
+.st-win-elig-tag.is-ok {
+  background: #182742;
+  color: #ffe249;
+  border-left: 3px solid #12b89d;
+}
+.st-win-elig-tag.is-warn {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+}
+.st-win-yaku-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.st-win-yaku-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 2px;
+  font-size: 12px;
+  background: #eef5fd;
+  border: 1px solid #cbd9ea;
+  border-left: 3.5px solid #128afa;
+  color: #182742;
+}
+.st-win-yaku-chip b { font-weight: 900; }
+.st-win-yaku-chip small { opacity: 0.72; font-size: 11px; }
+.st-win-yaku-chip em {
+  font-style: normal;
+  font-weight: 900;
+  color: #0b63c5;
+  font-variant-numeric: tabular-nums;
+}
+.st-win-yaku-chip.t-12 { background: #e3f9f2; border-left-color: #12b89d; }
+.st-win-yaku-chip.t-12 em { color: #065f46; }
+.st-win-yaku-chip.t-24 { background: #fef6d8; border-left-color: #d97706; }
+.st-win-yaku-chip.t-24 em { color: #92400e; }
+.st-win-yaku-chip.t-88 { background: #fee2e2; border-left-color: #dc2626; }
+.st-win-yaku-chip.t-88 em { color: #991b1b; }
+.st-win-yaku-chip.t-flower { background: #fce7f3; border-left-color: #db2777; }
+.st-win-yaku-chip.t-flower em { color: #9d174d; }
+[data-theme='dark'] .st-win-yaku-chip {
+  background: rgba(30, 41, 59, 0.85);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #f1f5f9;
+}
+[data-theme='dark'] .st-win-yaku-chip em { color: #60a5fa; }
+[data-theme='dark'] .st-win-yaku-chip.t-12 em { color: #34d399; }
+[data-theme='dark'] .st-win-yaku-chip.t-24 em { color: #fbbf24; }
+[data-theme='dark'] .st-win-yaku-chip.t-88 em { color: #f87171; }
+[data-theme='dark'] .st-win-yaku-chip.t-flower em { color: #f472b6; }
+.st-win-ron-note {
+  font-size: 11.5px;
+  color: #526785;
+  padding-top: 4px;
+  border-top: 1px dashed #cbd9ea;
+}
+[data-theme='dark'] .st-win-ron-note {
+  color: #94a3b8;
+  border-top-color: rgba(148, 163, 184, 0.24);
+}
+
+/* Native <select> / <option> Dark & Light Contrast Lock (Prevents white-on-white options on Windows/WebView2) */
+[data-theme='dark'] {
+  color-scheme: dark;
+}
+[data-theme='dark'] select {
+  color-scheme: dark;
+}
+[data-theme='dark'] select option,
+[data-theme='dark'] select optgroup {
+  background-color: #132138;
+  color: #eef5ff;
+}
+[data-theme='light'] select,
+.ol-shell.is-modern-ui select,
+.mui-modal select,
+.fp-modal.mui-modal select {
+  color-scheme: light;
+}
+[data-theme='light'] select option,
+[data-theme='light'] select optgroup,
+.ol-shell.is-modern-ui select option,
+.ol-shell.is-modern-ui select optgroup,
+.mui-modal select option,
+.mui-modal select optgroup,
+.fp-modal.mui-modal select option,
+.fp-modal.mui-modal select optgroup {
+  background-color: #ffffff;
+  color: #182742;
+}
+
+
+
 
 

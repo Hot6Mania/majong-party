@@ -748,9 +748,9 @@ export class PondRippleCanvas {
   private getLanternFlicker(L: FloatingLantern): number {
     return (
       0.94 +
-      Math.sin(L.flickerPhase) * 0.045 +
-      Math.sin(L.flickerPhase * 2.37 + 1.1) * 0.03 +
-      Math.sin(L.flickerPhase * 5.13 + 2.4) * 0.018
+      Math.sin(L.flickerPhase) * 0.055 +
+      Math.sin(L.flickerPhase * 2.37 + 1.1) * 0.038 +
+      Math.sin(L.flickerPhase * 5.13 + 2.4) * 0.022
     );
   }
 
@@ -771,6 +771,15 @@ export class PondRippleCanvas {
     const s = L.scale;
     const { cosT, sinT, cy } = cam;
     const flicker = this.getLanternFlicker(L);
+    // Live inner flame sway vector & coupled water-surface light breathing
+    const flameSwayX =
+      Math.sin(L.flickerPhase * 1.9) + Math.sin(L.flickerPhase * 3.7 + 0.8) * 0.42;
+    const flameSwayY =
+      Math.cos(L.flickerPhase * 2.3) + Math.sin(L.flickerPhase * 4.1 + 1.9) * 0.38;
+    const waterPulse = Math.max(
+      0.64,
+      Math.min(1.28, 0.92 + (flicker - 0.94) * 2.75 + Math.sin(L.bobPhase * 1.35) * 0.045),
+    );
     const bobScale = 1 + Math.sin(L.bobPhase) * (0.012 + L.waveExcite * 0.018) * cosT;
     const bobRise = Math.sin(L.bobPhase) * (1.8 + L.waveExcite * 2.4) * s * sinT;
     const sx = L.x;
@@ -780,34 +789,66 @@ export class PondRippleCanvas {
     ctx.globalAlpha = L.opacity;
 
     // ------------------------------------------------------------------
-    // 1. Clean Warm Golden Halo on Bright Sky-White Canvas (foreshortened by cosT)
+    // 1. Flame-Synced Warm Golden Water Glow Pool (breathes & sways with the inner candle!)
     // ------------------------------------------------------------------
     ctx.save();
     ctx.translate(sx, sy);
     ctx.scale(1, cosT);
 
-    const glowR = 112 * s * (0.97 + flicker * 0.05);
-    const poolGrad = ctx.createRadialGradient(0, 0, 6 * s, 0, 0, glowR);
-    poolGrad.addColorStop(0, `rgba(255, 206, 110, ${(0.3 * flicker).toFixed(3)})`);
-    poolGrad.addColorStop(0.38, `rgba(248, 178, 72, ${(0.14 * flicker).toFixed(3)})`);
-    poolGrad.addColorStop(0.75, `rgba(232, 144, 48, ${(0.04 * flicker).toFixed(3)})`);
+    const glowOffX = (flameSwayX * 4.4 + L.tiltX * 9.0) * s;
+    const glowOffY = (flameSwayY * 3.6 + L.tiltY * 9.0) * s;
+    const glowR = 116 * s * (0.84 + waterPulse * 0.24);
+    const poolGrad = ctx.createRadialGradient(glowOffX, glowOffY, 5 * s, glowOffX * 0.45, glowOffY * 0.45, glowR);
+    poolGrad.addColorStop(0, `rgba(255, 212, 118, ${(0.31 * waterPulse).toFixed(3)})`);
+    poolGrad.addColorStop(0.36, `rgba(248, 180, 74, ${(0.155 * waterPulse).toFixed(3)})`);
+    poolGrad.addColorStop(0.72, `rgba(232, 146, 48, ${(0.05 * waterPulse).toFixed(3)})`);
     poolGrad.addColorStop(1, 'rgba(220, 132, 42, 0)');
     ctx.beginPath();
-    ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+    ctx.arc(glowOffX * 0.45, glowOffY * 0.45, glowR, 0, Math.PI * 2);
     ctx.fillStyle = poolGrad;
+    ctx.fill();
+
+    // Inner liquid shimmer core right around the raft that dances in 1:1 sync with the flame
+    const coreR = 56 * s * (0.82 + waterPulse * 0.26);
+    const coreGrad = ctx.createRadialGradient(glowOffX * 1.15, glowOffY * 1.15, 2 * s, glowOffX * 0.7, glowOffY * 0.7, coreR);
+    coreGrad.addColorStop(0, `rgba(255, 236, 168, ${(0.22 * waterPulse).toFixed(3)})`);
+    coreGrad.addColorStop(0.55, `rgba(255, 194, 90, ${(0.095 * waterPulse).toFixed(3)})`);
+    coreGrad.addColorStop(1, 'rgba(255, 174, 68, 0)');
+    ctx.beginPath();
+    ctx.arc(glowOffX * 0.7, glowOffY * 0.7, coreR, 0, Math.PI * 2);
+    ctx.fillStyle = coreGrad;
     ctx.fill();
     ctx.restore();
 
-    // Soft warm drop shadow beneath the floating raft (no murky dark pond mirror)
+    // Soft warm shimmering water reflection beneath the floating raft (sways with flame & water ripples)
     if (sinT > 0.04) {
       ctx.save();
-      const shadowGrad = ctx.createRadialGradient(sx, sy + 12 * s * sinT, 4 * s, sx, sy + 12 * s * sinT, 42 * s);
-      shadowGrad.addColorStop(0, `rgba(180, 122, 46, ${(0.18 * sinT * flicker).toFixed(3)})`);
+      const refOffX = flameSwayX * 3.2 * s;
+      const refY = sy + 12 * s * sinT;
+      const refW = 40 * s * (0.88 + waterPulse * 0.16);
+      const refH = 14.5 * s * Math.max(0.5, sinT) * (0.9 + waterPulse * 0.14);
+      const shadowGrad = ctx.createRadialGradient(sx + refOffX, refY, 3 * s, sx + refOffX * 0.5, refY, refW * 1.1);
+      shadowGrad.addColorStop(0, `rgba(218, 148, 52, ${(0.22 * sinT * waterPulse).toFixed(3)})`);
+      shadowGrad.addColorStop(0.55, `rgba(190, 126, 46, ${(0.1 * sinT * waterPulse).toFixed(3)})`);
       shadowGrad.addColorStop(1, 'rgba(180, 122, 46, 0)');
       ctx.beginPath();
-      ctx.ellipse(sx, sy + 12 * s * sinT, 38 * s, 14 * s * Math.max(0.5, sinT), 0, 0, Math.PI * 2);
+      ctx.ellipse(sx + refOffX * 0.5, refY, refW, refH, 0, 0, Math.PI * 2);
       ctx.fillStyle = shadowGrad;
       ctx.fill();
+
+      // Delicate undulating golden reflection bands on the oblique water surface
+      for (let ri = 0; ri < 3; ri++) {
+        const bandY = refY + (7 + ri * 7.5) * s * sinT;
+        const bandSway = Math.sin(nowSec * (2.2 + ri * 0.65) + L.flickerPhase + ri * 1.4) * (3.2 + ri * 1.4) * s;
+        const bandW = (20 - ri * 4.5) * s * (0.86 + waterPulse * 0.18);
+        const bandAlpha = (0.17 - ri * 0.045) * sinT * waterPulse;
+        if (bandAlpha > 0.01) {
+          ctx.beginPath();
+          ctx.ellipse(sx + refOffX * 0.7 + bandSway, bandY, bandW, 2.2 * s * sinT, 0, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 206, 108, ${bandAlpha.toFixed(3)})`;
+          ctx.fill();
+        }
+      }
       ctx.restore();
     }
 
@@ -1010,24 +1051,25 @@ export class PondRippleCanvas {
     }
 
     const flamePos = project3D(
-      Math.sin(L.flickerPhase * 1.9) * 1.0 * s,
-      Math.cos(L.flickerPhase * 2.3) * 1.0 * s,
-      baseZ + 14.5 * s,
+      flameSwayX * 1.15 * s,
+      flameSwayY * 1.05 * s,
+      baseZ + (14.5 + (waterPulse - 0.92) * 2.2) * s,
     );
+    const flameR = 17.5 * s * (0.86 + waterPulse * 0.18);
     const flameHalo = ctx.createRadialGradient(
       flamePos[0],
       flamePos[1],
       0.8 * s,
       flamePos[0],
       flamePos[1],
-      17 * s,
+      flameR,
     );
     flameHalo.addColorStop(0, '#ffffff');
     flameHalo.addColorStop(0.24, `rgba(255, 246, 194, ${(0.98 * flicker).toFixed(3)})`);
-    flameHalo.addColorStop(0.58, `rgba(255, 182, 62, ${(0.62 * flicker).toFixed(3)})`);
+    flameHalo.addColorStop(0.58, `rgba(255, 182, 62, ${(0.64 * flicker).toFixed(3)})`);
     flameHalo.addColorStop(1, 'rgba(255, 142, 26, 0)');
     ctx.beginPath();
-    ctx.arc(flamePos[0], flamePos[1], 17 * s, 0, Math.PI * 2);
+    ctx.arc(flamePos[0], flamePos[1], flameR, 0, Math.PI * 2);
     ctx.fillStyle = flameHalo;
     ctx.fill();
 
@@ -1039,6 +1081,14 @@ export class PondRippleCanvas {
       [-baseR, baseR],
     ] as const;
 
+    const wallOutwardNormals: ReadonlyArray<readonly [number, number]> = [
+      [0, -1],
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+    ];
+    const lerpCh = (a: number, b: number, t: number) => Math.round(a + (b - a) * t);
+
     for (let wi = 2; wi < 4; wi++) {
       const { i, n } = walls[wi];
       // Candle sits lower-center inside the lantern -> hotspot slightly below wall center!
@@ -1046,20 +1096,32 @@ export class PondRippleCanvas {
       const hotY = (bPts[i][1] + bPts[n][1]) * 0.34 + (tPts[i][1] + tPts[n][1]) * 0.16;
       const cx = (bPts[i][0] + bPts[n][0] + tPts[n][0] + tPts[i][0]) * 0.25;
       const cy = (bPts[i][1] + bPts[n][1] + tPts[n][1] + tPts[i][1]) * 0.25;
-      const isBrighter = wi === 3;
+
+      // Smooth continuous shading from rotated wall normal (eliminates discrete 45° snap between front faces!)
+      const [lnx, lny] = wallOutwardNormals[i];
+      const wnx = lnx * cosY - lny * sinY;
+      const wny = lnx * sinY + lny * cosY;
+      // Camera-facing & subtle directional catchlight: smoothly maps [-1..1] -> [0..1]
+      const facingDot = Math.max(0, Math.min(1, wny * 0.85 + wnx * 0.22 + 0.18));
+      const lit = facingDot * facingDot * (3 - 2 * facingDot); // smoothstep
 
       const paperGrad = ctx.createRadialGradient(hotX, hotY, 2.5 * s, cx, cy, 31 * s);
-      if (isBrighter) {
-        paperGrad.addColorStop(0, `rgba(255, 252, 228, ${(0.96 * flicker).toFixed(3)})`);
-        paperGrad.addColorStop(0.38, `rgba(255, 222, 138, ${(0.93 * flicker).toFixed(3)})`);
-        paperGrad.addColorStop(0.75, `rgba(236, 158, 66, ${(0.89 * flicker).toFixed(3)})`);
-        paperGrad.addColorStop(1, `rgba(196, 112, 38, ${(0.85 * flicker).toFixed(3)})`);
-      } else {
-        paperGrad.addColorStop(0, `rgba(255, 240, 194, ${(0.92 * flicker).toFixed(3)})`);
-        paperGrad.addColorStop(0.45, `rgba(244, 188, 94, ${(0.88 * flicker).toFixed(3)})`);
-        paperGrad.addColorStop(0.8, `rgba(210, 130, 48, ${(0.84 * flicker).toFixed(3)})`);
-        paperGrad.addColorStop(1, `rgba(168, 88, 28, ${(0.82 * flicker).toFixed(3)})`);
-      }
+      paperGrad.addColorStop(
+        0,
+        `rgba(255, ${lerpCh(242, 252, lit)}, ${lerpCh(198, 228, lit)}, ${((0.92 + 0.04 * lit) * flicker).toFixed(3)})`,
+      );
+      paperGrad.addColorStop(
+        0.42,
+        `rgba(${lerpCh(244, 255, lit)}, ${lerpCh(190, 222, lit)}, ${lerpCh(96, 138, lit)}, ${((0.88 + 0.05 * lit) * flicker).toFixed(3)})`,
+      );
+      paperGrad.addColorStop(
+        0.78,
+        `rgba(${lerpCh(212, 236, lit)}, ${lerpCh(132, 158, lit)}, ${lerpCh(48, 66, lit)}, ${((0.84 + 0.05 * lit) * flicker).toFixed(3)})`,
+      );
+      paperGrad.addColorStop(
+        1,
+        `rgba(${lerpCh(170, 196, lit)}, ${lerpCh(90, 112, lit)}, ${lerpCh(28, 38, lit)}, ${((0.82 + 0.03 * lit) * flicker).toFixed(3)})`,
+      );
       drawQuad([bPts[i], bPts[n], tPts[n], tPts[i]], paperGrad, '#462815', 1.85 * s);
 
       // Fine traditional horizontal wood lattice cross-bar + delicate handmade Washi fiber sheen

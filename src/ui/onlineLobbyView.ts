@@ -177,7 +177,6 @@ export class OnlineLobbyController {
   private profileTab: 'basic' | 'yaku' | 'guestbook' | 'account' = 'basic';
   private profileBioEditing = false;
   private myGuestbook: GuestbookEntry[] = [];
-  private myGbStampId = '';
   private myGbPickerOpen = false;
   private myGbSubmitting = false;
 
@@ -1891,7 +1890,6 @@ export class OnlineLobbyController {
       const hasDiscord = user.linkedProviders.includes('discord');
       const voiceObj = CHARACTER_VOICES.find((v) => v.id === user.avatarVoiceId) ?? CHARACTER_VOICES[0];
       const bioDisplay = (user.bio || '').trim();
-      const quickEmojis = ['🀄', '🎴', '👑', '🔥', '🎉', '👍', '😭', '🤔', '✨'];
 
       if (this.profileTab === 'basic') this.profileStatsState.subTab = 'basic';
       else if (this.profileTab === 'yaku') this.profileStatsState.subTab = 'yaku';
@@ -1926,30 +1924,18 @@ export class OnlineLobbyController {
               <div class="mui-pm-gb-wrap">
                 <div class="mui-pm-gb-head">
                   <h4>내 방명록 <span class="mp-pill">${this.myGuestbook.length}</span></h4>
-                  <small class="mp-sub">이모티콘·스탬프와 함께 인사말을 남겨보세요</small>
+                  <small class="mp-sub">스탬프나 한 줄 인사말을 남겨보세요</small>
                 </div>
                 <form class="mui-gb-form" id="ol-my-gb-form">
                   <div class="mui-gb-input-row">
                     <input type="text" class="mp-input" id="ol-my-gb-input" maxlength="160" placeholder="방명록 메시지를 입력해 주세요…" ${this.myGbSubmitting ? 'disabled' : ''} />
-                    <button type="button" class="mui-gb-act-btn ${this.myGbPickerOpen ? 'is-on' : ''}" id="ol-my-gb-toggle-emo" title="이모티콘 · 스탬프 선택"><span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg> 스탬프</span></button>
+                    <button type="button" class="mui-gb-act-btn ${this.myGbPickerOpen ? 'is-on' : ''}" id="ol-my-gb-toggle-emo" title="스탬프 선택 (누르면 바로 전송)"><span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg> 스탬프</span></button>
                     <button type="submit" class="mui-gb-act-btn is-submit" ${this.myGbSubmitting ? 'disabled' : ''}><span>남기기</span></button>
                   </div>
-                  ${
-                    this.myGbStampId
-                      ? `<div class="mui-gb-sel-stamp">
-                          <img src="${esc(resolveProfileIconUrl(this.myGbStampId, ''))}" alt="" />
-                          <span>스탬프 첨부됨</span>
-                          <button type="button" id="ol-my-gb-clear-stamp">✕ 해제</button>
-                        </div>`
-                      : ''
-                  }
                   <div class="mui-gb-picker ${this.myGbPickerOpen ? 'is-open' : ''}" id="ol-my-gb-picker">
-                    <div class="mui-gb-emoji-row">
-                      ${quickEmojis.map((em) => `<button type="button" class="mui-gb-emo-btn" data-my-gb-emo="${em}">${em}</button>`).join('')}
-                    </div>
                     <div class="mui-gb-stamp-grid">
                       ${ONLINE_STAMPS.map(
-                        (st) => `<button type="button" class="mui-gb-stamp-btn ${this.myGbStampId === st.id ? 'is-active' : ''}" data-my-gb-stamp="${st.id}" title="${esc(st.label)}">
+                        (st) => `<button type="button" class="mui-gb-stamp-btn" data-my-gb-stamp="${st.id}" title="${esc(st.label)} · 누르면 바로 전송" ${this.myGbSubmitting ? 'disabled' : ''}>
                           <img src="${st.img}" alt="${esc(st.label)}" draggable="false" />
                         </button>`,
                       ).join('')}
@@ -3105,23 +3091,21 @@ export class OnlineLobbyController {
       this.myGbPickerOpen = !this.myGbPickerOpen;
       this.render();
     });
-    this.container.querySelector('#ol-my-gb-clear-stamp')?.addEventListener('click', () => {
-      this.myGbStampId = '';
-      this.render();
-    });
-    this.container.querySelectorAll<HTMLButtonElement>('[data-my-gb-emo]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const inp = this.container.querySelector<HTMLInputElement>('#ol-my-gb-input');
-        if (inp) {
-          inp.value = `${inp.value}${btn.dataset.myGbEmo || ''}`.slice(0, 160);
-          inp.focus();
-        }
-      });
-    });
     this.container.querySelectorAll<HTMLButtonElement>('[data-my-gb-stamp]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
+        if (this.myGbSubmitting) return;
         const sid = btn.dataset.myGbStamp || '';
-        this.myGbStampId = this.myGbStampId === sid ? '' : sid;
+        if (!sid) return;
+        this.myGbSubmitting = true;
+        this.myGbPickerOpen = false;
+        const r = await onlineClient.postGuestbook(user.id, '', sid);
+        this.myGbSubmitting = false;
+        if (r.ok) {
+          this.myGuestbook = [r.entry, ...this.myGuestbook];
+          this.showToast('스탬프를 보냈어요.');
+        } else {
+          this.showToast(r.error);
+        }
         this.render();
       });
     });
@@ -3130,13 +3114,12 @@ export class OnlineLobbyController {
       if (this.myGbSubmitting) return;
       const inp = this.container.querySelector<HTMLInputElement>('#ol-my-gb-input');
       const msg = inp?.value.trim() || '';
-      if (!msg && !this.myGbStampId) return;
+      if (!msg) return;
       this.myGbSubmitting = true;
-      const r = await onlineClient.postGuestbook(user.id, msg, this.myGbStampId);
+      const r = await onlineClient.postGuestbook(user.id, msg, '');
       this.myGbSubmitting = false;
       if (r.ok) {
         this.myGuestbook = [r.entry, ...this.myGuestbook];
-        this.myGbStampId = '';
         this.myGbPickerOpen = false;
         this.showToast('방명록에 글을 남겼어요.');
       } else {

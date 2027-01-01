@@ -18,6 +18,8 @@ import {
   evaluateDiscardTenpaiOptions,
   evaluateTenpaiWaits,
 } from '../mcr/tenpaiCalculator.ts';
+import { calculateMcrScore } from '../mcr/scoreCalculator.ts';
+import { YAKU_INFO_MAP } from '../mcr/yakuCatalog.ts';
 import { TileId, WIND_CHARS, WIND_NAMES_KO, sortTileIds, tileNameKo } from '../mcr/tiles.ts';
 import { analyzeHandYakuPotential } from '../mcr/yakuPotential.ts';
 import {
@@ -565,9 +567,92 @@ export function openScenarioStudioModal(options: {
       vis,
     );
 
+    let winScoreHtml = '';
     let tenpaiHtml = '';
     if (cleanHand.length === expected14) {
       const scoreHand = buildScoreHand(cleanHand, selfMelds);
+      const winTile =
+        state.drawnTile !== null && cleanHand.includes(state.drawnTile)
+          ? state.drawnTile
+          : cleanHand[cleanHand.length - 1];
+      const baseWc = {
+        winningTile: winTile,
+        isLastTileInGame: state.wallRemaining <= 0,
+        isLastTileOfItsKind: (vis[winTile] ?? 0) >= 3,
+        isReplacementTile: false,
+        isRobbingTheKong: false,
+        seatWind: TileId.E + state.viewerSeat,
+        roundWind: TileId.E + state.roundWind,
+      };
+      const tsumoRes = calculateMcrScore(scoreHand, { ...baseWc, isDiscarded: false });
+      const ronRes = calculateMcrScore(scoreHand, { ...baseWc, isDiscarded: true });
+
+      if (tsumoRes.isComplete || ronRes.isComplete) {
+        const flowerCnt = state.flowers[state.viewerSeat].length;
+        const primary = tsumoRes.isComplete ? tsumoRes : ronRes;
+        const tsumoOk = tsumoRes.isComplete && tsumoRes.totalScore >= MINIMUM_HU_SCORE;
+        const ronOk = ronRes.isComplete && ronRes.totalScore >= MINIMUM_HU_SCORE;
+        const yakuChipsHtml = primary.yakus
+          .map((y) => {
+            const info = YAKU_INFO_MAP.get(y.yaku);
+            const nameKo = info?.nameKo ?? `역 #${y.yaku}`;
+            const nameZh = info?.nameZh ?? '';
+            const pts = y.score * Math.max(1, y.count);
+            const mult = y.count > 1 ? ` ×${y.count}` : '';
+            const tierCls =
+              pts >= 64 ? 't-88' : pts >= 24 ? 't-24' : pts >= 12 ? 't-12' : 't-low';
+            return `<span class="st-win-yaku-chip ${tierCls}">
+              <b>${esc(nameKo)}${mult}</b>
+              ${nameZh ? `<small>${esc(nameZh)}</small>` : ''}
+              <em>${pts}점</em>
+            </span>`;
+          })
+          .join('');
+        const flowerChipHtml =
+          flowerCnt > 0
+            ? `<span class="st-win-yaku-chip t-flower"><b>화패 ×${flowerCnt}</b><small>花牌</small><em>+${flowerCnt}점</em></span>`
+            : '';
+
+        const ronDiffNote =
+          ronRes.isComplete &&
+          tsumoRes.isComplete &&
+          ronRes.totalScore !== tsumoRes.totalScore
+            ? `<div class="st-win-ron-note">론 화료 기준: <b>${ronRes.totalScore}점</b>${flowerCnt > 0 ? ` (+화패 ${flowerCnt}점)` : ''} · ${ronRes.yakus
+                .map((y) => {
+                  const info = YAKU_INFO_MAP.get(y.yaku);
+                  return `${info?.nameKo ?? `#${y.yaku}`}(${y.score * Math.max(1, y.count)}점)`;
+                })
+                .join(' · ')}</div>`
+            : '';
+
+        winScoreHtml = `
+          <div class="st-win-panel ${tsumoOk || ronOk ? 'is-eligible' : 'is-short'}">
+            <div class="st-win-head">
+              <div class="st-win-title">
+                <span class="st-win-tile-tag">${renderTileSvg(winTile, 'sm')}<span>화료패 · ${esc(tileNameKo(winTile))}</span></span>
+                <span class="st-win-score-badge ${tsumoOk ? 'is-ok' : 'is-warn'}">
+                  쯔모 <b>${tsumoRes.totalScore}점</b>${flowerCnt > 0 ? ` <small>(+화패 ${flowerCnt})</small>` : ''}
+                </span>
+                ${
+                  ronRes.isComplete
+                    ? `<span class="st-win-score-badge ${ronOk ? 'is-ok' : 'is-warn'}">
+                        론 <b>${ronRes.totalScore}점</b>${flowerCnt > 0 ? ` <small>(+화패 ${flowerCnt})</small>` : ''}
+                      </span>`
+                    : ''
+                }
+              </div>
+              <span class="st-win-elig-tag ${tsumoOk || ronOk ? 'is-ok' : 'is-warn'}">
+                ${tsumoOk || ronOk ? '8점 기화 충족 · 화료 가능' : '8점 미만 · 기화 미달'}
+              </span>
+            </div>
+            <div class="st-win-yaku-list">
+              ${yakuChipsHtml}${flowerChipHtml}
+            </div>
+            ${ronDiffNote}
+          </div>
+        `;
+      }
+
       const opts = evaluateDiscardTenpaiOptions(
         cleanHand,
         scoreHand.callBlocks,
@@ -665,6 +750,7 @@ export function openScenarioStudioModal(options: {
           ${pot.specialAlert ? `<span class="st-meta-pill is-special">${esc(pot.specialAlert)}</span>` : ''}
           <span class="st-meta-pill">미공개 풀 ${Math.max(0, remWallCount)}장</span>
         </div>
+        ${winScoreHtml}
         ${routesHtml ? `<div class="st-route-list">${routesHtml}</div>` : ''}
         ${tenpaiHtml}
       </div>
