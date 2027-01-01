@@ -1497,9 +1497,33 @@ export class OnlineLobbyController {
               <div class="ofr-seat-stack">
                 ${(() => {
                   const readySet = new Set(this.rankedReadiness.readyIds);
-                  const defaultAiId =
-                    CALIBRATED_AI_MODELS.find((m) => m.isNeural && readySet.has(m.modelId))?.modelId ??
-                    'builtin-tactical';
+                  const preferredMix = ['aug-bc-s0', 'kdens3-master'].filter((id) => readySet.has(id));
+                  const fallbackNeural = CALIBRATED_AI_MODELS.find((m) => m.isNeural && readySet.has(m.modelId))?.modelId;
+                  const defaultMixPool =
+                    preferredMix.length > 0
+                      ? preferredMix
+                      : [fallbackNeural ?? 'builtin-tactical'];
+                  const defaultAiId = defaultMixPool[0];
+                  const aiCountMap = new Map<string, number>();
+                  for (const id of defaultMixPool) aiCountMap.set(id, 0);
+                  for (const seat of rm.seats) {
+                    if (seat.kind === 'ai' && seat.aiModelId && aiCountMap.has(seat.aiModelId)) {
+                      aiCountMap.set(seat.aiModelId, (aiCountMap.get(seat.aiModelId) ?? 0) + 1);
+                    }
+                  }
+                  const pickMixedDefaultAiId = (): string => {
+                    let chosen = defaultMixPool[0];
+                    let bestCount = aiCountMap.get(chosen) ?? 0;
+                    for (const id of defaultMixPool) {
+                      const cnt = aiCountMap.get(id) ?? 0;
+                      if (cnt < bestCount) {
+                        chosen = id;
+                        bestCount = cnt;
+                      }
+                    }
+                    aiCountMap.set(chosen, bestCount + 1);
+                    return chosen;
+                  };
                   const renderAiOptionsHtml = (selectedId: string): string => {
                     const groups: Array<{ label: string; tier: '최상급' | '고급' | '연습' }> = [
                       { label: '최상급 딥러닝 AI (1950~1970 R)', tier: '최상급' },
@@ -1526,6 +1550,7 @@ export class OnlineLobbyController {
                     .map((s) => {
                       const numBadge = `<div class="ofr-seat-num"><span>${s.slot + 1}</span><small>${seatLabels[s.slot]}</small></div>`;
                       if (s.kind === 'empty') {
+                        const slotDefaultAiId = pickMixedDefaultAiId();
                         return `<div class="ofr-seat-card is-empty">
                           ${numBadge}
                           <div class="ofr-seat-main">
@@ -1536,7 +1561,7 @@ export class OnlineLobbyController {
                             isHost
                               ? `<div class="ofr-seat-actions ofr-ai-picker-row">
                                   <select class="mp-select ofr-ai-select" data-fr-ai-sel="${s.slot}" aria-label="${seatLabels[s.slot]} AI 모델 선택">
-                                    ${renderAiOptionsHtml(defaultAiId)}
+                                    ${renderAiOptionsHtml(slotDefaultAiId)}
                                   </select>
                                   <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-fr-add-ai="${s.slot}">+ 배치</button>
                                 </div>`

@@ -17668,9 +17668,10 @@ html[data-theme='light'] .dr-clk-num {
   color: #5b482c;
 }
 
-/* Full Stats Overlay Modal (Lacquer-Scroll Frame) */
+/* Full Stats Overlay Modal */
+#mp-online-stats-modal,
 .oms-modal-overlay {
-  z-index: 140;
+  z-index: 220 !important;
 }
 .oms-modal {
   width: min(860px, 95vw);
@@ -22141,27 +22142,79 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
 .ol-shell.is-modern-ui .ol-back-scene-btn:hover {
   background: var(--mui-cyan);
 }
+.ol-shell.is-modern-ui .ol-top-right {
+  padding: 2px 6px 5px 4px;
+  gap: 9px;
+}
 .ol-shell.is-modern-ui .ol-live-chip,
 .ol-shell.is-modern-ui .ol-top-ico-btn {
-  border-radius: 99px;
-  padding: 6px 14px;
+  position: relative;
+  border-radius: 2px;
+  padding: 6px 13px 6px 11px;
   font-family: inherit;
   font-size: 12.5px;
-  font-weight: 700;
-  border: 1.5px solid #d4e3f4;
-  background: rgba(255, 255, 255, 0.94);
-  color: var(--mui-navy-deep);
-  box-shadow: 0 3px 0 rgba(24, 39, 66, 0.09);
+  font-weight: 800;
+  border: 1.5px solid #182742;
+  border-left: 4px solid #128afa;
+  background:
+    repeating-linear-gradient(-45deg, rgba(18, 138, 250, 0.04) 0 5px, transparent 5px 10px),
+    linear-gradient(135deg, #ffffff 0%, #eff6ff 100%);
+  color: #182742;
+  transform: skewX(-10deg);
+  box-shadow: inset 0 1px 0 #ffffff, 0 3px 0 #b8cce4;
+  transition: transform 115ms ease, box-shadow 115ms ease, background 115ms ease, color 115ms ease, border-color 115ms ease;
+}
+.ol-shell.is-modern-ui .ol-live-chip > span:not(.ol-dot),
+.ol-shell.is-modern-ui .ol-top-ico-btn > span,
+.ol-shell.is-modern-ui .ol-top-ico-btn > svg {
+  display: inline-block;
+  transform: skewX(10deg);
 }
 .ol-shell.is-modern-ui .ol-live-chip {
-  background: #e8fbf5;
-  border-color: #aee9d6;
-  color: #0b7a66;
+  background:
+    repeating-linear-gradient(-45deg, rgba(18, 184, 157, 0.06) 0 5px, transparent 5px 10px),
+    linear-gradient(125deg, #ffffff 0%, #e7fbf4 100%);
+  border-color: #182742;
+  border-left: 5px solid #12b89d;
+  color: #0b5d4e;
+  box-shadow: inset 0 1px 0 #ffffff, 0 3px 0 #182742;
+}
+.ol-shell.is-modern-ui .ol-live-chip .ol-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  transform: skewX(10deg) rotate(45deg);
+}
+.ol-shell.is-modern-ui .ol-live-chip .ol-dot.is-on {
+  background: #12b89d;
+  box-shadow: 0 0 0 2px rgba(18, 184, 157, 0.24);
 }
 .ol-shell.is-modern-ui .ol-top-ico-btn:hover,
 .ol-shell.is-modern-ui .ol-top-ico-btn.is-active {
-  background: var(--mui-navy);
-  border-color: var(--mui-navy);
+  transform: skewX(-10deg) translateY(-1px);
+  background: #182742;
+  border-color: #182742;
+  border-left-color: #ffe249;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #0b1629;
+}
+.ol-shell.is-modern-ui .ol-top-ico-btn:active {
+  transform: skewX(-10deg) translateY(2px);
+  box-shadow: 0 1px 0 #0b1629;
+}
+.ol-shell.is-modern-ui .ol-top-ico-btn.is-ai-back {
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.06) 0 6px, transparent 6px 12px),
+    linear-gradient(135deg, #182742 0%, #243859 100%);
+  border-color: #182742;
+  border-left: 5px solid #ffe249;
+  color: #ffffff;
+  box-shadow: 0 3px 0 #0b1629;
+}
+.ol-shell.is-modern-ui .ol-top-ico-btn.is-ai-back:hover {
+  background: linear-gradient(135deg, #0b63c5 0%, #128afa 100%);
+  border-color: #182742;
+  border-left-color: #ffe249;
   color: #ffffff;
 }
 
@@ -23348,10 +23401,20 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   .ol-mui-player-plate .ol-rating-val {
     font-size: 10px;
   }
+  .ol-shell.is-modern-ui .ol-top-right {
+    gap: 6px;
+    padding: 1px 4px 3px 2px;
+  }
   .ol-shell.is-modern-ui .ol-live-chip,
   .ol-shell.is-modern-ui .ol-top-ico-btn {
-    padding: 3px 9px;
+    padding: 3px 8px 3px 7px;
     font-size: 10px;
+    border-left-width: 3px;
+    box-shadow: 0 2px 0 #b8cce4;
+  }
+  .ol-shell.is-modern-ui .ol-live-chip,
+  .ol-shell.is-modern-ui .ol-top-ico-btn.is-ai-back {
+    box-shadow: 0 2px 0 #182742;
   }
   .ol-shell.is-modern-ui .ol-home-stage {
     grid-template-columns: 41% 59%;
@@ -24568,11 +24631,29 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   color: #182742;
 }
 .ol-shell.is-modern-ui .ol-rule-card h4 {
-  color: #182742;
+  color: #182742 !important;
   padding-bottom: 6px;
   margin-bottom: 10px;
   border-bottom: 1.5px solid #d4e3f3;
   font-weight: 900;
+}
+.ol-shell.is-modern-ui .ol-rule-list {
+  color: #243859 !important;
+  font-weight: 500;
+}
+.ol-shell.is-modern-ui .ol-rule-list li::marker {
+  color: #128afa;
+}
+.ol-shell.is-modern-ui .ol-rule-list b {
+  color: #0b63c5 !important;
+  font-weight: 900;
+}
+.ol-shell.is-modern-ui .ol-rules-scene code {
+  background: #e6f2ff !important;
+  border: 1px solid #bfd9f6;
+  border-radius: 2px;
+  color: #0b63c5 !important;
+  font-weight: 800;
 }
 .ol-shell.is-modern-ui .ol-formula-box {
   border-radius: 0 !important;
@@ -24580,11 +24661,36 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   border: 0 !important;
   border-left: 5px solid #182742 !important;
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
-  color: #182742;
+  color: #182742 !important;
 }
 .ol-shell.is-modern-ui .ol-formula-box code {
-  color: #0b63c5;
-  font-weight: 800;
+  background: transparent !important;
+  border: 0 !important;
+  color: #0b63c5 !important;
+  font-weight: 900;
+}
+.ol-shell.is-modern-ui .ol-formula-box small {
+  color: #364b68 !important;
+  font-weight: 600;
+}
+.ol-shell.is-modern-ui .ol-formula-box small b {
+  color: #182742 !important;
+}
+.ol-shell.is-modern-ui .ol-rule-subgrid > div {
+  border-radius: 2px !important;
+  background: #ffffff !important;
+  border: 1px solid #d4e3f3 !important;
+  border-left: 3.5px solid #128afa !important;
+}
+.ol-shell.is-modern-ui .ol-rule-subgrid strong {
+  color: #182742 !important;
+  font-weight: 900;
+}
+.ol-shell.is-modern-ui .ol-rule-subgrid p {
+  color: #364b68 !important;
+}
+.ol-shell.is-modern-ui .ol-rule-subgrid p b {
+  color: #182742 !important;
 }
 .ol-shell.is-modern-ui .ol-rule-table {
   border-collapse: collapse;
@@ -25650,4 +25756,88 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   border-color: #128afa !important;
   box-shadow: 0 0 0 2px rgba(18, 138, 250, 0.25);
 }
+
+/* F. Friends Match Chip, Leaderboard Rank Contrast, Rating Chart Deltas & Ready-Check Clock */
+.ol-shell.is-modern-ui .of-match-chip,
+.fp-modal.mui-modal .of-match-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  margin-left: 5px;
+  border-radius: 2px !important;
+  background: #fee2e2 !important;
+  border: 1px solid #f87171 !important;
+  border-left: 3.5px solid #dc2626 !important;
+  color: #991b1b !important;
+  font-size: 11px;
+  font-weight: 800;
+}
+.ol-shell.is-modern-ui .of-dot.is-match,
+.fp-modal.mui-modal .of-dot.is-match {
+  background: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.22);
+}
+.ol-shell.is-modern-ui .of-row.is-clickable:hover {
+  background: #eaf4ff !important;
+  border-color: #128afa !important;
+}
+.ol-shell.is-modern-ui .of-row-avatar {
+  background: #eaf3fe !important;
+  border: 1.5px solid #bfd3ea !important;
+  border-radius: 3px !important;
+}
+.ol-shell.is-modern-ui .of-sec h4 {
+  color: #182742 !important;
+  font-weight: 900;
+}
+.ol-shell.is-modern-ui .of-pres {
+  color: #4b6182 !important;
+  font-weight: 600;
+}
+.ol-shell.is-modern-ui .olb-rank {
+  border-radius: 2px;
+  padding: 2px 4px;
+  color: #364b68;
+}
+.ol-shell.is-modern-ui .olb-rank.r-1 {
+  background: #fef3c7;
+  color: #92400e !important;
+  border-left: 3px solid #d97706;
+}
+.ol-shell.is-modern-ui .olb-rank.r-2 {
+  background: #e2e8f0;
+  color: #334155 !important;
+  border-left: 3px solid #64748b;
+}
+.ol-shell.is-modern-ui .olb-rank.r-3 {
+  background: #ffedd5;
+  color: #9a3412 !important;
+  border-left: 3px solid #c2410c;
+}
+.ol-shell.is-modern-ui .ol-big-clock {
+  color: #0b63c5 !important;
+}
+.oms-panel.is-modern-ui .oms-rc-delta {
+  background: #eaf3fe !important;
+  color: #182742 !important;
+  border-radius: 2px;
+}
+.oms-panel.is-modern-ui .oms-rc-delta.is-pos {
+  background: #dcf8ef !important;
+  color: #065f46 !important;
+}
+.oms-panel.is-modern-ui .oms-rc-delta.is-neg {
+  background: #fee2e2 !important;
+  color: #991b1b !important;
+}
+.oms-panel.is-modern-ui .oms-rc-empty {
+  color: #526785 !important;
+}
+.oms-panel.is-modern-ui .oms-rc-legend {
+  color: #526785 !important;
+}
+.oms-panel.is-modern-ui .oms-rc-dot {
+  stroke: #ffffff !important;
+}
+
 
