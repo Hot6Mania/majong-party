@@ -379,9 +379,11 @@ const ALL_MCR_CODES = [
 ];
 
 const tileTexCache = new Map<string, HTMLCanvasElement>();
+const tileTexMipCache = new Map<string, HTMLCanvasElement[]>();
 const tileTexPending = new Set<string>();
 const texListeners = new Set<() => void>();
 let preloadStarted = false;
+let activeRenderDpr = 2;
 
 let flowerIconRedImg: HTMLImageElement | null = null;
 let flowerIconGoldImg: HTMLImageElement | null = null;
@@ -418,30 +420,66 @@ function stripSvgCardFrame(svgText: string, isFlower: boolean): string {
   return out;
 }
 
+function downsampleCanvasHalf(src: HTMLCanvasElement): HTMLCanvasElement {
+  const nw = Math.max(16, Math.round(src.width * 0.5));
+  const nh = Math.max(22, Math.round(src.height * 0.5));
+  const dst = document.createElement('canvas');
+  dst.width = nw;
+  dst.height = nh;
+  const g = dst.getContext('2d');
+  if (g) {
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, 0, 0, nw, nh);
+  }
+  return dst;
+}
+
 function rasterizeTileImage(code: string, img: HTMLImageElement, cropInnerBorder = false): HTMLCanvasElement {
+  // High-res base mip (224x296) + progressive 2x mipmap pyramid (224 -> 112 -> 56 -> 28)
+  // eliminates >2x bilinear downscale aliasing ("자글자글") on mobile river tiles!
+  const W = 224;
+  const H = 296;
   const cv = document.createElement('canvas');
-  cv.width = 112;
-  cv.height = 148;
+  cv.width = W;
+  cv.height = H;
   const g = cv.getContext('2d');
   if (g) {
-    const bg = g.createLinearGradient(0, 0, 112, 148);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    const bg = g.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, '#ffffff');
     bg.addColorStop(0.68, '#fcf9f1');
     bg.addColorStop(1, '#f0e8d8');
     g.fillStyle = bg;
-    g.fillRect(0, 0, 112, 148);
+    g.fillRect(0, 0, W, H);
     if (cropInnerBorder && img.naturalWidth > 0 && img.naturalHeight > 0) {
       const sx = img.naturalWidth * 0.08;
       const sy = img.naturalHeight * 0.08;
       const sw = img.naturalWidth * 0.84;
       const sh = img.naturalHeight * 0.84;
-      g.drawImage(img, sx, sy, sw, sh, 8, 8, 96, 132);
+      g.drawImage(img, sx, sy, sw, sh, 16, 16, W - 32, H - 32);
     } else {
-      g.drawImage(img, 5, 5, 102, 138);
+      g.drawImage(img, 10, 10, W - 20, H - 20);
     }
   }
+  const mip1 = downsampleCanvasHalf(cv);   // 112x148
+  const mip2 = downsampleCanvasHalf(mip1); // 56x74
+  const mip3 = downsampleCanvasHalf(mip2); // 28x37
   tileTexCache.set(code, cv);
+  tileTexMipCache.set(code, [cv, mip1, mip2, mip3]);
   return cv;
+}
+
+function selectTileMip(code: string, fallback: HTMLCanvasElement, dstDevicePx: number): HTMLCanvasElement {
+  const mips = tileTexMipCache.get(code);
+  if (!mips || mips.length === 0) return fallback;
+  // Pick the smallest mip level whose width is still >= 1.25x dstDevicePx (sweet spot for crisp anti-aliasing!)
+  const want = Math.max(24, dstDevicePx * 1.25);
+  for (let i = mips.length - 1; i >= 0; i--) {
+    if (mips[i].width >= want) return mips[i];
+  }
+  return mips[0];
 }
 
 function notifyTexListeners(): void {
@@ -548,6 +586,7 @@ function drawAffineTileFace(
   p2: ProjectedPoint,
   p3: ProjectedPoint,
   rotQuarter = 0,
+  code?: string,
 ): void {
   const q = [p0, p1, p2, p3];
   const r = ((rotQuarter % 4) + 4) % 4;
@@ -556,17 +595,20 @@ function drawAffineTileFace(
   const br = q[(r + 2) % 4];
   const bl = q[(r + 3) % 4];
 
-  const sw = img.width || 1;
-  const sh = img.height || 1;
   const cx = (tl.sx + tr.sx + br.sx + bl.sx) * 0.25;
   const cy = (tl.sy + tr.sy + br.sy + bl.sy) * 0.25;
-  const ux = (tr.sx - tl.sx + (br.sx - bl.sx)) * 0.51;
-  const uy = (tr.sy - tl.sy + (br.sy - bl.sy)) * 0.51;
-  const vx = (bl.sx - tl.sx + (br.sx - tr.sx)) * 0.51;
-  const vy = (bl.sy - tl.sy + (br.sy - tr.sy)) * 0.51;
+  const ux = (tr.sx - tl.sx + (br.sx - bl.sx)) * 0.505;
+  const uy = (tr.sy - tl.sy + (br.sy - bl.sy)) * 0.505;
+  const vx = (bl.sx - tl.sx + (br.sx - tr.sx)) * 0.505;
+  const vy = (bl.sy - tl.sy + (br.sy - tr.sy)) * 0.505;
+
+  const dstDeviceW = Math.hypot(ux, uy) * activeRenderDpr;
+  const srcImg = code ? selectTileMip(code, img, dstDeviceW) : img;
+  const sw = srcImg.width || 1;
+  const sh = srcImg.height || 1;
 
   ctx.transform(ux / sw, uy / sw, vx / sh, vy / sh, cx - 0.5 * (ux + vx), cy - 0.5 * (uy + vy));
-  ctx.drawImage(img, 0, 0);
+  ctx.drawImage(srcImg, 0, 0);
 }
 
 /**
@@ -781,7 +823,7 @@ function drawLaidTile3D(
     if (tex) {
       ctx.clip();
       ctx.save();
-      drawAffineTileFace(ctx, tex, tTL, tTR, tBR, tBL, rotQuarter);
+      drawAffineTileFace(ctx, tex, tTL, tTR, tBR, tBL, rotQuarter, code);
       ctx.restore();
       if (dim) {
         ctx.fillStyle = 'rgba(72, 86, 108, 0.28)';
@@ -794,10 +836,11 @@ function drawLaidTile3D(
   }
   ctx.restore();
 
-  // Inner ceramic rim
+  // Inner ceramic rim & adaptive silhouette stroke weight (crisp on small mobile river tiles!)
+  const tileScreenW = Math.hypot(tTR.sx - tTL.sx, tTR.sy - tTL.sy);
   drawRoundedQuadPath(ctx, tTL, tTR, tBR, tBL, 0.13);
-  ctx.strokeStyle = 'rgba(128, 108, 78, 0.24)';
-  ctx.lineWidth = 0.65;
+  ctx.strokeStyle = 'rgba(128, 108, 78, 0.22)';
+  ctx.lineWidth = Math.max(0.45, Math.min(0.65, tileScreenW * 0.02));
   ctx.stroke();
 
   // Cel/cartoon outer dark ink silhouette
@@ -809,8 +852,8 @@ function drawLaidTile3D(
   ctx.save();
   drawPolyPath(ctx, silhouette);
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(26, 20, 14, 0.78)';
-  ctx.lineWidth = 1.45;
+  ctx.strokeStyle = 'rgba(26, 20, 14, 0.72)';
+  ctx.lineWidth = Math.max(0.85, Math.min(1.45, tileScreenW * 0.044));
   ctx.stroke();
   ctx.restore();
 
@@ -2840,10 +2883,13 @@ export class McrTable3DRenderer {
 
   render(snap: McrTableSnapshot): void {
     this.lastSnap = snap;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const rect = this.canvas.getBoundingClientRect();
     const cssW = Math.max(320, rect.width || this.canvas.clientWidth || 900);
     const cssH = Math.max(240, rect.height || this.canvas.clientHeight || 560);
+    // Supersample up to 3x DPR on mobile/high-DPI screens so river tiles (`강`) look razor-sharp!
+    const rawDpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(3, Math.max(cssW <= 960 ? 2.5 : 1.5, rawDpr));
+    activeRenderDpr = dpr;
     const w = Math.round(cssW * dpr);
     const h = Math.round(cssH * dpr);
 

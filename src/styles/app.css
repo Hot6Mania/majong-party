@@ -7789,7 +7789,69 @@ body.is-in-table.is-mobile-browser {
 }
 
 .rv-viewer-body.is-ui-minimal {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(280px, 24vw, 336px);
+}
+
+/* PC Simple UI: ALWAYS docked cleanly in the right panel alongside full-height 3D tabletop! */
+@media (min-width: 761px) and (min-height: 541px) {
+  .rv-min-side-panel {
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    border-left: 1px solid var(--border);
+    background: color-mix(in srgb, var(--bg-card) 96%, #070c18);
+    display: flex;
+    flex-direction: column;
+    padding: 10px;
+    gap: 8px;
+  }
+  .rv-min-side-panel .rv-mob-tl-strip {
+    display: none;
+  }
+  .rv-min-side-panel .rv-min-deck {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border-top: 0;
+    background: transparent;
+    gap: 10px;
+  }
+  .rv-min-side-panel .rv-min-info-col {
+    order: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .rv-min-side-panel .rv-min-pc-tl {
+    order: 2;
+  }
+  .rv-min-side-panel .rv-min-nav-grid {
+    order: 3;
+    margin-top: auto;
+    grid-template-rows: 40px 38px 46px 42px;
+  }
+}
+
+/* Mobile Portrait Simple UI: keep vertical bottom deck cleanly below hand */
+@media (max-width: 760px) and (orientation: portrait) {
+  .rv-viewer-body.is-ui-minimal {
+    display: flex;
+    flex-direction: column;
+    grid-template-columns: none;
+  }
+  .rv-viewer-body.is-ui-minimal .rv-viewer-main {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .rv-min-side-panel {
+    flex: 0 0 auto;
+    width: 100%;
+  }
 }
 
 .rv-viewer-main {
@@ -18467,7 +18529,11 @@ html[data-theme='light'] .dr-clk-num {
     display: none !important;
   }
 
-  /* Landscape Simple UI: Hide bulky bottom `.rv-min-deck` so 3D board fills ~100% of screen! */
+  /* Landscape Simple UI: Hide bulky `.rv-min-side-panel` so 3D board fills ~100% of screen! */
+  .rv-viewer-shell .rv-viewer-body.is-ui-minimal {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.is-ui-minimal .rv-min-side-panel,
   .rv-viewer-shell .rv-viewer-body.is-ui-minimal .rv-min-deck,
   .rv-viewer-shell .rv-viewer-body.is-ui-minimal .rv-mob-tl-strip {
     display: none !important;
@@ -18500,39 +18566,43 @@ html[data-theme='light'] .dr-clk-num {
     pointer-events: auto;
   }
 
-  /* Show ultra-slim translucent draggable replay bar ABOVE hand AI probability bars (`추천도 막대` 안 가림!) */
+  /* Right-anchored ultra-slim translucent draggable replay bar:
+     sits cleanly in right margin BELOW south river & ABOVE AI probability bars (ZERO overlap!),
+     and collapses neatly to the right edge when minimized! */
   .rv-mob-fab-wrap.is-mode-minimal {
     display: flex !important;
     position: fixed;
-    left: 50%;
-    bottom: 92px;
-    transform: translateX(-50%);
+    left: auto;
+    right: max(6px, env(safe-area-inset-right));
+    bottom: 84px;
+    transform: none;
     z-index: 48;
     width: auto;
     max-width: calc(100vw - 12px);
     flex-direction: column;
-    align-items: center;
+    align-items: flex-end;
     gap: 4px;
     pointer-events: none;
   }
   .rv-mob-fab-wrap.is-mode-minimal.is-minimized {
     left: auto;
-    right: 8px;
-    bottom: 92px;
+    right: max(6px, env(safe-area-inset-right));
+    bottom: 84px;
     transform: none;
+    align-items: flex-end;
   }
   .rv-mob-fab-wrap.is-mode-minimal .rv-mob-fab {
     pointer-events: auto;
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    padding: 2px 5px;
+    gap: 1.5px;
+    padding: 2px 4px;
     border-radius: 999px;
-    background: rgba(10, 15, 24, 0.42);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.26);
+    background: rgba(8, 13, 22, 0.3);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.22);
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -18540,31 +18610,54 @@ html[data-theme='light'] .dr-clk-num {
   }
   .rv-mob-fab-wrap.is-mode-minimal.is-dragging .rv-mob-fab {
     cursor: grabbing;
-    background: rgba(10, 15, 24, 0.72);
+    background: rgba(8, 13, 22, 0.68);
     border-color: rgba(96, 165, 250, 0.55);
   }
   .rv-mob-fab-wrap.is-mode-minimal .rv-fab-btn {
-    height: 20px;
-    min-height: 20px;
-    padding: 0 5px;
-    font-size: 10px;
+    height: 19px;
+    min-height: 19px;
+    padding: 0 4.5px;
+    font-size: 9.5px;
+    letter-spacing: -0.02em;
+    background: rgba(15, 23, 42, 0.34);
+    color: rgba(248, 250, 252, 0.94);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
     white-space: nowrap;
   }
+  .rv-mob-fab-wrap.is-mode-minimal .rv-fab-btn.is-simple {
+    padding: 0 5px;
+    background: rgba(79, 70, 229, 0.36);
+    border-color: rgba(129, 140, 248, 0.42);
+  }
+  .rv-mob-fab-wrap.is-mode-minimal .rv-fab-btn.is-bad {
+    background: rgba(217, 119, 6, 0.26);
+    border-color: rgba(251, 191, 36, 0.36);
+  }
   .rv-mob-fab-wrap.is-mode-minimal .rv-fab-btn.is-more,
-  .rv-mob-fab-wrap.is-mode-minimal .rv-fab-btn.is-min-btn {
-    flex: 0 0 22px;
-    width: 22px;
+  .rv-mob-fab-wrap.is-mode-minimal .rv-fab-btn.is-min-btn,
+  .rv-mob-fab-wrap.is-mode-minimal .rv-fab-btn.is-expand {
+    flex: 0 0 19px;
+    width: 19px;
     padding: 0;
-    font-size: 11px;
+    font-size: 10.5px;
   }
   .rv-mob-fab-wrap.is-mode-minimal .rv-fab-btn.rv-fab-grip {
-    flex: 0 0 16px;
-    width: 16px;
+    flex: 0 0 14px;
+    width: 14px;
     padding: 0;
-    font-size: 10px;
+    font-size: 9.5px;
+    background: transparent;
   }
   .rv-mob-fab-wrap.is-mode-minimal .rv-fab-sep {
-    height: 11px;
+    height: 10px;
+    opacity: 0.35;
+  }
+  .rv-mob-fab-wrap.is-mode-minimal .rv-fab-drawer {
+    width: min(260px, calc(100vw - 16px));
+    padding: 5px;
+    background: rgba(10, 15, 24, 0.78);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
   }
   /* Hide bottom FAB in landscape Detail UI since right panel is already side-by-side */
   .rv-mob-fab-wrap.is-mode-detail {

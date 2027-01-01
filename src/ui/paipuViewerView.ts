@@ -2214,7 +2214,7 @@ export class PaipuViewerController {
           <div class="rv-mob-fab is-min" id="rv-mob-fab">
             <button type="button" class="rv-fab-btn rv-fab-grip" id="rv-fab-grip" title="드래그해 이동 · 두 번 탭하면 원위치 복구" aria-label="플로팅 바 이동">⠿</button>
             <button type="button" class="rv-fab-btn is-simple" data-rv-uimode="${toggleTargetMode}" title="${toggleTitle}">${toggleLabel}</button>
-            <button type="button" class="rv-fab-btn is-expand" id="rv-fab-expand" title="플로팅 조작 바 펼치기">조작 ▴</button>
+            <button type="button" class="rv-fab-btn is-expand" id="rv-fab-expand" title="플로팅 조작 바 펼치기">▴</button>
           </div>
         </div>
       `;
@@ -2249,12 +2249,12 @@ export class PaipuViewerController {
           <button type="button" class="rv-fab-btn is-wall ${this.showWallOpen ? 'is-open' : ''}" id="rv-fab-wall" title="남은 패산 · 향후 쯔모 보기">패산</button>
           <button type="button" class="rv-fab-btn is-more ${this.mobFabDrawerOpen ? 'is-open' : ''}" id="rv-fab-more" title="국 이동 · AI 복기 · 편집 · 이미지" aria-expanded="${this.mobFabDrawerOpen ? 'true' : 'false'}">⚙</button>
           <span class="rv-fab-sep" aria-hidden="true"></span>
-          <button type="button" class="rv-fab-btn" id="rv-fab-prev-turn" title="이전 순">‹ 순</button>
-          <button type="button" class="rv-fab-btn is-bad" id="rv-fab-prev-bad" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="이전 ${filterMeta.lbl}">‹ 악수</button>
-          <button type="button" class="rv-fab-btn is-bad" id="rv-fab-next-bad" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="다음 ${filterMeta.lbl}">악수 ›</button>
-          <button type="button" class="rv-fab-btn" id="rv-fab-next-turn" title="다음 순">순 ›</button>
+          <button type="button" class="rv-fab-btn" id="rv-fab-prev-turn" title="이전 순">‹순</button>
+          <button type="button" class="rv-fab-btn is-bad" id="rv-fab-prev-bad" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="이전 ${filterMeta.lbl}">‹악수</button>
+          <button type="button" class="rv-fab-btn is-bad" id="rv-fab-next-bad" ${filterMeta.cnt === 0 ? 'disabled' : ''} title="다음 ${filterMeta.lbl}">악수›</button>
+          <button type="button" class="rv-fab-btn" id="rv-fab-next-turn" title="다음 순">순›</button>
           <span class="rv-fab-sep" aria-hidden="true"></span>
-          <button type="button" class="rv-fab-btn is-min-btn" id="rv-fab-min" title="플로팅 바 접기">▾</button>
+          <button type="button" class="rv-fab-btn is-min-btn" id="rv-fab-min" title="우측으로 접기">▾</button>
         </div>
       </div>
     `;
@@ -2581,16 +2581,19 @@ export class PaipuViewerController {
                 }
               </div>
             </div>
-            ${(() => {
-              if (this.uiMode !== 'minimal') return '';
-              const mobTl = this.renderTimelineHtml();
-              const mobTlHtml = mobTl
-                ? `<div class="rv-mob-tl-strip"><div class="rv-timeline" aria-label="순목 타임라인">${mobTl}</div></div>`
-                : '';
-              return `${mobTlHtml}${this.renderMinimalDeckHtml(frame, viewerSeat, roundLabelKo)}`;
-            })()}
           </div>
 
+          ${
+            this.uiMode === 'minimal'
+              ? (() => {
+                  const mobTl = this.renderTimelineHtml();
+                  const mobTlHtml = mobTl
+                    ? `<div class="rv-mob-tl-strip"><div class="rv-timeline">${mobTl}</div></div>`
+                    : '';
+                  return `<aside class="rv-min-side-panel" aria-label="간단 복기 조작 패널">${mobTlHtml}${this.renderMinimalDeckHtml(frame, viewerSeat, roundLabelKo)}</aside>`;
+                })()
+              : ''
+          }
           ${this.uiMode === 'detail' ? `<div class="rv-room-splitter" id="rv-room-splitter" role="separator" aria-orientation="vertical" title="드래그해 좌우 폭 조절 · 더블클릭으로 기본 크기 복원"></div>` : ''}
           ${this.renderSidePanelHtml(frame, viewerSeat, roundLabelKo)}
         </div>
