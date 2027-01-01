@@ -11816,12 +11816,19 @@ html[data-theme='light'] .mdm-caveat strong {
   color: #047857;
 }
 
-/* Mobile Touch-Scrub ("드르르륵 올라가면서 화면 같은 패 보이기") */
-.hand-tile-btn.is-touch-scrub {
-  transform: translateY(-18px) scale(1.06) !important;
+/* Mobile Touch-Scrub ("드르르륵 올라가면서 화면 같은 패 보이기") — Live Table & Paipu Viewer */
+.hand-tile-btn.is-touch-scrub,
+.rv-hand-tile-wrap.is-touch-scrub,
+.rv-viewer-shell .self-hand-strip > .mj-tile.hd.is-touch-scrub {
+  transform: translateY(-16px) scale(1.06) !important;
   z-index: 25 !important;
-  filter: drop-shadow(0 10px 16px rgba(56, 189, 248, 0.48));
-  transition: transform 90ms cubic-bezier(0.22, 1, 0.36, 1), filter 90ms ease;
+  filter: drop-shadow(0 10px 16px rgba(56, 189, 248, 0.52));
+  transition: transform 85ms cubic-bezier(0.22, 1, 0.36, 1), filter 85ms ease;
+}
+.mcr-play-shell .mcr-stage,
+.mcr-play-shell .mcr-self-dock,
+.mcr-play-shell .self-hand-strip {
+  touch-action: none;
 }
 
 /* Online 5+20s Turn Timer HUD */
@@ -14163,32 +14170,48 @@ html[data-theme='light'] .mdm-caveat strong {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 3px;
-    width: 100%;
-    padding: 5px 6px;
+    gap: 2px;
+    width: auto;
+    max-width: 100%;
+    padding: 3px 5px;
     border-radius: 999px;
-    background: rgba(12, 18, 30, 0.88);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(148, 163, 184, 0.28);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.08) inset;
+    background: rgba(10, 15, 24, 0.46);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.28), 0 1px 0 rgba(255, 255, 255, 0.08) inset;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+  }
+
+  .rv-mob-fab-wrap.is-dragging .rv-mob-fab {
+    cursor: grabbing;
+    background: rgba(10, 15, 24, 0.72);
+    border-color: rgba(96, 165, 250, 0.55);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(96, 165, 250, 0.28);
+  }
+
+  .rv-mob-fab-wrap.is-pos-reset {
+    transition: left 0.22s ease, top 0.22s ease, bottom 0.22s ease, transform 0.22s ease;
   }
 
   .rv-mob-fab.is-min {
     width: auto;
-    padding: 4px 6px;
-    gap: 4px;
+    padding: 2px 5px;
+    gap: 3px;
   }
 
   [data-theme='light'] .rv-mob-fab {
-    background: rgba(255, 255, 255, 0.92);
+    background: rgba(255, 255, 255, 0.52);
     border-color: rgba(15, 23, 42, 0.14);
-    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.18);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
   }
 
   .rv-fab-sep {
     width: 1px;
-    height: 18px;
+    height: 12px;
     background: rgba(148, 163, 184, 0.26);
     flex-shrink: 0;
   }
@@ -14196,22 +14219,37 @@ html[data-theme='light'] .mdm-caveat strong {
   .rv-fab-btn {
     appearance: none;
     border: 1px solid transparent;
-    background: rgba(148, 163, 184, 0.13);
-    color: #f1f5f9;
+    background: rgba(148, 163, 184, 0.14);
+    color: rgba(241, 245, 249, 0.92);
     font-family: inherit;
-    font-size: 11.5px;
+    font-size: 10.5px;
     font-weight: 700;
     line-height: 1;
-    height: 32px;
-    padding: 0 7px;
+    height: 22px;
+    padding: 0 6px;
     border-radius: 999px;
     white-space: nowrap;
     cursor: pointer;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     transition: background 0.12s, transform 0.08s;
+  }
+
+  .rv-fab-btn.rv-fab-grip {
+    flex: 0 0 18px;
+    width: 18px;
+    padding: 0;
+    background: transparent;
+    color: rgba(203, 213, 225, 0.68);
+    font-size: 11px;
+    letter-spacing: -0.05em;
+    cursor: grab;
+  }
+
+  [data-theme='light'] .rv-fab-btn.rv-fab-grip {
+    color: rgba(71, 85, 105, 0.72);
   }
 
   .rv-fab-btn:active:not(:disabled) {
@@ -18462,44 +18500,71 @@ html[data-theme='light'] .dr-clk-num {
     pointer-events: auto;
   }
 
-  /* Show sleek floating replay pill bar (`패산 / ‹ 순 / ‹ 악수 / 악수 › / 순 › / 패널`) in landscape Simple UI */
+  /* Show ultra-slim translucent draggable replay bar ABOVE hand AI probability bars (`추천도 막대` 안 가림!) */
   .rv-mob-fab-wrap.is-mode-minimal {
     display: flex !important;
     position: fixed;
     left: 50%;
-    bottom: 58px;
+    bottom: 92px;
     transform: translateX(-50%);
     z-index: 48;
     width: auto;
-    max-width: calc(100vw - 16px);
+    max-width: calc(100vw - 12px);
     flex-direction: column;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     pointer-events: none;
   }
   .rv-mob-fab-wrap.is-mode-minimal.is-minimized {
     left: auto;
-    right: 10px;
-    bottom: 62px;
+    right: 8px;
+    bottom: 92px;
     transform: none;
   }
   .rv-mob-fab-wrap.is-mode-minimal .rv-mob-fab {
     pointer-events: auto;
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    padding: 4px 7px;
+    gap: 2px;
+    padding: 2px 5px;
     border-radius: 999px;
-    background: rgba(12, 18, 30, 0.78);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    border: 1px solid rgba(148, 163, 184, 0.3);
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+    background: rgba(10, 15, 24, 0.42);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.26);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+  }
+  .rv-mob-fab-wrap.is-mode-minimal.is-dragging .rv-mob-fab {
+    cursor: grabbing;
+    background: rgba(10, 15, 24, 0.72);
+    border-color: rgba(96, 165, 250, 0.55);
   }
   .rv-mob-fab-wrap.is-mode-minimal .rv-fab-btn {
-    padding: 4px 8px;
-    font-size: 11px;
+    height: 20px;
+    min-height: 20px;
+    padding: 0 5px;
+    font-size: 10px;
     white-space: nowrap;
+  }
+  .rv-mob-fab-wrap.is-mode-minimal .rv-fab-btn.is-more,
+  .rv-mob-fab-wrap.is-mode-minimal .rv-fab-btn.is-min-btn {
+    flex: 0 0 22px;
+    width: 22px;
+    padding: 0;
+    font-size: 11px;
+  }
+  .rv-mob-fab-wrap.is-mode-minimal .rv-fab-btn.rv-fab-grip {
+    flex: 0 0 16px;
+    width: 16px;
+    padding: 0;
+    font-size: 10px;
+  }
+  .rv-mob-fab-wrap.is-mode-minimal .rv-fab-sep {
+    height: 11px;
   }
   /* Hide bottom FAB in landscape Detail UI since right panel is already side-by-side */
   .rv-mob-fab-wrap.is-mode-detail {
@@ -19037,5 +19102,344 @@ html[data-theme='light'] .dr-clk-num {
     padding: 5px 14px !important;
     font-size: 11.5px !important;
     min-height: 29px;
+  }
+}
+
+/* ============================================================================
+   9. Slim Mobile Lobby + Quick Section Jump Bar + Always-Visible Bottom-Right
+      Start / Scroll-Top / AI-Opponents Dock (NEVER covers `.mp-footer`!)
+   ============================================================================ */
+.mp-lobby-jumpbar {
+  display: none;
+}
+
+.mp-lobby-fab-dock {
+  position: fixed;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  z-index: 44;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 999px;
+  background: rgba(12, 18, 30, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+}
+
+[data-theme='light'] .mp-lobby-fab-dock {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.16);
+}
+
+.mp-lfab-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(148, 163, 184, 0.14);
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s, transform 0.1s;
+}
+
+.mp-lfab-btn.is-top {
+  width: 32px;
+  padding: 0;
+  font-size: 14px;
+}
+
+.mp-lfab-btn:active {
+  transform: scale(0.95);
+}
+
+[data-theme='light'] .mp-lfab-btn {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+}
+
+.mp-lfab-start {
+  appearance: none;
+  border: 1px solid rgba(96, 165, 250, 0.55);
+  background: linear-gradient(135deg, #2563eb, #3b82f6);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.42);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s, filter 0.12s;
+}
+
+.mp-lfab-start:active {
+  transform: scale(0.96);
+}
+
+/* Reserve clean bottom clearance below `.mp-footer` when lobby floating dock is present so footer is NEVER covered! */
+.mp-app:has(.mp-lobby-fab-dock) .mp-footer {
+  padding-bottom: max(76px, calc(66px + env(safe-area-inset-bottom))) !important;
+}
+
+#lobby-sec-env,
+#lobby-sec-opponents,
+#lobby-sec-style {
+  scroll-margin-top: 56px;
+}
+
+@media (max-width: 760px) {
+  .mp-lobby {
+    gap: 10px !important;
+  }
+  .mp-hero {
+    padding: 12px 13px !important;
+    gap: 10px !important;
+    border-radius: 14px !important;
+  }
+  .mp-hero-logo {
+    height: 38px !important;
+  }
+  .mp-hero-text h1 {
+    font-size: 16.5px !important;
+    margin: 2px 0 !important;
+  }
+  .mp-hero-text p {
+    font-size: 11.5px !important;
+    line-height: 1.38 !important;
+  }
+  .mp-hero-actions {
+    gap: 6px !important;
+  }
+  .mp-hero-actions .mp-btn-xl {
+    padding: 9px 12px !important;
+    font-size: 13px !important;
+  }
+
+  /* Sticky compact section-jump pill bar at top of mobile lobby */
+  .mp-lobby-jumpbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    position: sticky;
+    top: 4px;
+    z-index: 30;
+    padding: 4px 6px;
+    border-radius: 999px;
+    background: rgba(12, 18, 30, 0.78);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  [data-theme='light'] .mp-lobby-jumpbar {
+    background: rgba(255, 255, 255, 0.86);
+    border-color: rgba(15, 23, 42, 0.12);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+  }
+  .mp-jbar-pill {
+    flex: 1 1 auto;
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-sub);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 5px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+  .mp-jbar-pill.is-active {
+    background: rgba(59, 130, 246, 0.22);
+    border-color: rgba(96, 165, 250, 0.48);
+    color: #93c5fd;
+  }
+  [data-theme='light'] .mp-jbar-pill.is-active {
+    background: rgba(37, 99, 235, 0.12);
+    border-color: rgba(37, 99, 235, 0.35);
+    color: #1d4ed8;
+  }
+
+  /* Slimmer lobby panels & play environment controls — drastically reduces mobile scroll fatigue! */
+  .mp-lobby .mp-panel {
+    padding: 11px 11px !important;
+    border-radius: 14px !important;
+  }
+  .mp-lobby .mp-panel-head {
+    margin-bottom: 8px !important;
+  }
+  .mp-lobby .mp-panel-head h3 {
+    font-size: 14px !important;
+  }
+  .mp-lobby .mp-length-pills {
+    gap: 5px !important;
+  }
+  .mp-lobby .mp-len-pill {
+    padding: 6px 6px !important;
+    border-radius: 10px !important;
+  }
+  .mp-lobby .mp-len-pill strong {
+    font-size: 12.5px !important;
+  }
+  .mp-lobby .mp-len-pill span {
+    font-size: 10px !important;
+  }
+  .mp-lobby .mp-ai-mode-row {
+    margin-top: 8px !important;
+    gap: 5px !important;
+  }
+  .mp-lobby .mp-form-row {
+    margin-top: 8px !important;
+    gap: 7px !important;
+    grid-template-columns: 1fr 1fr !important;
+  }
+  .mp-lobby .mp-form-row label {
+    font-size: 11px !important;
+    gap: 3px !important;
+  }
+  .mp-lobby .mp-form-row .mp-input,
+  .mp-lobby .mp-form-row .mp-select {
+    padding: 6px 8px !important;
+    font-size: 12px !important;
+  }
+  .mp-toss-assist {
+    margin-top: 9px !important;
+    gap: 6px !important;
+  }
+  .mta-head {
+    gap: 2px !important;
+  }
+  .mta-title {
+    font-size: 12.5px !important;
+  }
+  .mta-sub {
+    display: none !important;
+  }
+  .mta-seg-cards {
+    gap: 5px !important;
+  }
+  .mta-seg-card {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    padding: 6px 9px !important;
+    gap: 6px !important;
+    border-radius: 10px !important;
+  }
+  .mta-seg-meta strong {
+    font-size: 11.5px !important;
+    white-space: nowrap;
+  }
+  .mta-seg-meta span {
+    display: none !important;
+  }
+  .mp-toss-seg {
+    padding: 2px !important;
+    border-radius: 8px !important;
+    gap: 2px !important;
+  }
+  .mp-toss-seg .mp-seg-btn {
+    padding: 4px 7px !important;
+    font-size: 11px !important;
+    border-radius: 6px !important;
+  }
+  .mta-group-grid {
+    gap: 6px !important;
+  }
+  .mta-group {
+    padding: 7px 8px !important;
+    border-radius: 11px !important;
+    gap: 4px !important;
+  }
+  .mta-group-lbl {
+    font-size: 10.5px !important;
+    padding-bottom: 3px !important;
+  }
+  .mta-switch-list {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 3px 6px !important;
+  }
+  .mta-switch-row {
+    padding: 4px 4px !important;
+    gap: 5px !important;
+    border-radius: 7px !important;
+  }
+  .mta-sw-copy b {
+    font-size: 11px !important;
+    line-height: 1.2 !important;
+  }
+  .mta-sw-copy small {
+    display: none !important;
+  }
+  .mta-sw-pill,
+  .mta-sw-pill i {
+    width: 30px !important;
+    height: 17px !important;
+  }
+  .mta-sw-pill i::after {
+    width: 13px !important;
+    height: 13px !important;
+  }
+  .mta-sw-pill input:checked + i::after {
+    transform: translateX(13px) !important;
+  }
+  .mp-lobby .mp-coach-pick-box {
+    margin-top: 8px !important;
+    padding: 8px 9px !important;
+  }
+  .mp-lobby .mp-appearance-section,
+  .mp-lobby .mp-audio-section {
+    margin-top: 8px !important;
+    padding-top: 8px !important;
+  }
+  .mp-lobby-fab-dock {
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    gap: 4px;
+    padding: 4px 5px;
+  }
+  .mp-lfab-btn {
+    height: 29px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  .mp-lfab-btn.is-top {
+    width: 29px;
+    font-size: 13px;
+  }
+  .mp-lfab-start {
+    height: 31px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 350px) {
+  .mta-switch-list {
+    grid-template-columns: 1fr !important;
   }
 }

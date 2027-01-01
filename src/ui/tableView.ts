@@ -3557,6 +3557,7 @@ export class McrTableViewController {
         (e) => {
           if (!this.lobbyPrefs.doubleTapPass) return;
           if ((e.target as HTMLElement).closest('button, .mcr-theme-pop')) return;
+          if (performance.now() < this.suppressHandClickUntil) return;
           const now = Date.now();
           if (now - this.lastTouchTapAt <= 320) {
             this.lastTouchTapAt = 0;
@@ -3643,6 +3644,37 @@ export class McrTableViewController {
     const handStrip = this.container.querySelector<HTMLElement>('#self-hand-strip');
     const handBtns = Array.from(this.container.querySelectorAll<HTMLButtonElement>('.hand-tile-btn'));
     const dragHintEl = this.container.querySelector<HTMLElement>('#mcr-drag-hint');
+    const playMainEl = this.container.querySelector<HTMLElement>('.mcr-play-main');
+
+    const findScrubHandBtn = (clientX: number, clientY: number): HTMLButtonElement | null => {
+      const direct = document
+        .elementFromPoint(clientX, clientY)
+        ?.closest<HTMLButtonElement>('.hand-tile-btn');
+      if (direct && !direct.classList.contains('is-tedashi-gap')) return direct;
+      if (!handStrip || handBtns.length === 0) return null;
+      const stripRect = handStrip.getBoundingClientRect();
+      if (
+        clientY < stripRect.top - 32 ||
+        clientY > stripRect.bottom + 28 ||
+        clientX < stripRect.left - 14 ||
+        clientX > stripRect.right + 14
+      ) {
+        return null;
+      }
+      let best: HTMLButtonElement | null = null;
+      let bestDist = Infinity;
+      for (const b of handBtns) {
+        if (b.classList.contains('is-tedashi-gap')) continue;
+        const r = b.getBoundingClientRect();
+        if (clientX >= r.left - 2 && clientX <= r.right + 2) return b;
+        const d = Math.abs(clientX - (r.left + r.width * 0.5));
+        if (d < bestDist && d <= r.width * 0.75) {
+          bestDist = d;
+          best = b;
+        }
+      }
+      return best;
+    };
 
     const applyHoverTile = (tid: number | null) => {
       if (this.hoveredTileId === tid) return;
@@ -3655,6 +3687,80 @@ export class McrTableViewController {
         this.updateTenpaiBoxInPlace(snap);
       }
     };
+
+    // Outside-to-Hand Touch/Pointer Scrubbing ("밖에 찍고 드르륵"):
+    // Touch/press outside the hand (on the table/dock) and slide across the hand tiles to lift them
+    // and highlight matching tiles on the 3D/2D board + Tenpai waits whenever Tenpai Assist is ON!
+    if (playMainEl && handBtns.length > 0) {
+      playMainEl.addEventListener('pointerdown', (downEv) => {
+        if (downEv.button !== 0 && downEv.pointerType === 'mouse') return;
+        const target = downEv.target as HTMLElement | null;
+        if (!target) return;
+        if (
+          target.closest(
+            '.hand-tile-btn, button, a, input, select, .mcr-3d-left-dock, .mcr-call-bar, .mcr-tenpai-box, .mcr-yaku-roadmap, .mcr-theme-pop, .mcr-3d-plate, .mcr-stamp-popover, .mcr-online-timer',
+          )
+        ) {
+          return;
+        }
+        this.cleanupActiveHandGesture?.();
+        const pointerId = downEv.pointerId;
+        let lastScrubIdx: number | null = null;
+        let didScrub = false;
+
+        const clearAllScrub = () => {
+          for (const b of handBtns) b.classList.remove('is-touch-scrub');
+        };
+
+        const onMove = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
+          const el = findScrubHandBtn(ev.clientX, ev.clientY);
+          if (el) {
+            didScrub = true;
+            const sIdx = Number(el.dataset.hidx);
+            const sTid = Number(el.dataset.tid);
+            if (lastScrubIdx !== sIdx) {
+              lastScrubIdx = sIdx;
+              clearAllScrub();
+              el.classList.add('is-touch-scrub');
+              if (ev.pointerType !== 'mouse') playAudio.playDraw();
+              applyHoverTile(sTid);
+            }
+          } else if (lastScrubIdx !== null) {
+            lastScrubIdx = null;
+            clearAllScrub();
+            applyHoverTile(null);
+          }
+        };
+
+        const detach = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          clearAllScrub();
+          if (didScrub) {
+            applyHoverTile(null);
+          }
+          if (this.cleanupActiveHandGesture === detach) {
+            this.cleanupActiveHandGesture = null;
+          }
+        };
+
+        const onUp = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
+          detach();
+          if (didScrub) {
+            this.lastTouchTapAt = 0;
+            this.suppressHandClickUntil = performance.now() + 340;
+          }
+        };
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+        this.cleanupActiveHandGesture = detach;
+      });
+    }
 
     const executeHandDiscard = (tid: number, sourceEl?: HTMLElement | null) => {
       const autoHu = this.getAutoHuAction(snap);
@@ -3802,22 +3908,21 @@ export class McrTableViewController {
           }
 
           if (mode === 'scrub') {
-            const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLButtonElement>(
-              '.hand-tile-btn',
-            );
+            const el = findScrubHandBtn(ev.clientX, ev.clientY);
             if (el) {
               const sIdx = Number(el.dataset.hidx);
               const sTid = Number(el.dataset.tid);
               if (lastScrubIdx !== sIdx) {
                 lastScrubIdx = sIdx;
                 clearScrubHighlight();
+                el.classList.add('is-touch-scrub');
                 if (ev.pointerType !== 'mouse') {
-                  el.classList.add('is-touch-scrub');
                   playAudio.playDraw();
                 }
                 applyHoverTile(sTid);
               }
             } else {
+              lastScrubIdx = null;
               clearScrubHighlight();
               applyHoverTile(null);
             }

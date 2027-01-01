@@ -167,6 +167,12 @@ export class PaipuViewerController {
   private blunderFilter: 'bad' | 'critical' | 'mismatch' = 'bad';
   private mobFabMinimized = false;
   private mobFabDrawerOpen = false;
+  private mobFabPos: { x: number; y: number } | null = null;
+  private suppressFabClickUntil = 0;
+  private lastFabGripTapAt = 0;
+  private hoveredTileId: number | null = null;
+  private cleanupActiveScrub: (() => void) | null = null;
+  private cleanupActiveFabDrag: (() => void) | null = null;
   private compareCache = new Map<
     string,
     Array<{ id: string; name: string; shortName: string; color: string; output: AiDecisionOutput }>
@@ -201,6 +207,17 @@ export class PaipuViewerController {
       const savedSideW = Number(localStorage.getItem('mahjong_party_paipu_side_w_v1'));
       if (Number.isFinite(savedSideW) && savedSideW >= 320 && savedSideW <= 680) {
         this.sidePanelWidthPx = Math.round(savedSideW);
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      const savedFab = localStorage.getItem('mahjong_party_rv_fab_pos_v1');
+      if (savedFab) {
+        const parsed = JSON.parse(savedFab) as { x?: unknown; y?: unknown };
+        if (typeof parsed.x === 'number' && typeof parsed.y === 'number' && Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
+          this.mobFabPos = { x: parsed.x, y: parsed.y };
+        }
       }
     } catch {
       // ignore
@@ -2194,7 +2211,8 @@ export class PaipuViewerController {
     if (this.mobFabMinimized) {
       return `
         <div class="rv-mob-fab-wrap is-minimized ${modeCls}" id="rv-mob-fab-wrap" aria-label="모바일 플로팅 조작 바">
-          <div class="rv-mob-fab is-min">
+          <div class="rv-mob-fab is-min" id="rv-mob-fab">
+            <button type="button" class="rv-fab-btn rv-fab-grip" id="rv-fab-grip" title="드래그해 이동 · 두 번 탭하면 원위치 복구" aria-label="플로팅 바 이동">⠿</button>
             <button type="button" class="rv-fab-btn is-simple" data-rv-uimode="${toggleTargetMode}" title="${toggleTitle}">${toggleLabel}</button>
             <button type="button" class="rv-fab-btn is-expand" id="rv-fab-expand" title="플로팅 조작 바 펼치기">조작 ▴</button>
           </div>
@@ -2225,7 +2243,8 @@ export class PaipuViewerController {
     return `
       <div class="rv-mob-fab-wrap ${modeCls}" id="rv-mob-fab-wrap" aria-label="모바일 플로팅 조작 바">
         ${drawerHtml}
-        <div class="rv-mob-fab">
+        <div class="rv-mob-fab" id="rv-mob-fab">
+          <button type="button" class="rv-fab-btn rv-fab-grip" id="rv-fab-grip" title="드래그해 이동 · 두 번 탭하면 원위치 복구" aria-label="플로팅 바 이동">⠿</button>
           <button type="button" class="rv-fab-btn is-simple" data-rv-uimode="${toggleTargetMode}" title="${toggleTitle}">${toggleLabel}</button>
           <button type="button" class="rv-fab-btn is-wall ${this.showWallOpen ? 'is-open' : ''}" id="rv-fab-wall" title="남은 패산 · 향후 쯔모 보기">패산</button>
           <button type="button" class="rv-fab-btn is-more ${this.mobFabDrawerOpen ? 'is-open' : ''}" id="rv-fab-more" title="국 이동 · AI 복기 · 편집 · 이미지" aria-expanded="${this.mobFabDrawerOpen ? 'true' : 'false'}">⚙</button>
@@ -2645,7 +2664,264 @@ export class PaipuViewerController {
     this.bindEvents();
   }
 
+  private update2DSameTileHighlight(tid: number | null): void {
+    this.container.querySelectorAll<HTMLElement>('.mcr-stage [data-board-tid]').forEach((el) => {
+      const match = tid !== null && Number(el.dataset.boardTid) === tid;
+      el.classList.toggle('is-same-tile-hl', match);
+    });
+  }
+
+  private applyPaipuHoverTile(tid: number | null): void {
+    if (this.hoveredTileId === tid) return;
+    this.hoveredTileId = tid;
+    this.renderer3d?.setVisualOptions({ highlightTileId: tid });
+    this.update2DSameTileHighlight(tid);
+  }
+
+  private applyMobFabSavedPos(wrap: HTMLElement | null): void {
+    if (!wrap) return;
+    if (!this.mobFabPos) {
+      wrap.classList.remove('is-custom-pos');
+      wrap.style.left = '';
+      wrap.style.top = '';
+      wrap.style.right = '';
+      wrap.style.bottom = '';
+      wrap.style.transform = '';
+      return;
+    }
+    const vw = window.innerWidth || 667;
+    const vh = window.innerHeight || 375;
+    const rect = wrap.getBoundingClientRect();
+    const w = Math.max(80, rect.width || 240);
+    const h = Math.max(24, rect.height || 26);
+    const cx = Math.max(4, Math.min(vw - w - 4, this.mobFabPos.x));
+    const cy = Math.max(4, Math.min(vh - h - 4, this.mobFabPos.y));
+    wrap.classList.add('is-custom-pos');
+    wrap.style.left = `${Math.round(cx)}px`;
+    wrap.style.top = `${Math.round(cy)}px`;
+    wrap.style.right = 'auto';
+    wrap.style.bottom = 'auto';
+    wrap.style.transform = 'none';
+  }
+
   private bindEvents(): void {
+    this.cleanupActiveScrub?.();
+    this.cleanupActiveFabDrag?.();
+    const viewerMain = this.container.querySelector<HTMLElement>('.rv-viewer-main');
+    const handStrip = this.container.querySelector<HTMLElement>('.self-hand-strip');
+    const handTiles = Array.from(
+      this.container.querySelectorAll<HTMLElement>('.self-hand-strip .mj-tile.hd[data-board-tid]'),
+    );
+
+    const getTileVisualTarget = (tileEl: HTMLElement): HTMLElement =>
+      tileEl.closest<HTMLElement>('.rv-hand-tile-wrap') ?? tileEl;
+
+    const clearHandScrubVisual = () => {
+      for (const t of handTiles) {
+        t.classList.remove('is-touch-scrub');
+        getTileVisualTarget(t).classList.remove('is-touch-scrub');
+      }
+    };
+
+    const findScrubTile = (clientX: number, clientY: number): HTMLElement | null => {
+      const direct = document
+        .elementFromPoint(clientX, clientY)
+        ?.closest<HTMLElement>('.self-hand-strip .mj-tile.hd[data-board-tid]');
+      if (direct) return direct;
+      if (!handStrip || handTiles.length === 0) return null;
+      const stripRect = handStrip.getBoundingClientRect();
+      if (
+        clientY < stripRect.top - 34 ||
+        clientY > stripRect.bottom + 28 ||
+        clientX < stripRect.left - 14 ||
+        clientX > stripRect.right + 14
+      ) {
+        return null;
+      }
+      let best: HTMLElement | null = null;
+      let bestDist = Infinity;
+      for (const t of handTiles) {
+        const r = t.getBoundingClientRect();
+        if (clientX >= r.left - 2 && clientX <= r.right + 2) return t;
+        const d = Math.abs(clientX - (r.left + r.width * 0.5));
+        if (d < bestDist && d <= r.width * 0.75) {
+          bestDist = d;
+          best = t;
+        }
+      }
+      return best;
+    };
+
+    // Desktop mouse hover over hand tiles highlights matching board tiles
+    for (const tileEl of handTiles) {
+      const tid = Number(tileEl.dataset.boardTid);
+      if (!Number.isFinite(tid)) continue;
+      tileEl.addEventListener('pointerenter', (ev) => {
+        if (ev.pointerType === 'mouse') this.applyPaipuHoverTile(tid);
+      });
+    }
+    if (handStrip) {
+      handStrip.addEventListener('mouseleave', () => {
+        this.applyPaipuHoverTile(null);
+      });
+    }
+
+    // Touch / pointer outside-to-hand & across-hand scrubbing ("밖에 찍고 드르륵") in Paipu Viewer!
+    if (viewerMain && handTiles.length > 0) {
+      viewerMain.addEventListener('pointerdown', (downEv) => {
+        if (downEv.button !== 0 && downEv.pointerType === 'mouse') return;
+        const target = downEv.target as HTMLElement | null;
+        if (!target) return;
+        if (
+          target.closest(
+            'button, a, input, select, .rv-left-dock, .rv-diamond-toggle, .rv-floating-bar, .rv-wall-modal, .rv-mob-fab-wrap, .self-badge, .mcr-3d-plate',
+          )
+        ) {
+          return;
+        }
+        this.cleanupActiveScrub?.();
+        const pointerId = downEv.pointerId;
+        let lastEl: HTMLElement | null = null;
+
+        const updateAt = (x: number, y: number, isTouch: boolean) => {
+          const hit = findScrubTile(x, y);
+          if (hit) {
+            if (hit !== lastEl) {
+              lastEl = hit;
+              clearHandScrubVisual();
+              getTileVisualTarget(hit).classList.add('is-touch-scrub');
+              hit.classList.add('is-touch-scrub');
+              if (isTouch) playAudio.playDraw();
+              const tid = Number(hit.dataset.boardTid);
+              this.applyPaipuHoverTile(Number.isFinite(tid) ? tid : null);
+            }
+          } else if (lastEl !== null) {
+            lastEl = null;
+            clearHandScrubVisual();
+            this.applyPaipuHoverTile(null);
+          }
+        };
+
+        if (target.closest('.self-hand-strip')) {
+          updateAt(downEv.clientX, downEv.clientY, downEv.pointerType !== 'mouse');
+        }
+
+        const onMove = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
+          updateAt(ev.clientX, ev.clientY, ev.pointerType !== 'mouse');
+        };
+        const detach = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onEnd);
+          window.removeEventListener('pointercancel', onEnd);
+          clearHandScrubVisual();
+          this.applyPaipuHoverTile(null);
+          if (this.cleanupActiveScrub === detach) this.cleanupActiveScrub = null;
+        };
+        const onEnd = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
+          detach();
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onEnd);
+        window.addEventListener('pointercancel', onEnd);
+        this.cleanupActiveScrub = detach;
+      });
+    }
+
+    // Draggable Mobile Floating Replay Bar (drag anywhere to move + double-tap grip/bar to reset!)
+    const fabWrap = this.container.querySelector<HTMLElement>('#rv-mob-fab-wrap');
+    const fabBar = this.container.querySelector<HTMLElement>('#rv-mob-fab');
+    const fabGrip = this.container.querySelector<HTMLElement>('#rv-fab-grip');
+    if (fabWrap && fabBar) {
+      this.applyMobFabSavedPos(fabWrap);
+      const resetFabPosition = () => {
+        this.mobFabPos = null;
+        try { localStorage.removeItem('mahjong_party_rv_fab_pos_v1'); } catch { /* ignore */ }
+        this.applyMobFabSavedPos(fabWrap);
+        fabWrap.classList.add('is-pos-reset');
+        setTimeout(() => fabWrap.classList.remove('is-pos-reset'), 260);
+      };
+
+      fabBar.addEventListener(
+        'click',
+        (ev) => {
+          if (performance.now() < this.suppressFabClickUntil) {
+            ev.preventDefault();
+            ev.stopPropagation();
+          }
+        },
+        true,
+      );
+
+      fabGrip?.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        const now = performance.now();
+        if (now - this.lastFabGripTapAt <= 360) {
+          this.lastFabGripTapAt = 0;
+          resetFabPosition();
+        } else {
+          this.lastFabGripTapAt = now;
+        }
+      });
+
+      fabBar.addEventListener('dblclick', (ev) => {
+        if ((ev.target as HTMLElement).closest('button:not(#rv-fab-grip)')) return;
+        ev.preventDefault();
+        resetFabPosition();
+      });
+
+      fabBar.addEventListener('pointerdown', (downEv) => {
+        if (downEv.button !== 0 && downEv.pointerType === 'mouse') return;
+        this.cleanupActiveFabDrag?.();
+        const pointerId = downEv.pointerId;
+        const startX = downEv.clientX;
+        const startY = downEv.clientY;
+        const initRect = fabWrap.getBoundingClientRect();
+        let dragging = false;
+
+        const onMove = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
+          const dx = ev.clientX - startX;
+          const dy = ev.clientY - startY;
+          if (!dragging) {
+            if (Math.hypot(dx, dy) < 6) return;
+            dragging = true;
+            fabWrap.classList.add('is-dragging');
+          }
+          const vw = window.innerWidth || 667;
+          const vh = window.innerHeight || 375;
+          const nextX = Math.max(4, Math.min(vw - initRect.width - 4, initRect.left + dx));
+          const nextY = Math.max(4, Math.min(vh - initRect.height - 4, initRect.top + dy));
+          this.mobFabPos = { x: nextX, y: nextY };
+          this.applyMobFabSavedPos(fabWrap);
+        };
+
+        const detach = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          fabWrap.classList.remove('is-dragging');
+          if (this.cleanupActiveFabDrag === detach) this.cleanupActiveFabDrag = null;
+        };
+
+        const onUp = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
+          detach();
+          if (dragging && this.mobFabPos) {
+            this.suppressFabClickUntil = performance.now() + 280;
+            try {
+              localStorage.setItem('mahjong_party_rv_fab_pos_v1', JSON.stringify(this.mobFabPos));
+            } catch { /* ignore */ }
+          }
+        };
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+        this.cleanupActiveFabDrag = detach;
+      });
+    }
     this.container.querySelector('#rv-back-btn')?.addEventListener('click', () => {
       this.stopAutoPlay();
       this.onBack();
@@ -3102,6 +3378,8 @@ export class PaipuViewerController {
 
   dispose(): void {
     this.stopAutoPlay();
+    this.cleanupActiveScrub?.();
+    this.cleanupActiveFabDrag?.();
     if (this.shoutTimer) clearTimeout(this.shoutTimer);
     this.fxPortalHost?.remove();
     this.fxPortalHost = null;

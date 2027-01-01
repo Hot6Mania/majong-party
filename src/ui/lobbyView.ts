@@ -803,6 +803,10 @@ export async function renderLobbyView(
       missingIds.length > 0
         ? `⬇ AI 모델 다운로드 후 시작 · ${esc(MATCH_LENGTH_LABELS[prefs.matchLength])}`
         : `▶ 대국 시작 · ${esc(MATCH_LENGTH_LABELS[prefs.matchLength])}`;
+    const fabStartLabel =
+      missingIds.length > 0
+        ? `⬇ 다운로드 · 시작`
+        : `▶ 대국 시작`;
 
     container.innerHTML = `
       <div class="mp-lobby">
@@ -828,8 +832,14 @@ export async function renderLobbyView(
         ${resumeBannerHtml}
         ${installBannerHtml}
 
+        <nav class="mp-lobby-jumpbar" aria-label="로비 빠른 이동">
+          <button type="button" class="mp-jbar-pill is-active" data-lobby-jump="lobby-sec-env">1. 대국 · 환경</button>
+          <button type="button" class="mp-jbar-pill" data-lobby-jump="lobby-sec-opponents">2. AI 상대 고르기</button>
+          <button type="button" class="mp-jbar-pill" data-lobby-jump="lobby-sec-style">탁자 · 소리</button>
+        </nav>
+
         <div class="mp-lobby-grid">
-          <section class="mp-panel">
+          <section class="mp-panel" id="lobby-sec-env">
             <div class="mp-panel-head">
               <h3>1. 대국 길이 · 어시스트 설정</h3>
               <span class="mp-pill">공식 좌석 회전</span>
@@ -1029,7 +1039,7 @@ export async function renderLobbyView(
               <span class="mp-sub" style="display:block;margin-top:6px;font-size:11px">초급·중급 연습 봇은 실시간 코칭·복기에 사용할 수 없어요.</span>
             </div>
 
-            <div class="mp-appearance-section">
+            <div class="mp-appearance-section" id="lobby-sec-style">
               <div class="mp-assist-title">탁자 스타일 · 2D/3D 시점</div>
               ${renderAppearanceControlsHtml(appearancePrefs, { include3dToggle: true })}
             </div>
@@ -1039,7 +1049,7 @@ export async function renderLobbyView(
             </div>
           </section>
 
-          <section class="mp-panel">
+          <section class="mp-panel" id="lobby-sec-opponents">
             <div class="mp-panel-head mp-opp-head">
               <div>
                 <h3>2. 대국할 AI 상대 고르기</h3>
@@ -1133,9 +1143,44 @@ export async function renderLobbyView(
           </div>
           <button type="button" class="mp-btn mp-btn-primary" id="lobby-go-online-btn">온라인 로비 입장 ▶</button>
         </section>
+
+        <div class="mp-lobby-fab-dock" id="lobby-fab-dock" aria-label="빠른 이동 및 대국 시작">
+          <button type="button" class="mp-lfab-btn is-jump" id="lobby-fab-jump-opp" title="2. 대국할 AI 상대 고르기로 이동">2. AI 상대</button>
+          <button type="button" class="mp-lfab-btn is-top" id="lobby-fab-top" title="맨 위로 올리기" aria-label="맨 위로">↑</button>
+          <button type="button" class="mp-lfab-start" id="lobby-fab-start-btn">${fabStartLabel}</button>
+        </div>
       </div>
       ${renderDownloadModalHtml(missingIds, installedNeuralCount)}
     `;
+
+    const scrollToSection = (id: string) => {
+      const target = container.querySelector<HTMLElement>(`#${id}`);
+      if (!target) return;
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
+    container.querySelectorAll<HTMLButtonElement>('[data-lobby-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.dataset.lobbyJump;
+        if (!targetId) return;
+        container.querySelectorAll<HTMLButtonElement>('[data-lobby-jump]').forEach((b) =>
+          b.classList.toggle('is-active', b === btn),
+        );
+        scrollToSection(targetId);
+      });
+    });
+
+    container.querySelector('#lobby-fab-jump-opp')?.addEventListener('click', () => {
+      scrollToSection('lobby-sec-opponents');
+    });
+
+    container.querySelector('#lobby-fab-top')?.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    container.querySelector('#lobby-fab-start-btn')?.addEventListener('click', () => {
+      container.querySelector<HTMLButtonElement>('#lobby-start-btn')?.click();
+    });
 
     container.querySelector('#lobby-go-online-btn')?.addEventListener('click', () => {
       onGoOnline?.();
