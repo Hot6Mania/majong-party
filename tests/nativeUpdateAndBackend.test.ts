@@ -71,7 +71,8 @@ describe('native tensor wire encoding & desktop external URL guard', () => {
 
 describe('clean per-tab SPA URL routing (paipu-review style)', () => {
   it('resolves each tab path and deep-link paipu matchId cleanly', () => {
-    expect(resolveRouteFromPath('/')).toEqual({ tab: 'play', isExplicitPath: false });
+    expect(resolveRouteFromPath('/')).toEqual({ tab: 'online', isExplicitPath: false });
+    expect(resolveRouteFromPath('/online')).toEqual({ tab: 'online', isExplicitPath: true });
     expect(resolveRouteFromPath('/play')).toEqual({ tab: 'play', isExplicitPath: true });
     expect(resolveRouteFromPath('/models/')).toEqual({ tab: 'models', isExplicitPath: true });
     expect(resolveRouteFromPath('/history')).toEqual({ tab: 'history', isExplicitPath: true });

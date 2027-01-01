@@ -17,8 +17,8 @@ export interface ParsedAppRoute {
 }
 
 export const ROUTE_TITLES: Record<AppRouteTab | 'yaku' | 'studio', string> = {
-  play: '작연 · 국표마작 AI 대국',
-  online: '온라인 대전 · 작연 (시즌 0)',
+  play: 'AI 대국 · 작연',
+  online: '작연 · 국표마작 온라인 대전',
   models: '모델 보관함 · 작연',
   history: '대국 기록 · 작연',
   paipu: '패보 복기 · 작연',
@@ -44,17 +44,17 @@ export function resolveRouteFromPath(pathname: string, search = ''): ParsedAppRo
     .replace(/\/+$/, '')
     .toLowerCase();
 
-  // Legacy query-param shortcuts (`/?tab=models`, `/?tab=history`, `/?tab=play`)
+  // Legacy query-param shortcuts (`/?tab=models`, `/?tab=history`, `/?tab=play`, `/?tab=online`)
   if (!norm || norm === '/index.html') {
     try {
       const urlTab = new URLSearchParams(search).get('tab');
-      if (urlTab === 'models' || urlTab === 'history' || urlTab === 'play') {
+      if (urlTab === 'models' || urlTab === 'history' || urlTab === 'play' || urlTab === 'online') {
         return { tab: urlTab, isExplicitPath: true };
       }
     } catch {
       // ignore
     }
-    return { tab: 'play', isExplicitPath: false };
+    return { tab: 'online', isExplicitPath: false };
   }
 
   if (norm === '/play') return { tab: 'play', isExplicitPath: true };
@@ -96,7 +96,7 @@ export function resolveRouteFromPath(pathname: string, search = ''): ParsedAppRo
     return { tab: 'paipu', matchId: matchId || undefined, isExplicitPath: true };
   }
 
-  return { tab: 'play', isExplicitPath: false };
+  return { tab: 'online', isExplicitPath: false };
 }
 
 export function syncBrowserUrl(targetPath: string, mode: 'push' | 'replace' = 'push'): void {

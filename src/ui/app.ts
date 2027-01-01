@@ -102,7 +102,7 @@ export class MahjongPartyApp {
   private root: HTMLElement;
   private aiPool = new LiveMcrAiPool();
   private aiComputeBridge = new LocalEncryptedAiComputeBridge(onlineClient, this.aiPool);
-  private activeTab: AppTab = 'play';
+  private activeTab: AppTab = 'online';
   private activeSession: McrGameSession | null = null;
   private activeTableCtrl: McrTableViewController | null = null;
   private activePaipuCtrl: PaipuViewerController | null = null;
@@ -400,9 +400,9 @@ export class MahjongPartyApp {
       void this.renderActiveTab();
       return 'handled';
     }
-    // 4. Switch secondary tabs back to play lobby
-    if (this.activeTab !== 'play') {
-      this.switchTab('play');
+    // 4. Switch secondary tabs back to main online lobby
+    if (this.activeTab !== 'online') {
+      this.switchTab('online');
       return 'handled';
     }
     return 'root';
@@ -518,15 +518,15 @@ export class MahjongPartyApp {
               </div>
             </div>
             <nav class="mp-nav" role="tablist">
+              <button class="mp-nav-btn ${this.activeTab === 'online' ? 'is-active' : ''}" data-tab="online" title="온라인 대전 (메인 로비)">
+                <span class="mp-nav-ico">${SVG_NAV_ONLINE}</span>
+                <span class="mp-nav-lbl-full">온라인 대전</span>
+                <span class="mp-nav-lbl-short">온라인</span>
+              </button>
               <button class="mp-nav-btn ${this.activeTab === 'play' ? 'is-active' : ''}" data-tab="play" title="AI 대국">
                 <span class="mp-nav-ico">${SVG_NAV_PLAY}</span>
                 <span class="mp-nav-lbl-full">AI 대국</span>
                 <span class="mp-nav-lbl-short">AI 대국</span>
-              </button>
-              <button class="mp-nav-btn ${this.activeTab === 'online' ? 'is-active' : ''}" data-tab="online" title="온라인 대전">
-                <span class="mp-nav-ico">${SVG_NAV_ONLINE}</span>
-                <span class="mp-nav-lbl-full">온라인 대전</span>
-                <span class="mp-nav-lbl-short">온라인</span>
               </button>
               <button class="mp-nav-btn ${this.activeTab === 'history' ? 'is-active' : ''}" data-tab="history" title="대국 기록">
                 <span class="mp-nav-ico">${SVG_NAV_HISTORY}</span>
@@ -597,7 +597,7 @@ export class MahjongPartyApp {
     `;
 
     this.root.querySelector('#nav-brand')?.addEventListener('click', () => {
-      this.switchTab('play');
+      this.switchTab('online');
     });
     this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => {
       b.addEventListener('click', () => this.switchTab(b.dataset.tab as AppTab));

@@ -751,7 +751,7 @@ export class OnlineLobbyController {
           </div>
           ${this.authError ? `<div class="mp-form-msg is-err" style="margin-top:10px">${esc(this.authError)}</div>` : ''}
           <div class="ol-auth-foot">
-            <button type="button" class="mp-link-btn" id="ol-back-ai">← AI 대국 로비로 돌아가기</button>
+            <button type="button" class="mp-link-btn" id="ol-back-ai">로그인 없이 AI 대국 바로 하기 →</button>
           </div>
         </div>
       </div>
@@ -2268,8 +2268,8 @@ export class OnlineLobbyController {
             <button type="button" class="ol-top-ico-btn ${this.scene === 'settings' ? 'is-active' : ''}" id="ol-top-settings" title="화면 · 해상도 · 탁자 · 동기화 설정">
               <span>설정</span>
             </button>
-            <button type="button" class="ol-top-ico-btn is-ai-back" id="ol-top-ai">
-              ${renderRippleIcon('practice', 14)} <span>AI 연습</span>
+            <button type="button" class="ol-top-ico-btn is-ai-back" id="ol-top-ai" title="로컬 딥러닝 AI 대국 · 복기 · 국면 생성">
+              ${renderRippleIcon('practice', 14)} <span>AI 대국</span>
             </button>
           </div>
         </header>
