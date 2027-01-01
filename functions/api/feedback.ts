@@ -68,6 +68,7 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
       contact?: string;
       website?: string;
       meta?: Record<string, string>;
+      diagReport?: string;
     } | null;
 
     if (!raw || typeof raw !== 'object') return json({ ok: false, error: '잘못된 요청 형식입니다.' }, 400, context.request);
@@ -80,6 +81,7 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     if (message.length < 5) return json({ ok: false, error: '내용을 5자 이상 적어 주세요.' }, 400, context.request);
 
     const meta = raw.meta && typeof raw.meta === 'object' ? raw.meta : {};
+    const diagReport = typeof raw.diagReport === 'string' ? raw.diagReport.trim().slice(0, 64000) : '';
 
     // Option A: Direct Discord Webhook (if configured in Cloudflare Pages env secrets)
     const webhookUrl = context.env?.DISCORD_WEBHOOK_URL?.trim();
@@ -87,30 +89,53 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
       const fields: Array<{ name: string; value: string; inline?: boolean }> = [];
       if (contact) fields.push({ name: '연락처', value: contact, inline: true });
       const metaEntries = Object.entries(meta)
-        .filter(([, v]) => Boolean(v))
+        .filter(([k, v]) => Boolean(v) && k !== 'diagLog')
         .slice(0, 8)
-        .map(([k, v]) => `**${k}**: ${String(v).slice(0, 80)}`);
+        .map(([k, v]) => `**${k}**: ${String(v).slice(0, 120)}`);
       if (metaEntries.length > 0) {
         fields.push({ name: '환경 / 대국 정보', value: metaEntries.join('\n'), inline: false });
       }
+      const diagFileName = `jakyeon-diag-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.txt`;
+      if (diagReport) {
+        const lineCount = diagReport.split('\n').length;
+        fields.push({
+          name: '진단 로그 첨부',
+          value: `\`${diagFileName}\` (${lineCount}줄 · ${(diagReport.length / 1024).toFixed(1)} KB)`,
+          inline: false,
+        });
+      }
 
-      const discordRes = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: '작연 (雀宴) 피드백',
-          embeds: [
-            {
-              title: `[작연] ${CAT_LABELS[category] ?? '💬 피드백'}`,
-              description: message,
-              color: CAT_COLORS[category] ?? 0x6366f1,
-              fields,
-              footer: { text: 'mahjong-party.cnabe.stream' },
-              timestamp: new Date().toISOString(),
-            },
-          ],
-        }),
-      });
+      const webhookPayload = {
+        username: '작연 (雀宴) 피드백',
+        embeds: [
+          {
+            title: `[작연] ${CAT_LABELS[category] ?? '💬 피드백'}`,
+            description: message,
+            color: CAT_COLORS[category] ?? 0x6366f1,
+            fields,
+            footer: { text: 'mahjong-party.cnabe.stream' },
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      };
+
+      let discordRes: Response;
+      if (diagReport) {
+        const form = new FormData();
+        form.append('payload_json', JSON.stringify(webhookPayload));
+        form.append(
+          'files[0]',
+          new Blob([diagReport], { type: 'text/plain; charset=utf-8' }),
+          diagFileName,
+        );
+        discordRes = await fetch(webhookUrl, { method: 'POST', body: form });
+      } else {
+        discordRes = await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(webhookPayload),
+        });
+      }
       if (!discordRes.ok) {
         return json({ ok: false, error: '디스코드 전송에 실패했어요.' }, 502, context.request);
       }
@@ -119,9 +144,12 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
 
     // Option B: Relay server-to-server to shared cnabe.stream feedback API
     const relayUrl = context.env?.FEEDBACK_RELAY_URL?.trim() || 'https://paipu-api.cnabe.stream/api/feedback';
+    const relayMsg = diagReport
+      ? `[작연 · mahjong-party]\n${message}\n\n[최근 진단 로그]\n\`\`\`\n${diagReport.slice(-500)}\n\`\`\``
+      : `[작연 · mahjong-party]\n${message}`;
     const relayPayload = {
       category,
-      message: `[작연 · mahjong-party]\n${message}`,
+      message: relayMsg.slice(0, 1900),
       contact,
       website: '',
       meta: {

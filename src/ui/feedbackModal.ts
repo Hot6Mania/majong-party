@@ -165,7 +165,7 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
               <span>함께 첨부</span>
             </label>
           </div>
-          <p class="mp-sub" style="margin:2px 0 8px">AI 대국 또는 온라인 대전에서 문제가 생겼다면 대국 진단 로그를 함께 보낼 수 있어요.</p>
+          <p class="mp-sub" style="margin:2px 0 8px">피드백 전송 시 전체 진단 로그 파일(<code>.txt</code>)이 디폴트로 함께 첨부돼요.</p>
           <div class="mp-fb-diag-actions">
             <button type="button" class="mp-btn mp-btn-xs" id="mp-fb-diag-toggle">로그 펼치기</button>
             <button type="button" class="mp-btn mp-btn-xs" id="mp-fb-diag-copy">로그 복사</button>
@@ -295,13 +295,11 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
     submitBtn.disabled = true;
     submitBtn.textContent = '보내는 중…';
 
-    const diagAttachment = diagEl?.checked ? diagLog.formatReport(40).slice(-950) : '';
+    const includeDiag = diagEl ? diagEl.checked : true;
+    const fullDiagReport = includeDiag ? diagLog.formatReport(200).slice(-48000) : '';
     const baseMeta = metaEl?.checked
       ? collectDeviceMeta(opts.currentView, opts.extraMeta)
       : { app: '작연 (mahjong-party)' };
-    if (diagAttachment) {
-      baseMeta.diagLog = diagAttachment;
-    }
 
     const payload = {
       category: selectedCat,
@@ -309,6 +307,7 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
       contact: (contactEl?.value || '').trim().slice(0, 120),
       website: (hpEl?.value || '').trim(),
       meta: baseMeta,
+      diagReport: fullDiagReport,
     };
 
     const sendTo = async (url: string): Promise<void> => {
