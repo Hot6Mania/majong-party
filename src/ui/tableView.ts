@@ -834,7 +834,7 @@ export class McrTableViewController {
             </span>
             <span class="hkb-judge-line" aria-hidden="true"></span>
             <span class="hkb-pad" aria-hidden="true"></span>
-            <span class="hkb-tag is-${b.tone}">${esc(b.label)}</span>
+            ${b.label ? `<span class="hkb-tag is-${b.tone}">${esc(b.label)}</span>` : ''}
           </div>
         `;
       })
@@ -966,7 +966,8 @@ export class McrTableViewController {
         top.ev !== undefined && matched?.ev !== undefined ? matched.ev - top.ev : undefined;
       const seq = ++this.afterFeedbackSeq;
 
-      // Fire rhythm-game vertical light beams directly from the EXACT hand tile positions!
+      // Fire subtle rhythm-game vertical light beams directly from the EXACT hand tile positions
+      // (text/tile comparison is unified in `.mcr-after-float-stage` identically for both discards & calls!)
       if (action.type === 'discard') {
         const beamList: Array<{ rect: DOMRect; tone: 'match' | 'inacc' | 'blunder' | 'best'; label: string; delayMs?: number }> = [];
         const actualRect = discardBtnEl?.getBoundingClientRect();
@@ -975,12 +976,7 @@ export class McrTableViewController {
           beamList.push({
             rect: actualRect,
             tone: verdict,
-            label:
-              verdict === 'match'
-                ? this.coachCombo >= 2
-                  ? `PERFECT ×${this.coachCombo}`
-                  : `BEST ${Math.round(actualProb * 100)}%`
-                : `내 선택 ${Math.round(actualProb * 100)}%`,
+            label: '',
             delayMs: 0,
           });
         }
@@ -997,7 +993,7 @@ export class McrTableViewController {
             beamList.push({
               rect: bestRect,
               tone: 'best',
-              label: `AI 추천 ${Math.round(top.prob * 100)}%`,
+              label: '',
               delayMs: 90,
             });
           }
@@ -1122,12 +1118,9 @@ export class McrTableViewController {
       </div>
     `;
 
-    // For hand discards, the rhythm-game key-beams already fire directly from the exact hand tile positions!
-    // Keep floating center comparison tiles for non-discard call decisions (Chi/Pon/Kan/Skip) to avoid clutter.
-    const isDiscardAfter = fb.actualAction.type === 'discard';
-    const floatTilesHtml = isDiscardAfter
-      ? ''
-      : fb.verdict === 'match'
+    // Unified floating AI-comparison UI for BOTH discards (타패) AND call decisions (후로: 패스/치/퐁/깡)!
+    const floatTilesHtml =
+      fb.verdict === 'match'
         ? `
           <div class="mcr-after-float-stage is-match">
             <div class="maf-tile-unit is-best is-solo">
