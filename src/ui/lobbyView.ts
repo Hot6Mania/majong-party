@@ -68,6 +68,7 @@ export interface LobbyMatchPrefs {
   doubleTapPass: boolean;
   aiCoachMode: LiveAiCoachMode;
   aiCoachModeExplicit?: boolean;
+  aiAfterUiStyle?: 'float' | 'card';
   alwaysShowAi?: boolean;
   oneClickDiscard: boolean;
   oneClickDiscardExplicit?: boolean;
@@ -121,6 +122,7 @@ const DEFAULT_LOBBY_PREFS: LobbyMatchPrefs = {
   rightClickPass: true,
   doubleTapPass: true,
   aiCoachMode: 'after', // 기본값: 버린 직후 AI 피드백!
+  aiAfterUiStyle: 'float', // 기본값: 반투명 플로팅 타일 UI (이전 하단 바와 겹치지 않도록 택1)
   oneClickDiscard: true, // PC 기본 원클릭, 모바일은 loadLobbyPrefs에서 투탭 자동 적용
   tableUiLayout: 'sidebar', // 데스크톱 기본 우측 패널(paipu-review 스타일), 모바일 전체 화면
   aiDelayMs: 420,
@@ -193,6 +195,7 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
       randomPickInstalledOnly: Boolean(parsed.randomPickInstalledOnly),
       noCallForHuman: false, // 후로 끄기는 디폴트 OFF (국 단위 임시 토글)
       aiCoachMode,
+      aiAfterUiStyle: parsed.aiAfterUiStyle === 'card' ? 'card' : 'float',
       aiPace,
       aiDelayMs: aiPaceToBaseDelayMs(aiPace),
       coachModelId,

@@ -1150,16 +1150,22 @@ export class McrTableViewController {
           </div>
         `;
 
+    const uiStyle = this.lobbyPrefs.aiAfterUiStyle === 'card' ? 'card' : 'float';
+    const cardHtml =
+      uiStyle === 'card'
+        ? `<div class="mcr-after-card is-${fb.verdict}">
+            <span class="ac-badge">${vLabel}</span>
+            <span class="ac-detail">${detailParts.join(' · ')}</span>
+          </div>`
+        : '';
+
     this.afterPortalHost.style.display = 'block';
     this.afterPortalHost.innerHTML = `
       <div class="mcr-after-portal" data-fb-seq="${fb.seq}">
         <div class="mcr-after-vignette is-${fb.verdict}"></div>
         ${pondRippleHtml}
-        ${floatTilesHtml}
-        <div class="mcr-after-card is-${fb.verdict}">
-          <span class="ac-badge">${vLabel}</span>
-          <span class="ac-detail">${detailParts.join(' · ')}</span>
-        </div>
+        ${uiStyle === 'float' ? floatTilesHtml : ''}
+        ${cardHtml}
       </div>
     `;
   }
@@ -2182,7 +2188,12 @@ export class McrTableViewController {
       </div>
       ${
         this.lastSnap?.sessionKind !== 'remote_ws'
-          ? `<div class="tp-sec-title" style="margin-top:10px">AI 타패 속도</div>
+          ? `<div class="tp-sec-title" style="margin-top:10px">AI 직후 팝업 스타일</div>
+             <div class="mp-seg-group tp-pace-seg">
+               <button type="button" class="mp-seg-btn ${(this.lobbyPrefs.aiAfterUiStyle ?? 'float') === 'float' ? 'is-active' : ''}" data-pop-after-style="float">플로팅 (기본)</button>
+               <button type="button" class="mp-seg-btn ${this.lobbyPrefs.aiAfterUiStyle === 'card' ? 'is-active' : ''}" data-pop-after-style="card">하단 바</button>
+             </div>
+             <div class="tp-sec-title" style="margin-top:10px">AI 타패 속도</div>
              <div class="mp-seg-group tp-pace-seg">
                ${(
                  [
@@ -3410,6 +3421,14 @@ export class McrTableViewController {
     this.container.querySelector<HTMLInputElement>('#pop-double-tap')?.addEventListener('change', (e) => {
       this.lobbyPrefs.doubleTapPass = (e.target as HTMLInputElement).checked;
       saveLobbyPrefs(this.lobbyPrefs);
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-pop-after-style]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.lobbyPrefs.aiAfterUiStyle = btn.dataset.popAfterStyle === 'card' ? 'card' : 'float';
+        saveLobbyPrefs(this.lobbyPrefs);
+        this.render();
+      });
     });
 
     this.container.querySelectorAll<HTMLButtonElement>('[data-pop-pace]').forEach((btn) => {
