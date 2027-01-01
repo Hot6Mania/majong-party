@@ -67,6 +67,7 @@ export interface LobbyMatchPrefs {
   rightClickPass: boolean;
   doubleTapPass: boolean;
   aiCoachMode: LiveAiCoachMode;
+  aiCoachModeExplicit?: boolean;
   alwaysShowAi?: boolean;
   oneClickDiscard: boolean;
   oneClickDiscardExplicit?: boolean;
@@ -134,12 +135,12 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
     const raw = localStorage.getItem(LOBBY_PREF_KEY);
     if (!raw) return { ...DEFAULT_LOBBY_PREFS, oneClickDiscard: defaultOneClick, tableUiLayout: defaultLayout };
     const parsed = JSON.parse(raw) as Partial<LobbyMatchPrefs>;
+    // Default AI coach mode to 'after' (AI 직후) unless the user explicitly changed it
     const aiCoachMode: LiveAiCoachMode =
-      parsed.aiCoachMode === 'always' || parsed.aiCoachMode === 'after' || parsed.aiCoachMode === 'off'
+      parsed.aiCoachModeExplicit &&
+      (parsed.aiCoachMode === 'always' || parsed.aiCoachMode === 'after' || parsed.aiCoachMode === 'off')
         ? parsed.aiCoachMode
-        : parsed.alwaysShowAi
-          ? 'always'
-          : DEFAULT_LOBBY_PREFS.aiCoachMode;
+        : DEFAULT_LOBBY_PREFS.aiCoachMode;
     const aiPace: AiPaceMode =
       parsed.aiPace === 'instant' ||
       parsed.aiPace === 'fast' ||
@@ -1178,6 +1179,7 @@ export async function renderLobbyView(
     container.querySelectorAll<HTMLButtonElement>('[data-ai-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         prefs.aiCoachMode = btn.dataset.aiMode as LiveAiCoachMode;
+        prefs.aiCoachModeExplicit = true;
         if (prefs.aiCoachMode !== 'off' && !isCoachAndReviewAllowedModelId(prefs.coachModelId)) {
           prefs.coachModelId = getPreferredInstalledNeuralId() ?? DEFAULT_COACH_MODEL_ID;
         }

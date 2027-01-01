@@ -3253,6 +3253,7 @@ export class McrTableViewController {
   private setAiCoachModeExplicit(next: LiveAiCoachMode): void {
     if (next === 'off') {
       this.lobbyPrefs.aiCoachMode = 'off';
+      this.lobbyPrefs.aiCoachModeExplicit = true;
       saveLobbyPrefs(this.lobbyPrefs);
       this.session.setOptions({ coachModelId: null });
       this.render();
@@ -3271,6 +3272,7 @@ export class McrTableViewController {
         return;
       }
       this.lobbyPrefs.aiCoachMode = next;
+      this.lobbyPrefs.aiCoachModeExplicit = true;
       this.lobbyPrefs.coachModelId = readyCoachId;
       saveLobbyPrefs(this.lobbyPrefs);
       this.session.setOptions({ coachModelId: readyCoachId });
