@@ -7,6 +7,7 @@ import {
   isAndroidNativeApp,
   isDesktopNativeApp,
   isNativeApp,
+  setNativeOrientationMode,
   setNativePlayFullscreen,
 } from '../native/androidBridge.ts';
 import { getDesktopFullscreen, toggleDesktopFullscreen } from '../native/desktopBridge.ts';
@@ -197,6 +198,59 @@ export function enterImmersiveTableModeOnMobile(): void {
   triggerMobileAddressBarHide();
   if (isMobileTouchBrowser() && canUseFullscreenApi() && !isFullscreenActive()) {
     void requestFullscreenSafe();
+  }
+}
+
+export function isMobileOrientationControlDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isAndroidNativeApp()) return true;
+  if (isDesktopNativeApp()) return false;
+  return (
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches) ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+  );
+}
+
+/**
+ * Request landscape / portrait orientation (Android native Activity orientation lock
+ * + Web/PWA Screen Orientation API fallback), and restore auto orientation when leaving.
+ */
+export function setPreferredScreenOrientation(
+  mode: 'landscape' | 'portrait' | 'auto',
+  opts?: { fromUserGesture?: boolean },
+): void {
+  if (typeof window === 'undefined') return;
+  if (isAndroidNativeApp()) {
+    setNativeOrientationMode(mode);
+    if (mode !== 'auto') setNativePlayFullscreen(true);
+    return;
+  }
+  if (!isMobileOrientationControlDevice()) return;
+  const orient = (window.screen as Screen & {
+    orientation?: ScreenOrientation & { lock?: (o: string) => Promise<void>; unlock?: () => void };
+  })?.orientation;
+  if (mode === 'landscape' || mode === 'portrait') {
+    if (opts?.fromUserGesture && canUseFullscreenApi() && !isFullscreenActive()) {
+      void requestFullscreenSafe().finally(() => {
+        try {
+          void orient?.lock?.(mode)?.catch?.(() => {});
+        } catch {
+          // ignore unsupported orientation lock
+        }
+      });
+    } else {
+      try {
+        void orient?.lock?.(mode)?.catch?.(() => {});
+      } catch {
+        // ignore
+      }
+    }
+  } else {
+    try {
+      orient?.unlock?.();
+    } catch {
+      // ignore
+    }
   }
 }
 

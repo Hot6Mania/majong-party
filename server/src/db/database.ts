@@ -3,6 +3,7 @@
  * Zero native C++ build dependencies across Linux x86_64, ARM64 (OCI Ampere), and WSL.
  */
 
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -993,6 +994,109 @@ export class OnlineDatabase {
           deleted = 1
       `)
       .run(userId, matchId, now, now);
+  }
+
+  /** Store deduplicated extreme-compressed (`MCRZ1` + Brotli-11) public shared paipu + AI reviews */
+  putSharedPaipu(params: {
+    createdByUserId?: string | null;
+    matchLength: MatchLength;
+    roundCount: number;
+    reviewCount: number;
+    rawJsonBytes: number;
+    mcrz1Bytes: Uint8Array;
+  }): { shareId: string; rawBytes: number; compressedBytes: number; deduplicated: boolean } {
+    const contentHash = createHash('sha256').update(params.mcrz1Bytes).digest('hex');
+    const existing = this.db
+      .prepare('SELECT share_id, raw_bytes, compressed_bytes FROM shared_paipus WHERE content_hash = ?')
+      .get(contentHash) as
+      | { share_id: string; raw_bytes: number; compressed_bytes: number }
+      | undefined;
+    if (existing) {
+      return {
+        shareId: existing.share_id,
+        rawBytes: existing.raw_bytes,
+        compressedBytes: existing.compressed_bytes,
+        deduplicated: true,
+      };
+    }
+
+    const brBuf = brotliCompressSync(Buffer.from(params.mcrz1Bytes), {
+      params: {
+        [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_GENERIC,
+        [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
+      },
+    });
+    const rawBytes = Math.max(params.rawJsonBytes, params.mcrz1Bytes.length);
+    const now = Date.now();
+    let shareId = randomBytes(7).toString('base64url').slice(0, 10);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const clash = this.db.prepare('SELECT 1 FROM shared_paipus WHERE share_id = ?').get(shareId);
+      if (!clash) break;
+      shareId = randomBytes(8).toString('base64url').slice(0, 10);
+    }
+
+    this.db
+      .prepare(`
+        INSERT INTO shared_paipus (
+          share_id, content_hash, created_by_user_id, match_length, round_count,
+          review_count, codec, raw_bytes, compressed_bytes, payload_brotli, views, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 'mcrz1+br11', ?, ?, ?, 0, ?)
+      `)
+      .run(
+        shareId,
+        contentHash,
+        params.createdByUserId ?? null,
+        params.matchLength,
+        Math.max(0, Math.min(64, Math.round(params.roundCount || 0))),
+        Math.max(0, Math.min(64, Math.round(params.reviewCount || 0))),
+        rawBytes,
+        brBuf.length,
+        brBuf,
+        now,
+      );
+
+    return { shareId, rawBytes, compressedBytes: brBuf.length, deduplicated: false };
+  }
+
+  getSharedPaipu(shareId: string): {
+    shareId: string;
+    mcrz1Bytes: Buffer;
+    rawBytes: number;
+    compressedBytes: number;
+    reviewCount: number;
+    roundCount: number;
+    views: number;
+    createdAt: number;
+  } | null {
+    const row = this.db
+      .prepare(
+        'SELECT share_id, payload_brotli, raw_bytes, compressed_bytes, review_count, round_count, views, created_at FROM shared_paipus WHERE share_id = ?',
+      )
+      .get(shareId) as
+      | {
+          share_id: string;
+          payload_brotli: Uint8Array;
+          raw_bytes: number;
+          compressed_bytes: number;
+          review_count: number;
+          round_count: number;
+          views: number;
+          created_at: number;
+        }
+      | undefined;
+    if (!row || !row.payload_brotli) return null;
+    this.db.prepare('UPDATE shared_paipus SET views = views + 1 WHERE share_id = ?').run(shareId);
+    const mcrz1Bytes = brotliDecompressSync(Buffer.from(row.payload_brotli));
+    return {
+      shareId: row.share_id,
+      mcrz1Bytes,
+      rawBytes: row.raw_bytes,
+      compressedBytes: row.compressed_bytes,
+      reviewCount: row.review_count,
+      roundCount: row.round_count,
+      views: row.views + 1,
+      createdAt: row.created_at,
+    };
   }
 
   close(): void {

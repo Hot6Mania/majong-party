@@ -392,7 +392,7 @@ async function doSyncAllWithCloud(): Promise<CloudSyncReport> {
     `up=${uploaded} down=${downloaded} mergedRev=${mergedReviews} del=${deletedLocal} raw=${stats.totalRawBytes}B compressed=${stats.totalCompressedBytes}B`,
   );
 
-  return {
+  const report: CloudSyncReport = {
     uploaded,
     downloaded,
     mergedReviews,
@@ -401,6 +401,92 @@ async function doSyncAllWithCloud(): Promise<CloudSyncReport> {
     stats,
     syncedAt,
   };
+  if (typeof window !== 'undefined' && (downloaded > 0 || mergedReviews > 0 || deletedLocal > 0)) {
+    window.dispatchEvent(new CustomEvent('mp-cloud-synced', { detail: report }));
+  }
+  return report;
+}
+
+/**
+ * Publish any match + all its AI reviews in extreme-compressed `MCRZ1` + Brotli-11 format
+ * to obtain a short cross-account share URL (`https://mahjong-party.cnabe.stream/share/<id>`).
+ */
+export async function publishSharedMatch(rec: SavedMatchRecord): Promise<{
+  shareId: string;
+  shareUrl: string;
+  rawBytes: number;
+  compressedBytes: number;
+  reviewCount: number;
+  deduplicated: boolean;
+}> {
+  const rawJsonBytes = new TextEncoder().encode(JSON.stringify(rec)).length;
+  const mcrz1 = encodeSavedMatchBitPacked(rec);
+  const { body, isGzip } = await gzipBytesIfSupported(mcrz1);
+  const reviewCount = getSavedMatchReviews(rec).length;
+  const base = resolveOnlineApiBaseUrl();
+  const token = onlineClient.getToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/octet-stream',
+    'X-Raw-Bytes': String(rawJsonBytes),
+    'X-Match-Length': rec.matchLength,
+    'X-Round-Count': String(rec.rounds.length),
+    'X-Review-Count': String(reviewCount),
+  };
+  if (isGzip) headers['Content-Encoding'] = 'gzip';
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const resp = await fetch(`${base}/api/shares`, {
+    method: 'POST',
+    headers,
+    body,
+    cache: 'no-store',
+  });
+  const data = (await resp.json().catch(() => ({}))) as {
+    ok?: boolean;
+    shareId?: string;
+    rawBytes?: number;
+    compressedBytes?: number;
+    deduplicated?: boolean;
+    error?: string;
+  };
+  if (!resp.ok || !data.ok || !data.shareId) {
+    throw new Error(data.error || `패보 공유 링크 생성에 실패했어요 (HTTP ${resp.status})`);
+  }
+  const origin =
+    typeof window !== 'undefined' &&
+    window.location.origin.startsWith('http') &&
+    !window.location.origin.includes('appassets.androidplatform.net') &&
+    !window.location.origin.includes('tauri.localhost')
+      ? window.location.origin
+      : 'https://mahjong-party.cnabe.stream';
+  return {
+    shareId: data.shareId,
+    shareUrl: `${origin}/share/${encodeURIComponent(data.shareId)}`,
+    rawBytes: data.rawBytes ?? rawJsonBytes,
+    compressedBytes: data.compressedBytes ?? mcrz1.length,
+    reviewCount,
+    deduplicated: Boolean(data.deduplicated),
+  };
+}
+
+/** Fetch & decode a shared `MCRZ1` + Brotli-11 paipu + AI reviews bundle by short share ID. */
+export async function fetchSharedMatch(shareId: string): Promise<{
+  record: SavedMatchRecord;
+  rawBytes: number;
+  compressedBytes: number;
+}> {
+  const base = resolveOnlineApiBaseUrl();
+  const resp = await fetch(`${base}/api/shares/${encodeURIComponent(shareId.trim())}`, {
+    cache: 'no-store',
+  });
+  if (!resp.ok) {
+    throw new Error(resp.status === 404 ? '공유된 패보를 찾을 수 없어요.' : `패보 불러오기 실패 (HTTP ${resp.status})`);
+  }
+  const buf = new Uint8Array(await resp.arrayBuffer());
+  const record = decodeSavedMatchBitPacked(buf);
+  const rawBytes = Number(resp.headers.get('X-Raw-Bytes') || 0) || buf.length;
+  const compressedBytes = Number(resp.headers.get('X-Compressed-Bytes') || 0) || buf.length;
+  return { record, rawBytes, compressedBytes };
 }
 
 let autoSyncInstalled = false;
@@ -437,6 +523,14 @@ export function installAutoCloudSyncListeners(onSynced?: () => void): void {
         .then(() => onSynced?.())
         .catch(() => {});
     }, 900);
+  });
+
+  // Immediately pull & merge cloud matches/AI reviews whenever user logs in on any device!
+  window.addEventListener('mp-auth-logged-in', () => {
+    if (!isAutoCloudSyncEnabled() || !onlineClient.getToken()) return;
+    void syncAllWithCloud()
+      .then(() => onSynced?.())
+      .catch(() => {});
   });
 }
 

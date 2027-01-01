@@ -18,7 +18,11 @@ import {
   markActiveMatchInTable,
   saveActiveMatchCheckpoint,
 } from '../storage/activeMatchCheckpoint.ts';
-import { installAutoCloudSyncListeners, syncAllWithCloud } from '../storage/cloudSync.ts';
+import {
+  fetchSharedMatch,
+  installAutoCloudSyncListeners,
+  syncAllWithCloud,
+} from '../storage/cloudSync.ts';
 import { type SavedMatchRecord, listMatchRecords, saveMatchRecord } from '../storage/matchHistory.ts';
 import { DEFAULT_COACH_MODEL_ID, isCoachAndReviewAllowedModelId } from '../storage/mcrModelCatalog.ts';
 import { applyThemePref, getThemePref, resolveEffectiveTheme, subscribeThemeChange } from '../storage/theme.ts';
@@ -67,6 +71,7 @@ import {
   isStandalonePwa,
   onPwaStateChange,
   openAppInstallModal,
+  setPreferredScreenOrientation,
   syncLiveViewportHeight,
   toggleAppFullscreen,
   triggerMobileAddressBarHide,
@@ -109,6 +114,7 @@ export class MahjongPartyApp {
   private paipuReturnTab: AppTab = 'history';
   private paipuBackLabel = '← 돌아가기';
   private paipuInitialRoundIdx: number | undefined = undefined;
+  private paipuIsSharedPreview = false;
   private resumingActiveMatch = false;
   private darkTheme = true;
   private availableUpdate: NativeUpdateInfo | null = null;
@@ -163,12 +169,17 @@ export class MahjongPartyApp {
         ? '/yaku'
         : initRoute.openStudioModal
           ? '/studio'
-          : pathForRoute(initRoute.tab === 'paipu' ? 'paipu' : this.activeTab, initRoute.matchId),
+          : initRoute.shareId
+            ? `/share/${encodeURIComponent(initRoute.shareId)}`
+            : pathForRoute(initRoute.tab === 'paipu' ? 'paipu' : this.activeTab, initRoute.matchId),
       'replace',
     );
     syncDocumentTitle(
       initRoute.openYakuModal ? 'yaku' : initRoute.openStudioModal ? 'studio' : this.activeTab,
     );
+    if (this.activeTab === 'online') {
+      setPreferredScreenOrientation('landscape');
+    }
 
     window.addEventListener('popstate', () => {
       void this.handlePopState();
@@ -197,8 +208,10 @@ export class MahjongPartyApp {
     this.renderShell();
     void this.renderActiveTab();
 
-    // Handle direct deep-link to `/paipu/<matchId>`, `/online/paipu/<id>`, `/yaku`, or `/studio`
-    if (initRoute.tab === 'paipu') {
+    // Handle direct deep-link to `/share/<shareId>`, `/paipu/<matchId>`, `/online/paipu/<id>`, `/yaku`, or `/studio`
+    if (initRoute.shareId) {
+      void this.openSharedPaipuFromDeepLink(initRoute.shareId);
+    } else if (initRoute.tab === 'paipu') {
       void this.openPaipuFromDeepLink(initRoute.matchId);
     } else if (initRoute.onlinePaipuId) {
       void this.openOnlinePaipuById(initRoute.onlinePaipuId);
@@ -303,6 +316,21 @@ export class MahjongPartyApp {
     void this.renderActiveTab();
   }
 
+  private async openSharedPaipuFromDeepLink(shareId: string): Promise<void> {
+    try {
+      const { record } = await fetchSharedMatch(shareId);
+      this.openPaipuViewer(record, 'history', {
+        backLabel: '← 대국 기록으로',
+        skipHistoryPush: true,
+        isSharedPreview: true,
+      });
+      syncBrowserUrl(`/share/${encodeURIComponent(shareId)}`, 'replace');
+    } catch (err) {
+      showNativeToast(err instanceof Error ? err.message : '공유된 패보를 불러오지 못했어요.');
+      this.switchTab('history', { historyMode: 'replace' });
+    }
+  }
+
   private async openPaipuFromDeepLink(matchId?: string): Promise<void> {
     const records = await listMatchRecords();
     const target = matchId ? records.find((r) => r.id === matchId) : records[0];
@@ -324,6 +352,10 @@ export class MahjongPartyApp {
     }
     if (route.openStudioModal) {
       this.openStudioModalWithRoute('replace');
+      return;
+    }
+    if (route.shareId) {
+      await this.openSharedPaipuFromDeepLink(route.shareId);
       return;
     }
     if (route.tab === 'paipu') {
@@ -607,6 +639,11 @@ export class MahjongPartyApp {
       setActiveSettingsSubTab('models');
     }
     this.activeTab = resolvedTab;
+    if (resolvedTab === 'online') {
+      setPreferredScreenOrientation('landscape', { fromUserGesture: true });
+    } else {
+      setPreferredScreenOrientation('auto');
+    }
     if (resolvedTab !== 'play' && resolvedTab !== 'online' && this.activeTableCtrl) {
       this.closeActiveMatch({ keepCheckpoint: true });
     }
@@ -769,6 +806,7 @@ export class MahjongPartyApp {
       backLabel?: string;
       initialRoundIdx?: number;
       skipHistoryPush?: boolean;
+      isSharedPreview?: boolean;
     },
   ): void {
     if (options?.preserveActiveMatch) {
@@ -784,6 +822,7 @@ export class MahjongPartyApp {
     this.paipuReturnTab = returnTab;
     this.paipuBackLabel = options?.backLabel ?? '← 돌아가기';
     this.paipuInitialRoundIdx = options?.initialRoundIdx;
+    this.paipuIsSharedPreview = Boolean(options?.isSharedPreview);
     this.activeTab = 'paipu';
     if (!options?.skipHistoryPush) {
       syncBrowserUrl(pathForRoute('paipu', record.id), 'push');
@@ -823,6 +862,7 @@ export class MahjongPartyApp {
         {
           backLabel: this.paipuBackLabel,
           initialRoundIdx: this.paipuInitialRoundIdx,
+          isSharedPreview: this.paipuIsSharedPreview,
         },
       );
       return;

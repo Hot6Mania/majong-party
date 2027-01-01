@@ -369,6 +369,9 @@ export class OnlineClient {
       this.state.user = res.user;
       this.emitState();
       this.connect();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('mp-auth-logged-in'));
+      }
       return { ok: true, user: res.user };
     }
     return { ok: false, error: res.error || '계정 생성에 실패했어요.' };
@@ -429,8 +432,14 @@ export class OnlineClient {
       this.setToken(payload.token);
       await this.refreshMe();
       this.connect();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('mp-auth-logged-in'));
+      }
     } else if (payload.linked) {
       await this.refreshMe();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('mp-auth-logged-in'));
+      }
     }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
@@ -583,9 +592,11 @@ export class OnlineClient {
     }
     if (token) {
       this.setToken(token);
+      window.dispatchEvent(new CustomEvent('mp-auth-logged-in'));
       return { tokenApplied: true };
     }
     if (linked === '1') {
+      window.dispatchEvent(new CustomEvent('mp-auth-logged-in'));
       return { linked: true };
     }
     if (error) {

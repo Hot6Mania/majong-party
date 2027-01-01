@@ -1358,6 +1358,67 @@ export class OnlinePartyServer {
         return;
       }
 
+      // Public Extreme-Compressed Paipu + AI Review Sharing (`MCRZ1` + Brotli-11)
+      if (method === 'POST' && url.pathname === '/api/shares') {
+        const bin = await this.readRawBody(req, 2 * 1024 * 1024);
+        if (
+          bin.length < 6 ||
+          bin[0] !== 0x4d ||
+          bin[1] !== 0x43 ||
+          bin[2] !== 0x52 ||
+          bin[3] !== 0x5a ||
+          bin[4] !== 0x01
+        ) {
+          this.sendJson(req, res, 400, { ok: false, error: '올바른 MCRZ1 압축 패보가 아니에요.' });
+          return;
+        }
+        let createdByUserId: string | null = null;
+        const authHdr = req.headers.authorization || '';
+        const bearer = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : '';
+        if (bearer) {
+          const authRes = this.auth.authenticateToken(bearer);
+          if (authRes.ok) createdByUserId = authRes.user.id;
+        }
+        const rawLenHdr = Number(req.headers['x-raw-bytes'] || 0) || bin.length;
+        const mlHdr = String(req.headers['x-match-length'] || 'full');
+        const matchLength: MatchLength =
+          mlHdr === 'one_round' || mlHdr === 'east' || mlHdr === 'half' || mlHdr === 'full'
+            ? mlHdr
+            : 'full';
+        const roundCount = Number(req.headers['x-round-count'] || 0) || 0;
+        const reviewCount = Number(req.headers['x-review-count'] || 0) || 0;
+        const saved = this.db.putSharedPaipu({
+          createdByUserId,
+          matchLength,
+          roundCount,
+          reviewCount,
+          rawJsonBytes: rawLenHdr,
+          mcrz1Bytes: bin,
+        });
+        this.sendJson(req, res, 200, { ok: true, ...saved });
+        return;
+      }
+
+      if (method === 'GET' && url.pathname.startsWith('/api/shares/') && url.pathname.length > '/api/shares/'.length) {
+        const shareId = decodeURIComponent(url.pathname.slice('/api/shares/'.length)).trim();
+        if (!/^[A-Za-z0-9_-]{4,32}$/.test(shareId)) {
+          this.sendJson(req, res, 400, { ok: false, error: '잘못된 공유 링크 ID입니다.' });
+          return;
+        }
+        const item = this.db.getSharedPaipu(shareId);
+        if (!item) {
+          this.sendJson(req, res, 404, { ok: false, error: '공유된 패보를 찾을 수 없어요.' });
+          return;
+        }
+        this.sendBinary(req, res, 200, item.mcrz1Bytes, {
+          'X-Raw-Bytes': String(item.rawBytes),
+          'X-Compressed-Bytes': String(item.compressedBytes),
+          'X-Review-Count': String(item.reviewCount),
+          'X-Round-Count': String(item.roundCount),
+        });
+        return;
+      }
+
       if (
         method === 'GET' &&
         url.pathname.startsWith('/api/stats/') &&

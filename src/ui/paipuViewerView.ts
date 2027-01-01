@@ -48,6 +48,8 @@ import {
   saveMatchRecord,
   upsertSavedMatchReview,
 } from '../storage/matchHistory.ts';
+import { publishSharedMatch } from '../storage/cloudSync.ts';
+import { showNativeToast } from './updateModal.ts';
 import {
   DEFAULT_COACH_MODEL_ID,
   MCR_MODEL_MAP,
@@ -172,6 +174,9 @@ export class PaipuViewerController {
   private compareStatusText = '';
   private activeCompareModelId: string | null = null;
   private backLabel = '← 돌아가기';
+  private isSharedPreview = false;
+  private savedSharedToLocal = false;
+  private sharingPaipu = false;
   private keyHandler: (e: KeyboardEvent) => void;
 
   constructor(
@@ -180,7 +185,7 @@ export class PaipuViewerController {
     aiProvider: McrAiDecisionProvider,
     onBack: () => void,
     initialReview?: MatchAiReviewResult | null,
-    options?: { backLabel?: string; initialRoundIdx?: number },
+    options?: { backLabel?: string; initialRoundIdx?: number; isSharedPreview?: boolean },
   ) {
     this.container = container;
     this.match = match;
@@ -190,6 +195,7 @@ export class PaipuViewerController {
       upsertSavedMatchReview(this.match, initialReview);
     }
     this.backLabel = options?.backLabel ?? '← 돌아가기';
+    this.isSharedPreview = Boolean(options?.isSharedPreview);
     try {
       const savedSideW = Number(localStorage.getItem('mahjong_party_paipu_side_w_v1'));
       if (Number.isFinite(savedSideW) && savedSideW >= 320 && savedSideW <= 680) {
@@ -2377,6 +2383,12 @@ export class PaipuViewerController {
             <button class="mp-btn mp-btn-sm rv-head-pill-btn rv-hud-desk-only is-wall-btn ${this.showWallOpen ? 'is-active' : ''}" id="rv-wall-head-btn" title="남은 패산 · 향후 쯔모 · 끝단 보충 보기">패산</button>
             <button class="mp-btn mp-btn-sm rv-hud-desk-only" id="rv-studio-head-btn" title="현재 국면 자유 편집 · 이어치기 (What-If)">국면 편집</button>
             <button class="mp-btn mp-btn-sm rv-hud-desk-only" id="rv-nanikiru-head-btn" title="현재 국면 나니키루 PNG 이미지 생성">나니키루</button>
+            <button class="mp-btn mp-btn-sm" id="rv-share-paipu-btn" ${this.sharingPaipu ? 'disabled' : ''} title="현재 대국과 AI 복기 결과를 극한 압축 링크로 공유">${this.sharingPaipu ? '공유 중…' : '공유'}</button>
+            ${
+              this.isSharedPreview
+                ? `<button class="mp-btn mp-btn-sm mp-btn-primary" id="rv-save-shared-btn" ${this.savedSharedToLocal ? 'disabled' : ''} title="이 공유 패보와 AI 복기 결과를 내 대국 기록(및 클라우드 계정)에 저장">${this.savedSharedToLocal ? '✓ 저장됨' : '내 기록에 저장'}</button>`
+                : ''
+            }
             <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="rv-mode-btn">${is3d ? '3D' : '2D'}<span class="rv-desk-lbl"> 탁자</span></button>
             <button class="mp-btn mp-btn-sm rv-ui-mode-head-btn ${this.uiMode === 'minimal' ? 'is-on' : ''}" data-rv-uimode="${this.uiMode === 'minimal' ? 'detail' : 'minimal'}" title="${this.uiMode === 'minimal' ? '상세 UI로 전환 (우측 분석·모델 비교 패널)' : '단순 UI로 전환 (탁자 전체 + 하단 컴팩트 조작)'}">${this.uiMode === 'minimal' ? '상세' : '단순'}<span class="rv-desk-lbl"> UI</span></button>
             ${!isStandalonePwa() ? `<button class="mp-btn mp-btn-sm rv-hud-desk-only ${isFullscreenActive() ? 'is-on' : ''}" id="rv-fullscreen-btn" title="전체화면 전환 (모바일 주소창 숨김)">${isFullscreenActive() ? '창모드' : '전체화면'}</button>` : ''}
@@ -2686,6 +2698,43 @@ export class PaipuViewerController {
           btn.textContent = isFullscreenActive() ? '창모드' : '전체화면';
         }
       });
+    });
+    this.container.querySelector('#rv-share-paipu-btn')?.addEventListener('click', async () => {
+      if (this.sharingPaipu) return;
+      this.sharingPaipu = true;
+      this.render();
+      try {
+        const res = await publishSharedMatch(this.match);
+        let copied = false;
+        try {
+          await navigator.clipboard.writeText(res.shareUrl);
+          copied = true;
+        } catch {
+          window.prompt('아래 공유 링크를 복사해 전달해 주세요:', res.shareUrl);
+        }
+        const rawKb = res.rawBytes < 1024 ? `${res.rawBytes}B` : `${(res.rawBytes / 1024).toFixed(1)}KB`;
+        const cmpKb = res.compressedBytes < 1024 ? `${res.compressedBytes}B` : `${(res.compressedBytes / 1024).toFixed(1)}KB`;
+        const revTxt = res.reviewCount > 0 ? ` · AI 복기 ${res.reviewCount}건 포함` : '';
+        showNativeToast(
+          `${copied ? '패보 공유 링크 복사 완료!' : '패보 공유 링크 생성 완료!'} (${rawKb} → ${cmpKb}${revTxt})`,
+        );
+      } catch (err) {
+        showNativeToast(err instanceof Error ? err.message : '공유 링크 생성에 실패했어요.');
+      } finally {
+        this.sharingPaipu = false;
+        this.render();
+      }
+    });
+    this.container.querySelector('#rv-save-shared-btn')?.addEventListener('click', async () => {
+      if (this.savedSharedToLocal) return;
+      try {
+        await saveMatchRecord(this.match);
+        this.savedSharedToLocal = true;
+        showNativeToast('공유 패보와 AI 복기를 내 대국 기록에 저장했어요!');
+        this.render();
+      } catch (err) {
+        showNativeToast(err instanceof Error ? err.message : '저장에 실패했어요.');
+      }
     });
     this.container.querySelector('#rv-feedback-btn')?.addEventListener('click', () => {
       openFeedbackModal({

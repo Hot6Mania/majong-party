@@ -6,6 +6,7 @@ import android.app.ActivityManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -764,6 +765,17 @@ class MainActivity : AppCompatActivity() {
         fun setPlayFullscreen(enabled: Boolean) {
             runOnUiThread {
                 if (enabled) applyImmersiveFullscreen()
+            }
+        }
+
+        @JavascriptInterface
+        fun setOrientationMode(mode: String) {
+            runOnUiThread {
+                requestedOrientation = when (mode.lowercase()) {
+                    "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
             }
         }
 

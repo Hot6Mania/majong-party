@@ -8,6 +8,7 @@ export type AppRouteTab = 'play' | 'online' | 'models' | 'history' | 'paipu' | '
 export interface ParsedAppRoute {
   tab: AppRouteTab;
   matchId?: string;
+  shareId?: string;
   onlineRoomCode?: string;
   onlinePaipuId?: string;
   openYakuModal?: boolean;
@@ -73,6 +74,16 @@ export function resolveRouteFromPath(pathname: string, search = ''): ParsedAppRo
   if (norm === '/studio') return { tab: 'play', openStudioModal: true, isExplicitPath: true };
   if (norm === '/paipu' || norm === '/viewer') {
     return { tab: 'paipu', isExplicitPath: true };
+  }
+  if (norm.startsWith('/share/')) {
+    const rawId = pathname.replace(/\/+$/, '').slice('/share/'.length).trim();
+    let shareId = rawId;
+    try {
+      shareId = decodeURIComponent(rawId);
+    } catch {
+      // keep raw
+    }
+    return { tab: 'paipu', shareId: shareId || undefined, isExplicitPath: true };
   }
   if (norm.startsWith('/paipu/')) {
     const rawId = pathname.replace(/\/+$/, '').slice('/paipu/'.length);

@@ -212,6 +212,21 @@ CREATE TABLE IF NOT EXISTS user_cloud_matches (
   PRIMARY KEY (user_id, match_id)
 );
 
+CREATE TABLE IF NOT EXISTS shared_paipus (
+  share_id TEXT PRIMARY KEY,
+  content_hash TEXT NOT NULL UNIQUE,
+  created_by_user_id TEXT,
+  match_length TEXT NOT NULL DEFAULT 'full',
+  round_count INTEGER NOT NULL DEFAULT 0,
+  review_count INTEGER NOT NULL DEFAULT 0,
+  codec TEXT NOT NULL DEFAULT 'mcrz1+br11',
+  raw_bytes INTEGER NOT NULL DEFAULT 0,
+  compressed_bytes INTEGER NOT NULL DEFAULT 0,
+  payload_brotli BLOB NOT NULL,
+  views INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS user_mode_stats (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   mode TEXT NOT NULL,

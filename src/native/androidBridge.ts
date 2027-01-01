@@ -31,6 +31,7 @@ export interface NativeModelFileEntry {
 export interface JakyeonAndroidBridge {
   getAppInfo(): string;
   setPlayFullscreen?(enabled: boolean): void;
+  setOrientationMode?(mode: 'landscape' | 'portrait' | 'auto'): void;
   saveDownloadFile?(filename: string, content: string): string;
   // Native Model Filesystem Vault
   listNativeModels?(): string;
@@ -321,6 +322,19 @@ export function setNativePlayFullscreen(enabled: boolean): boolean {
   try {
     if (typeof window.JakyeonAndroid?.setPlayFullscreen === 'function') {
       window.JakyeonAndroid.setPlayFullscreen(enabled);
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export function setNativeOrientationMode(mode: 'landscape' | 'portrait' | 'auto'): boolean {
+  if (!isAndroidNativeApp()) return false;
+  try {
+    if (typeof window.JakyeonAndroid?.setOrientationMode === 'function') {
+      window.JakyeonAndroid.setOrientationMode(mode);
       return true;
     }
   } catch {

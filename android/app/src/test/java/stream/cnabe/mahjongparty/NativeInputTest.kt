@@ -21,6 +21,7 @@ class NativeInputTest {
         assertEquals("/index.html", NativeInput.assetPath("/models", true))
         assertEquals("/index.html", NativeInput.assetPath("/history", true))
         assertEquals("/index.html", NativeInput.assetPath("/paipu/1700000000", true))
+        assertEquals("/index.html", NativeInput.assetPath("/share/AbCd1234Ef", true))
         assertEquals("/index.html", NativeInput.assetPath("/yaku", true))
         assertNull(NativeInput.assetPath("/other", true))
         assertEquals("/assets/index-abc.js", NativeInput.assetPath("/assets/index-abc.js", false))

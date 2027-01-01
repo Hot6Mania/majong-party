@@ -3,6 +3,11 @@ import { ServerAiCryptoBox } from '../server/src/crypto/aiEnvelope.ts';
 import { OnlinePartyServer } from '../server/src/onlineServer.ts';
 import type { ServerWsMessage } from '../src/online/protocol.ts';
 import { diagLog } from '../src/storage/diagLogger.ts';
+import type { SavedMatchRecord } from '../src/storage/matchHistory.ts';
+import {
+  decodeSavedMatchBitPacked,
+  encodeSavedMatchBitPacked,
+} from '../src/storage/mcrSyncCodec.ts';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -216,6 +221,55 @@ describe('Phase 2 E2E: Live HTTP + WebSocket OnlinePartyServer (Season 0)', () =
         (r) => r.json() as Promise<any>,
       );
       expect(handoffAgain.status).toBe('pending');
+
+      // 8c. Verify public MCRZ1 + Brotli-11 Paipu & AI Review sharing + content deduplication
+      const sampleRec: SavedMatchRecord = {
+        id: 'share-e2e-match-1',
+        savedAt: Date.now(),
+        matchLength: 'one_round',
+        players: [
+          { playerIdx: 0, name: '유저A', isHuman: true, voiceId: 'zundamon' },
+          { playerIdx: 1, name: 'AI1', isHuman: false, aiModelId: 'mars-transformer-ppo', voiceId: 'kasukabe_tsumugi' },
+          { playerIdx: 2, name: 'AI2', isHuman: false, aiModelId: 'kdens-s0', voiceId: 'shikoku_metan' },
+          { playerIdx: 3, name: 'AI3', isHuman: false, aiModelId: 'aug-bc-s0', voiceId: 'meimei_himari' },
+        ],
+        finalScores: [32, -8, -8, -16],
+        rounds: [],
+        botzoneJsonl: '',
+      };
+      const packed = encodeSavedMatchBitPacked(sampleRec);
+      const sharePost1 = await fetch(`${baseUrl}/api/shares`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-Raw-Bytes': String(JSON.stringify(sampleRec).length),
+          'X-Match-Length': 'one_round',
+          'X-Round-Count': '0',
+          'X-Review-Count': '0',
+        },
+        body: Buffer.from(packed),
+      }).then((r) => r.json() as Promise<any>);
+      expect(sharePost1.ok).toBe(true);
+      expect(typeof sharePost1.shareId).toBe('string');
+      expect(sharePost1.deduplicated).toBe(false);
+
+      // Re-sharing identical bytes must deduplicate to the same shareId
+      const sharePost2 = await fetch(`${baseUrl}/api/shares`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: Buffer.from(packed),
+      }).then((r) => r.json() as Promise<any>);
+      expect(sharePost2.ok).toBe(true);
+      expect(sharePost2.shareId).toBe(sharePost1.shareId);
+      expect(sharePost2.deduplicated).toBe(true);
+
+      // Public GET without auth returns intact MCRZ1 payload decodable across accounts
+      const shareGet = await fetch(`${baseUrl}/api/shares/${sharePost1.shareId}`);
+      expect(shareGet.status).toBe(200);
+      const decoded = decodeSavedMatchBitPacked(new Uint8Array(await shareGet.arrayBuffer()));
+      expect(decoded.id).toBe('share-e2e-match-1');
+      expect(decoded.finalScores).toEqual([32, -8, -8, -16]);
+      expect(decoded.players[0].name).toBe('유저A');
 
       // 9. Verify RSA-OAEP-256 + AES-256-GCM public-key hybrid encryption roundtrip & tamper rejection
       const boxA = new ServerAiCryptoBox();

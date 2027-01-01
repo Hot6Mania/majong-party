@@ -28,6 +28,7 @@ internal object NativeInput {
     private val filePath = Regex("/[A-Za-z0-9_./-]+")
     private val routes = setOf("", "/index.html", "/play", "/online", "/models", "/history", "/paipu", "/viewer", "/yaku", "/studio", "/settings", "/account")
     private val paipuRoute = Regex("/paipu/[A-Za-z0-9._-]{1,128}")
+    private val shareRoute = Regex("/share/[A-Za-z0-9_-]{4,32}")
     private val onlineSubRoute = Regex("/online/(?:room|paipu)/[A-Za-z0-9._-]{1,128}")
 
     fun validCallback(id: String): Boolean = callback.matches(id)
@@ -42,7 +43,7 @@ internal object NativeInput {
         if (path.length > 1024 || !path.startsWith('/') || path.contains("//")) return null
         if (mainFrame) {
             val trimmed = path.removeSuffix("/")
-            return if (trimmed in routes || paipuRoute.matches(trimmed) || onlineSubRoute.matches(trimmed)) "/index.html" else null
+            return if (trimmed in routes || paipuRoute.matches(trimmed) || shareRoute.matches(trimmed) || onlineSubRoute.matches(trimmed)) "/index.html" else null
         }
         if (
             !filePath.matches(path) ||

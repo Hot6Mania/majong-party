@@ -9,8 +9,14 @@
 import { MATCH_LENGTH_LABELS } from '../mcr/mcrGame.ts';
 import { WIND_CHARS } from '../mcr/tiles.ts';
 import { YAKU_INFO_MAP } from '../mcr/yakuCatalog.ts';
+import { onlineClient } from '../online/onlineClient.ts';
 import { runMatchAiReview } from '../replay/mcrAiReview.ts';
 import type { McrAiDecisionProvider } from '../session/types.ts';
+import {
+  getLastCloudSyncAt,
+  publishSharedMatch,
+  syncAllWithCloud,
+} from '../storage/cloudSync.ts';
 import {
   type SavedMatchRecord,
   deleteMatchRecord,
@@ -32,6 +38,12 @@ import { downloadRemoteModelToVault, listVaultModels } from '../storage/mcrModel
 import { openModelDetailModal } from './modelDetailModal.ts';
 import { inspectAllModelStatuses } from './modelsView.ts';
 import { getModelAccentColor } from './scenarioStudioModal.ts';
+import { showNativeToast } from './updateModal.ts';
+
+function fmtShareKb(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
 
 function esc(s: unknown): string {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -94,6 +106,8 @@ export async function renderHistoryView(
   let runningStatusText = '';
   let runningPct = 0;
   let downloadingStarter = false;
+  let syncingCloud = false;
+  let sharingMatchId: string | null = null;
 
   const getTargetPlayerIdx = (rec: SavedMatchRecord): number => {
     const saved = targetSeatByMatch.get(rec.id);
@@ -151,14 +165,25 @@ export async function renderHistoryView(
           </div>
         `;
 
+    const isAuthed = Boolean(onlineClient.getToken());
+    const lastSyncAt = getLastCloudSyncAt();
     container.innerHTML = `
       <div class="mp-page">
         <div class="mp-page-head">
           <div>
             <h2>대국 기록 · AI 일괄 복기</h2>
-            <p class="mp-sub">원하는 AI 엔진을 골라 대국 밖에서 전체 국면을 한 번에 복기한 뒤, 패보에서 즉시 비교·복기할 수 있어요.</p>
+            <p class="mp-sub">대국 패보와 AI 복기 결과를 극한 압축(MCRZ1+Brotli-11)으로 기기 간 동기화하고, 짧은 링크로 다른 계정과 공유할 수 있어요.</p>
           </div>
-          <div class="mp-stat-pill">총 <b>${records.length}</b> 대국</div>
+          <div class="mp-stat-group">
+            <div class="mp-stat-pill">총 <b>${records.length}</b> 대국</div>
+            ${
+              isAuthed
+                ? `<button type="button" class="mp-btn mp-btn-sm" id="hist-sync-now" ${syncingCloud ? 'disabled' : ''} title="${lastSyncAt ? `최근 동기화: ${new Date(lastSyncAt).toLocaleString('ko-KR')}` : '계정 클라우드 양방향 동기화'}">
+                    ${syncingCloud ? '동기화 중…' : '클라우드 동기화'}
+                  </button>`
+                : ''
+            }
+          </div>
         </div>
 
         ${engineBarHtml}
@@ -248,6 +273,9 @@ export async function renderHistoryView(
                             </button>
                             <button type="button" class="mp-btn mp-btn-sm ${pendingCount === 0 && povReviews.length > 0 ? 'mp-btn-primary' : ''} hc-open-btn" data-id="${esc(rec.id)}" ${runningMatchId !== null ? 'disabled' : ''}>
                               ${povReviews.length > 0 ? '복기 보기' : '패보 열기'}
+                            </button>
+                            <button type="button" class="mp-btn mp-btn-sm hc-share-btn" data-id="${esc(rec.id)}" ${sharingMatchId === rec.id ? 'disabled' : ''} title="대국과 AI 복기 결과를 극한 압축 링크로 공유">
+                              ${sharingMatchId === rec.id ? '공유 중…' : '공유'}
                             </button>
                             <button type="button" class="mp-btn mp-btn-sm hc-export-btn" data-id="${esc(rec.id)}">JSONL</button>
                             <button type="button" class="mp-btn mp-btn-sm mp-btn-danger hc-del-btn" data-id="${esc(rec.id)}" ${runningMatchId !== null ? 'disabled' : ''}>삭제</button>
@@ -400,10 +428,59 @@ export async function renderHistoryView(
       });
     });
 
+    container.querySelector('#hist-sync-now')?.addEventListener('click', async () => {
+      if (syncingCloud) return;
+      syncingCloud = true;
+      render();
+      try {
+        const rep = await syncAllWithCloud();
+        records = await listMatchRecords();
+        showNativeToast(
+          `동기화 완료 · 업로드 ${rep.uploaded}건 · 받기 ${rep.downloaded}건 · 복기 병합 ${rep.mergedReviews}건`,
+        );
+      } catch (err) {
+        showNativeToast(err instanceof Error ? err.message : '클라우드 동기화에 실패했어요.');
+      } finally {
+        syncingCloud = false;
+        render();
+      }
+    });
+
     container.querySelectorAll<HTMLButtonElement>('.hc-open-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const rec = records.find((r) => r.id === btn.dataset.id);
         if (rec && onOpenPaipu) onOpenPaipu(rec);
+      });
+    });
+
+    container.querySelectorAll<HTMLButtonElement>('.hc-share-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const rec = records.find((r) => r.id === btn.dataset.id);
+        if (!rec || sharingMatchId) return;
+        sharingMatchId = rec.id;
+        render();
+        try {
+          const res = await publishSharedMatch(rec);
+          let copied = false;
+          try {
+            await navigator.clipboard.writeText(res.shareUrl);
+            copied = true;
+          } catch {
+            // Fallback prompt when clipboard permission isn't available
+            window.prompt('아래 공유 링크를 복사해 전달해 주세요:', res.shareUrl);
+          }
+          const savePct =
+            res.rawBytes > 0 ? Math.max(0, (1 - res.compressedBytes / res.rawBytes) * 100).toFixed(1) : '0.0';
+          const revLabel = res.reviewCount > 0 ? ` · AI 복기 ${res.reviewCount}건 포함` : '';
+          showNativeToast(
+            `${copied ? '공유 링크 복사 완료!' : '공유 링크 생성 완료!'} (${fmtShareKb(res.rawBytes)} → ${fmtShareKb(res.compressedBytes)}, -${savePct}%${revLabel})`,
+          );
+        } catch (err) {
+          showNativeToast(err instanceof Error ? err.message : '공유 링크 생성에 실패했어요.');
+        } finally {
+          sharingMatchId = null;
+          render();
+        }
       });
     });
 
@@ -424,4 +501,28 @@ export async function renderHistoryView(
   };
 
   render();
+
+  // Auto-refresh list if background cloud sync finishes pulling matches/AI reviews
+  const onCloudSynced = async () => {
+    if (!container.isConnected) {
+      window.removeEventListener('mp-cloud-synced', onCloudSynced);
+      return;
+    }
+    records = await listMatchRecords();
+    render();
+  };
+  window.addEventListener('mp-cloud-synced', onCloudSynced);
+
+  // Silently trigger cross-device sync when entering History while logged in
+  if (onlineClient.getToken()) {
+    void syncAllWithCloud()
+      .then(async (rep) => {
+        if (!container.isConnected) return;
+        if (rep.downloaded > 0 || rep.mergedReviews > 0 || rep.deletedLocal > 0) {
+          records = await listMatchRecords();
+          render();
+        }
+      })
+      .catch(() => {});
+  }
 }

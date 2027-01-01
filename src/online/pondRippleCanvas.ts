@@ -146,15 +146,14 @@ export class PondRippleCanvas {
     this.host.addEventListener('pointermove', this.boundMove, { passive: true });
     this.host.addEventListener('pointerdown', this.boundDown, { passive: true });
 
-    // Opening clear-pond ripples from the Jakyeon center crest
-    this.scheduleTimeout(() => this.emitAmbientCrestRipple(true), 120);
-    this.scheduleTimeout(() => this.emitAmbientCrestRipple(false), 680);
+    // Opening clear-pond ripple from the Jakyeon center crest
+    this.scheduleTimeout(() => this.emitAmbientCrestRipple(true), 280);
     this.scheduleNextAmbientCrest();
 
-    // Distinct mystical wave cadences anchored directly on `.orb-enter`
-    this.startOrbPulseLoop('#ol-btn-ranked .orb-enter', 3200, 400, '166, 232, 246');
-    this.startOrbPulseLoop('#ol-btn-tournament .orb-enter', 4500, 1550, '248, 208, 148');
-    this.startOrbPulseLoop('#ol-btn-friend .orb-enter', 5900, 2750, '142, 238, 218');
+    // Calm, spacious mystical wave cadences anchored on `.orb-enter`
+    this.startOrbPulseLoop('#ol-btn-ranked .orb-enter', 8200, 1400, '166, 232, 246');
+    this.startOrbPulseLoop('#ol-btn-tournament .orb-enter', 11400, 4600, '248, 208, 148');
+    this.startOrbPulseLoop('#ol-btn-friend .orb-enter', 14200, 7900, '142, 238, 218');
 
     this.lastFrameAt = performance.now();
     this.loop();
@@ -227,7 +226,7 @@ export class PondRippleCanvas {
         waveExcite: 0.15,
         opacity: 0.02, // Gently fades in when new tier lanterns arrive!
         lastWakeAt: 0,
-        nextSelfRippleAt: now + 900 + idx * 950 + Math.random() * 2400,
+        nextSelfRippleAt: now + 3500 + idx * 2400 + Math.random() * 6500,
         warmHue: 30 + (idx % 3) * 5,
         kanjiMark: LANTERN_MARKS[idx % LANTERN_MARKS.length],
         hitWaveIds: new Set<number>(),
@@ -414,11 +413,11 @@ export class PondRippleCanvas {
           this.addWave({
             x: c.x,
             y: c.y,
-            maxR: 118 + Math.random() * 24,
-            durationMs: Math.min(periodMs * 0.85, 3100),
-            crestWidth: 13,
+            maxR: 112 + Math.random() * 24,
+            durationMs: 3200,
+            crestWidth: 12,
             colorRgb: this.isLightTheme() ? '24, 118, 132' : colorRgb,
-            peakAlpha: 0.42,
+            peakAlpha: 0.28,
             harmonics: 2,
           });
         }
@@ -458,7 +457,8 @@ export class PondRippleCanvas {
 
   private scheduleNextAmbientCrest(): void {
     if (this.disposed) return;
-    const nextMs = 950 + Math.random() * 1450;
+    // Calm, unhurried random ambient cadence (4.5s ~ 10.5s)
+    const nextMs = 4500 + Math.random() * 6000;
     this.scheduleTimeout(() => {
       if (document.visibilityState !== 'hidden') {
         this.emitAmbientCrestRipple(Math.random() < 0.38);
@@ -682,19 +682,20 @@ export class PondRippleCanvas {
         });
       }
 
-      // 4b. Organic randomized buoyancy micro-ripples naturally radiating from each drifting lantern
+      // 4b. Calm randomized buoyancy micro-ripples naturally radiating from each drifting lantern
       if (now >= L.nextSelfRippleAt && L.opacity > 0.72) {
-        L.nextSelfRippleAt = now + 2400 + Math.random() * 4800;
-        if (this.waves.length < 72 && document.visibilityState !== 'hidden') {
+        const densityScale = Math.max(1, this.lanterns.length / 4);
+        L.nextSelfRippleAt = now + (9000 + Math.random() * 14000) * densityScale;
+        if (this.waves.length < 60 && document.visibilityState !== 'hidden') {
           const jitterAng = Math.random() * Math.PI * 2;
           const jitterR = Math.random() * (L.radius * 0.42);
           const isWarmTint = Math.random() < 0.65;
           this.addWave({
             x: L.x + Math.cos(jitterAng) * jitterR,
             y: L.y + Math.sin(jitterAng) * jitterR,
-            maxR: (46 + Math.random() * 68) * L.scale,
-            durationMs: 1650 + Math.random() * 1450,
-            crestWidth: 7 + Math.random() * 4.5,
+            maxR: (46 + Math.random() * 64) * L.scale,
+            durationMs: 2100 + Math.random() * 1500,
+            crestWidth: 7 + Math.random() * 4,
             colorRgb: light
               ? isWarmTint
                 ? '172, 128, 58'
@@ -702,13 +703,13 @@ export class PondRippleCanvas {
               : isWarmTint
                 ? '242, 218, 162'
                 : '172, 234, 232',
-            peakAlpha: (light ? 0.14 : 0.18) + Math.random() * 0.08,
-            harmonics: Math.random() < 0.45 ? 2 : 1,
+            peakAlpha: (light ? 0.11 : 0.13) + Math.random() * 0.06,
+            harmonics: Math.random() < 0.35 ? 2 : 1,
             isReflected: true,
           });
           // Subtle natural micro-tilt as the wooden raft bobs on a breeze
-          L.tiltVx += (Math.random() - 0.5) * 0.45;
-          L.tiltVy += (Math.random() - 0.5) * 0.45;
+          L.tiltVx += (Math.random() - 0.5) * 0.42;
+          L.tiltVy += (Math.random() - 0.5) * 0.42;
         }
       }
 

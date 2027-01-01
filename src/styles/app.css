@@ -361,10 +361,15 @@ a.mp-btn.mp-btn-primary:visited {
 .mp-pill {
   display: inline-flex;
   align-items: center;
-  padding: 3px 9px;
+  justify-content: center;
+  padding: 4px 10px;
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 100%;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent-strong);
 }
@@ -12846,10 +12851,22 @@ html[data-theme='light'] .mdm-caveat strong {
   letter-spacing: 0.03em;
 }
 
+.ol-top-left {
+  min-width: 0;
+  flex: 0 1 auto;
+}
 .ol-top-right {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ol-top-right::-webkit-scrollbar {
+  display: none;
 }
 .ol-live-chip {
   display: inline-flex;
@@ -12862,6 +12879,12 @@ html[data-theme='light'] .mdm-caveat strong {
   color: #e6dac0;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.ol-live-chip span,
+.ol-live-chip b {
+  white-space: nowrap;
 }
 [data-theme="light"] .ol-live-chip {
   background: rgba(255, 252, 244, 0.92);
@@ -12873,6 +12896,7 @@ html[data-theme='light'] .mdm-caveat strong {
   height: 7px;
   border-radius: 50%;
   background: #e8453c;
+  flex-shrink: 0;
 }
 .ol-dot.is-on {
   background: #2dd4bf;
@@ -12881,8 +12905,9 @@ html[data-theme='light'] .mdm-caveat strong {
 .ol-top-ico-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 13px;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 12px;
   border-radius: 5px;
   border: 1px solid rgba(226, 204, 158, 0.28);
   background: rgba(14, 20, 32, 0.82);
@@ -12890,8 +12915,14 @@ html[data-theme='light'] .mdm-caveat strong {
   font-size: 12.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  word-break: keep-all;
   cursor: pointer;
   transition: border-color 140ms ease, transform 140ms ease, background 140ms ease;
+}
+.ol-top-ico-btn span {
+  white-space: nowrap;
 }
 .ol-top-ico-btn:hover {
   transform: translateY(-1px);
@@ -13780,7 +13811,35 @@ html[data-theme='light'] .mdm-caveat strong {
 }
 
 @media (max-width: 860px) {
-  .ol-topbar { padding: 8px 12px; }
+  .ol-topbar {
+    padding: 7px 10px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ol-top-left {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .ol-profile-pill {
+    padding: 4px 10px 4px 6px;
+    gap: 8px;
+    max-width: 100%;
+  }
+  .ol-top-right {
+    flex: 0 1 auto;
+    gap: 5px;
+    max-width: 100%;
+  }
+  .ol-live-chip {
+    padding: 4px 8px;
+    font-size: 11px;
+    gap: 5px;
+  }
+  .ol-top-ico-btn {
+    padding: 5px 9px;
+    font-size: 11.5px;
+    gap: 4px;
+  }
   .ol-home-stage {
     grid-template-columns: 1fr;
     gap: 16px;
@@ -13797,6 +13856,26 @@ html[data-theme='light'] .mdm-caveat strong {
   .ol-two-col { grid-template-columns: 1fr; }
   .op-stats-grid { grid-template-columns: repeat(2, 1fr); }
   .ol-fr-seats { grid-template-columns: 1fr; }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .ol-topbar {
+    padding: 5px 12px;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .ol-profile-pill {
+    padding: 3px 10px 3px 6px;
+    gap: 7px;
+  }
+  .ol-live-chip {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+  .ol-top-ico-btn {
+    padding: 4px 9px;
+    font-size: 11px;
+  }
 }
 
 /* ============================================================================
@@ -14939,8 +15018,39 @@ html[data-theme='light'] .mdm-caveat strong {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
+  flex-wrap: wrap;
   margin-bottom: 14px;
+}
+.mp-set-card-head > div {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.mp-set-card-head .mp-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
+  align-self: flex-start;
+}
+@media (max-width: 640px) {
+  .mp-set-card {
+    padding: 14px 14px;
+  }
+  .mp-set-card-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .mp-set-card-head > div {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+  .mp-set-card-head .mp-pill {
+    font-size: 11px;
+    padding: 4px 10px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 .mp-set-card-head h2 {
   margin: 0 0 3px;
