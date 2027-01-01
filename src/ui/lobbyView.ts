@@ -437,8 +437,8 @@ export async function renderLobbyView(
         ? `data-coach-pill="${esc(m.id)}"`
         : `data-seat-pill="${opts.seatIdx}" data-model-id="${esc(m.id)}"`;
       const recMark =
-        (opts.coachOnly && m.id === DEFAULT_COACH_MODEL_ID) ||
-        (!opts.coachOnly && m.id === 'kdens-s0')
+        (opts.coachOnly && (m.id === DEFAULT_COACH_MODEL_ID || m.id === 'kdens3-master')) ||
+        (!opts.coachOnly && (m.id === 'aug-bc-s0' || m.id === 'kdens3-master'))
           ? `<span class="tc-star" aria-hidden="true">추천 ★</span>`
           : '';
       const dlMark = !m.ready && !m.isHeur && !m.isBridge ? `<span class="tc-dl" aria-hidden="true">⬇</span>` : '';

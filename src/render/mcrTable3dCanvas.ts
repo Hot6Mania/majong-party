@@ -1715,41 +1715,42 @@ function drawFlowersForSeat(
   }
 }
 
-function drawMeldsForSeat(
-  ctx: CanvasRenderingContext2D,
-  cam: Camera,
-  b: CameraBasis,
-  backPal: TileBackPalette,
-  snap: McrTableSnapshot,
+interface ComputedMeldTileSlot {
+  meldIdx: number;
+  isStackedFourth: boolean;
+  isCalledSlot: boolean;
+  x: number;
+  y: number;
+  zBase: number;
+  wx: number;
+  wy: number;
+  rotQ: number;
+  tileId: number;
+  code: string;
+  isBack: boolean;
+  highlight: 'none' | 'same' | 'win';
+}
+
+function computeMeldTileSlots(
   st: SeatSnapshot,
   dir: SeatDir,
+  isRoundOver: boolean,
   highlightTileId: number | null,
   ankanRevealElapsedMs: number | null,
-): void {
-  if (!st.melds.length) return;
+): ComputedMeldTileSlot[] {
+  if (!st.melds.length) return [];
   const rotQ = dir === 'bottom' ? 0 : dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
   const isVertWorld = dir === 'bottom' || dir === 'top';
-  const isRoundOver = snap.phase === 'round_end' || snap.phase === 'match_end';
 
-  const list: Array<{
-    x: number;
-    y: number;
-    zBase: number;
-    wx: number;
-    wy: number;
-    rotQ: number;
-    tileId: number;
-    code: string;
-    isBack: boolean;
-    highlight: 'none' | 'same' | 'win';
-  }> = [];
+  const list: ComputedMeldTileSlot[] = [];
   const isBottom = dir === 'bottom';
   let cursorRight = isBottom ? 348 : 272;
   const lyBase = 308;
   const baseTileW = isBottom ? 31 : 29;
   const baseTileL = isBottom ? 41 : 39;
 
-  for (const m of st.melds) {
+  for (let meldIdx = 0; meldIdx < st.melds.length; meldIdx++) {
+    const m = st.melds[meldIdx];
     // Arrange Chi so calledTile is ALWAYS at index 0 (leftmost sideways, MCR 3.6.5 & paipu-review!)
     let orderedTiles = [...m.tiles];
     if (m.type === 'chi' && m.calledTile >= 0) {
@@ -1777,6 +1778,9 @@ function drawMeldsForSeat(
         const tid = orderedTiles[i];
         const isSame = highlightTileId !== null && tid === highlightTileId;
         list.push({
+          meldIdx,
+          isStackedFourth: false,
+          isCalledSlot: isSide,
           x: wPos.x,
           y: wPos.y,
           zBase: 0,
@@ -1796,6 +1800,9 @@ function drawMeldsForSeat(
           const tid4 = orderedTiles[3];
           const isSame4 = highlightTileId !== null && tid4 === highlightTileId;
           list.push({
+            meldIdx,
+            isStackedFourth: true,
+            isCalledSlot: false,
             x: wStack.x,
             y: wStack.y,
             zBase: 0,
@@ -1860,6 +1867,9 @@ function drawMeldsForSeat(
       const tid = orderedTiles[i];
       const isSame = !isBack && highlightTileId !== null && tid === highlightTileId;
       list.push({
+        meldIdx,
+        isStackedFourth: false,
+        isCalledSlot: m.type !== 'ankan' && i === sideIdx,
         x: wPos.x,
         y: wPos.y,
         zBase: zLift,
@@ -1873,6 +1883,32 @@ function drawMeldsForSeat(
       });
     }
     cursorRight -= 8;
+  }
+
+  return list;
+}
+
+function drawMeldsForSeat(
+  ctx: CanvasRenderingContext2D,
+  cam: Camera,
+  b: CameraBasis,
+  backPal: TileBackPalette,
+  snap: McrTableSnapshot,
+  st: SeatSnapshot,
+  dir: SeatDir,
+  highlightTileId: number | null,
+  ankanRevealElapsedMs: number | null,
+  skipMeldFilter?: { meldIdx: number; onlyStackedFourth?: boolean } | null,
+): void {
+  if (!st.melds.length) return;
+  const isRoundOver = snap.phase === 'round_end' || snap.phase === 'match_end';
+  let list = computeMeldTileSlots(st, dir, isRoundOver, highlightTileId, ankanRevealElapsedMs);
+  if (skipMeldFilter) {
+    list = list.filter((it) => {
+      if (it.meldIdx !== skipMeldFilter.meldIdx) return true;
+      if (skipMeldFilter.onlyStackedFourth) return !it.isStackedFourth;
+      return false;
+    });
   }
 
   list.sort((a, c) => {
@@ -2301,6 +2337,32 @@ export class McrTable3DRenderer {
     durationMs: number;
     impactRingFired: boolean;
   } | null = null;
+  private meldFlightAnim: {
+    dir: SeatDir;
+    meldIdx: number;
+    onlyStackedFourth: boolean;
+    kind: 'chi' | 'pon' | 'kan';
+    pieces: Array<{
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      wx: number;
+      wy: number;
+      fromRotQ: number;
+      toRotQ: number;
+      code: string;
+      isBack: boolean;
+      isCalled: boolean;
+      peakZ: number;
+      delayMs: number;
+    }>;
+    impactX: number;
+    impactY: number;
+    startedAt: number;
+    durationMs: number;
+    impactRingFired: boolean;
+  } | null = null;
   private slamRing: {
     x: number;
     y: number;
@@ -2501,6 +2563,103 @@ export class McrTable3DRenderer {
       toY: toW.y,
       startedAt: performance.now(),
       durationMs: 215,
+      impactRingFired: false,
+    };
+    this.scheduleFrame();
+  }
+
+  /**
+   * Authentic paipu-review style 3D meld gathering flight:
+   *  - Called tile lifts off from the discarder's exact river position in a high parabolic arc
+   *    and lands sideways in the claimer's meld corner.
+   *  - Consumed hand tiles (or added shominkan / ankan tiles) sweep out simultaneously from the
+   *    claimer's hand rail and slam cleanly into their exact meld slots, triggering a pond-ripple ring!
+   */
+  triggerMeldFlight(opts: {
+    seatRel: number;
+    seatSnapshot: SeatSnapshot;
+    meldIdx: number;
+    kind: 'chi' | 'pon' | 'kan';
+    fromSeatRel?: number;
+    fromRiverIdx?: number;
+    onlyStackedFourth?: boolean;
+  }): void {
+    const dirs: SeatDir[] = ['bottom', 'right', 'top', 'left'];
+    const dir = dirs[((opts.seatRel % 4) + 4) % 4];
+    const allSlots = computeMeldTileSlots(opts.seatSnapshot, dir, false, null, null);
+    const targetSlots = allSlots.filter(
+      (s) => s.meldIdx === opts.meldIdx && (!opts.onlyStackedFourth || s.isStackedFourth),
+    );
+    if (targetSlots.length === 0) {
+      this.triggerSlamRing(opts.seatRel, opts.kind);
+      return;
+    }
+
+    const fromDir =
+      opts.fromSeatRel !== undefined ? dirs[((opts.fromSeatRel % 4) + 4) % 4] : null;
+    const fromRiverPos =
+      fromDir !== null
+        ? getRiverTileWorldPos(fromDir, Math.max(0, opts.fromRiverIdx ?? 0))
+        : null;
+    const fromDirRotQ =
+      fromDir === 'bottom' ? 0 : fromDir === 'right' ? 3 : fromDir === 'top' ? 2 : 1;
+    const selfRotQ = dir === 'bottom' ? 0 : dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
+
+    let handPieceIdx = 0;
+    let sumX = 0;
+    let sumY = 0;
+    const pieces = targetSlots.map((slot) => {
+      sumX += slot.x;
+      sumY += slot.y;
+      const isCalled = slot.isCalledSlot && !opts.onlyStackedFourth && fromRiverPos !== null;
+      if (isCalled && fromRiverPos) {
+        return {
+          fromX: fromRiverPos.x,
+          fromY: fromRiverPos.y,
+          toX: slot.x,
+          toY: slot.y,
+          wx: slot.wx,
+          wy: slot.wy,
+          fromRotQ: fromDirRotQ,
+          toRotQ: slot.rotQ,
+          code: slot.code,
+          isBack: slot.isBack,
+          isCalled: true,
+          peakZ: 56,
+          delayMs: 0,
+        };
+      }
+      const handLx = 28 + handPieceIdx * 32;
+      const handStart = seatToWorld(dir, handLx, 326);
+      const delayMs = opts.onlyStackedFourth ? 0 : 12 + handPieceIdx * 16;
+      handPieceIdx++;
+      return {
+        fromX: handStart.x,
+        fromY: handStart.y,
+        toX: slot.x,
+        toY: slot.y,
+        wx: slot.wx,
+        wy: slot.wy,
+        fromRotQ: selfRotQ,
+        toRotQ: slot.rotQ,
+        code: slot.code,
+        isBack: slot.isBack,
+        isCalled: false,
+        peakZ: opts.onlyStackedFourth ? 44 : 28,
+        delayMs,
+      };
+    });
+
+    this.meldFlightAnim = {
+      dir,
+      meldIdx: opts.meldIdx,
+      onlyStackedFourth: Boolean(opts.onlyStackedFourth),
+      kind: opts.kind,
+      pieces,
+      impactX: sumX / targetSlots.length,
+      impactY: sumY / targetSlots.length,
+      startedAt: performance.now(),
+      durationMs: opts.onlyStackedFourth ? 215 : 245,
       impactRingFired: false,
     };
     this.scheduleFrame();
@@ -3026,6 +3185,12 @@ export class McrTable3DRenderer {
         : null;
     if (!activeFlowerFlight) this.flowerFlightAnim = null;
 
+    const activeMeldFlight =
+      this.meldFlightAnim && now - this.meldFlightAnim.startedAt < this.meldFlightAnim.durationMs + 60
+        ? this.meldFlightAnim
+        : null;
+    if (!activeMeldFlight) this.meldFlightAnim = null;
+
     const hi = this.highlightTileId;
     const tsumoDim = this.showTsumogiri;
 
@@ -3218,9 +3383,16 @@ export class McrTable3DRenderer {
         : tsumoInAir && tsumoSlam
           ? tsumoSlam.dir
           : null;
+    const meldSkipForDir = (dir: SeatDir) =>
+      activeMeldFlight &&
+      activeMeldFlight.dir === dir &&
+      now - activeMeldFlight.startedAt < activeMeldFlight.durationMs
+        ? { meldIdx: activeMeldFlight.meldIdx, onlyStackedFourth: activeMeldFlight.onlyStackedFourth }
+        : null;
+
     drawHandForSeat(ctx, cam, b, this.backTheme, snap, top, 'top', hideWinDir === 'top', activeHandReveal);
-    drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, top, 'top', hi, ankanRevealElapsed);
-    drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, right, 'right', hi, ankanRevealElapsed);
+    drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, top, 'top', hi, ankanRevealElapsed, meldSkipForDir('top'));
+    drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, right, 'right', hi, ankanRevealElapsed, meldSkipForDir('right'));
     drawHandForSeat(ctx, cam, b, this.backTheme, snap, left, 'left', hideWinDir === 'left', activeHandReveal);
     drawHandForSeat(ctx, cam, b, this.backTheme, snap, right, 'right', hideWinDir === 'right', activeHandReveal);
 
@@ -3232,11 +3404,11 @@ export class McrTable3DRenderer {
 
     drawRiverMaybeSkip(left, 'left');
     drawFlowersMaybeSkip(left, 'left');
-    drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, left, 'left', hi, ankanRevealElapsed);
+    drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, left, 'left', hi, ankanRevealElapsed, meldSkipForDir('left'));
 
     drawFlowersMaybeSkip(bottom, 'bottom');
     drawRiverMaybeSkip(bottom, 'bottom');
-    drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, bottom, 'bottom', hi, ankanRevealElapsed);
+    drawMeldsForSeat(ctx, cam, b, this.backTheme, snap, bottom, 'bottom', hi, ankanRevealElapsed, meldSkipForDir('bottom'));
     // Lay down viewer's own winning hand face-up on the 3D south tabletop floor when self wins!
     drawHandForSeat(ctx, cam, b, this.backTheme, snap, bottom, 'bottom', hideWinDir === 'bottom', activeHandReveal);
 
@@ -3337,6 +3509,60 @@ export class McrTable3DRenderer {
           color: '244, 114, 182',
           startedAt: now,
           durationMs: 640,
+        };
+      }
+    }
+
+    // 4c. 3D Meld Claiming & Gathering Flight (called tile sweeps from discarder's river + hand tiles meet & slam!)
+    if (activeMeldFlight) {
+      keepAnimating = true;
+      const elapsedM = now - activeMeldFlight.startedAt;
+      const rawT = Math.max(0, Math.min(1, elapsedM / activeMeldFlight.durationMs));
+      if (elapsedM < activeMeldFlight.durationMs) {
+        const orderedPieces = activeMeldFlight.pieces
+          .map((pc) => {
+            const availDur = Math.max(60, activeMeldFlight.durationMs - pc.delayMs);
+            const pt = Math.max(0, Math.min(1, (elapsedM - pc.delayMs) / availDur));
+            // Smooth fast launch + crisp snappy drop onto felt
+            const easeXY = 1 - Math.pow(1 - pt, 2.7);
+            const cx = pc.fromX + (pc.toX - pc.fromX) * easeXY;
+            const cy = pc.fromY + (pc.toY - pc.fromY) * easeXY;
+            const arcZ = Math.sin(pt * Math.PI) * pc.peakZ;
+            return { pc, pt, easeXY, cx, cy, arcZ };
+          })
+          .sort((a, c) => (Math.abs(a.cy - c.cy) > 12 ? a.cy - c.cy : a.arcZ - c.arcZ));
+
+        for (const { pc, pt, easeXY, cx, cy, arcZ } of orderedPieces) {
+          const rotQ = pt >= 0.52 ? pc.toRotQ : pc.fromRotQ;
+          drawLaidTile3D(ctx, cam, b, this.backTheme, {
+            cx,
+            cy,
+            zBase: arcZ,
+            wx: pc.wx,
+            wy: pc.wy,
+            tz: 19,
+            code: pc.code,
+            rotQuarter: rotQ,
+            isBack: pc.isBack,
+            highlight: pc.isCalled ? 'last' : 'none',
+            jitterDeg: (1 - easeXY) * (pc.isCalled ? 8 : 4),
+          });
+        }
+      }
+
+      if (rawT >= 0.88 && !activeMeldFlight.impactRingFired) {
+        activeMeldFlight.impactRingFired = true;
+        const meldColors: Record<'chi' | 'pon' | 'kan', string> = {
+          chi: '52, 211, 153',
+          pon: '96, 165, 250',
+          kan: '192, 132, 252',
+        };
+        this.slamRing = {
+          x: activeMeldFlight.impactX,
+          y: activeMeldFlight.impactY,
+          color: meldColors[activeMeldFlight.kind],
+          startedAt: now,
+          durationMs: 680,
         };
       }
     }

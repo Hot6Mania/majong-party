@@ -399,11 +399,13 @@ def prepare_mars(do_verify: bool) -> None:
         pt_path = download_file(f"{MARS_BASE}/{remote_rel}", CACHE_DIR / Path(remote_rel).name)
         ckpt: Any = torch.load(str(pt_path), map_location="cpu", weights_only=False)
         meta = ckpt.get("metadata", {}) if isinstance(ckpt, dict) else {}
-        cfg = (
+        cfg = dict(
             ckpt.get("model_config")
             or (meta.get("model_config") if isinstance(meta, dict) else None)
             or {}
         ) if isinstance(ckpt, dict) else {}
+        if isinstance(meta, dict) and meta.get("belief_mode") in ("aux", "actor"):
+            cfg["belief_mode"] = meta["belief_mode"]
         sd = (
             ckpt.get("model")
             or ckpt.get("model_state_dict")

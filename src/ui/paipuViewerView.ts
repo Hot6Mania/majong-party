@@ -64,6 +64,7 @@ import {
   type TableAppearancePrefs,
   getActiveCustomMatItem,
   loadTableAppearance,
+  markTableModeExplicit,
   saveTableAppearance,
 } from '../storage/tableAppearance.ts';
 import { openFeedbackModal } from './feedbackModal.ts';
@@ -171,6 +172,7 @@ export class PaipuViewerController {
   private blunderFilter: 'bad' | 'critical' | 'mismatch' = 'bad';
   private mobFabMinimized = false;
   private mobFabDrawerOpen = false;
+  private showAllReviewEngines = false;
   private mobFabPos: { x: number; y: number } | null = null;
   private suppressFabClickUntil = 0;
   private lastFabGripTapAt = 0;
@@ -367,10 +369,12 @@ export class PaipuViewerController {
     this.availableModels = neuralModels;
     this.selectedModelIds = loadSelectedReviewModelIds(neuralModels.map((m) => m.id));
     const savedForPov = this.getSavedReviewsForPov();
+    const savedAug = savedForPov.find((r) => r.modelId === DEFAULT_COACH_MODEL_ID);
     const preferred =
+      (savedAug && this.availableModels.find((m) => m.id === savedAug.modelId)) ??
       (savedForPov[0] && this.availableModels.find((m) => m.id === savedForPov[0].modelId)) ??
-      this.availableModels.find((m) => this.selectedModelIds.includes(m.id)) ??
       this.availableModels.find((m) => m.id === DEFAULT_COACH_MODEL_ID) ??
+      this.availableModels.find((m) => this.selectedModelIds.includes(m.id)) ??
       this.availableModels.find((m) => m.id === 'kdens-s0') ??
       this.availableModels[0];
     this.reviewModelId = preferred ? preferred.id : '';
@@ -518,18 +522,44 @@ export class PaipuViewerController {
       }
       setTimeout(() => playAudio.playFlowerSlam(), 145);
       this.triggerReplayShout('보화', 'flower', pos);
-    } else if (kind === 'chi') {
-      playAudio.playActionVoice(actSeat.voiceId, 'chi');
-      this.renderer3d?.triggerSlamRing(rel, 'chi');
-      this.triggerReplayShout('치', 'chi', pos);
-    } else if (kind === 'pon') {
-      playAudio.playActionVoice(actSeat.voiceId, 'pon');
-      this.renderer3d?.triggerSlamRing(rel, 'pon');
-      this.triggerReplayShout('퐁', 'pon', pos);
-    } else if (kind === 'daiminkan' || kind === 'shominkan' || kind === 'ankan') {
-      playAudio.playActionVoice(actSeat.voiceId, 'kan');
-      this.renderer3d?.triggerSlamRing(rel, 'kan');
-      this.triggerReplayShout(kind === 'ankan' ? '안깡' : '깡', 'kan', pos);
+    } else if (kind === 'chi' || kind === 'pon' || kind === 'daiminkan' || kind === 'shominkan' || kind === 'ankan') {
+      const voiceKind = kind === 'chi' ? 'chi' : kind === 'pon' ? 'pon' : 'kan';
+      const shoutTxt =
+        kind === 'chi' ? '치' : kind === 'pon' ? '퐁' : kind === 'ankan' ? '안깡' : '깡';
+      playAudio.playActionVoice(actSeat.voiceId, voiceKind);
+      const meldIdx =
+        kind === 'shominkan'
+          ? Math.max(
+              0,
+              actSeat.melds.findIndex(
+                (m) => m.type === 'shominkan' && (act.tile === undefined || m.tiles.includes(act.tile)),
+              ),
+            )
+          : Math.max(0, actSeat.melds.length - 1);
+      const targetMeld = actSeat.melds[meldIdx];
+      const isCalledMeld = kind === 'chi' || kind === 'pon' || kind === 'daiminkan';
+      const fromSeatAbs = isCalledMeld && targetMeld ? targetMeld.fromSeat : undefined;
+      const fromSeatRel =
+        fromSeatAbs !== undefined ? ((fromSeatAbs - snap.viewerSeat) % 4 + 4) % 4 : undefined;
+      const fromRiverIdx =
+        fromSeatAbs !== undefined
+          ? snap.seats[fromSeatAbs].river.filter((r) => !r.claimed).length
+          : undefined;
+      if (this.renderer3d && targetMeld) {
+        this.renderer3d.triggerMeldFlight({
+          seatRel: rel,
+          seatSnapshot: actSeat,
+          meldIdx,
+          kind: voiceKind,
+          fromSeatRel,
+          fromRiverIdx,
+          onlyStackedFourth: kind === 'shominkan',
+        });
+      } else {
+        this.renderer3d?.triggerSlamRing(rel, voiceKind);
+      }
+      setTimeout(() => playAudio.playDiscard(), 195);
+      this.triggerReplayShout(shoutTxt, voiceKind, pos);
     } else if (kind === 'tsumo' || kind === 'ron') {
       playAudio.playActionVoice(actSeat.voiceId, 'hu');
       const totalPts = snap.settlement?.totalPointsWithFlowers ?? 8;
@@ -1700,8 +1730,14 @@ export class PaipuViewerController {
         ? (cmpList.find((x) => x.id === this.activeCompareModelId) ?? cmpList[0])
         : null;
 
+    const povReviewedIdsMin = new Set(this.getSavedReviewsForPov().map((r) => r.modelId));
+    const reviewedPool = this.availableModels.filter((m) => povReviewedIdsMin.has(m.id));
     const cyclePool =
-      this.getSelectedModels().length >= 2 ? this.getSelectedModels() : this.availableModels;
+      reviewedPool.length > 0
+        ? reviewedPool
+        : this.getSelectedModels().length > 0
+          ? this.getSelectedModels()
+          : this.availableModels;
     const curModelId =
       activeCmp?.id ?? rev?.modelId ?? this.reviewModelId ?? cyclePool[0]?.id ?? '';
     const curIdx = cyclePool.findIndex((m) => m.id === curModelId);
@@ -1873,15 +1909,23 @@ export class PaipuViewerController {
     const povPlayerName =
       this.match.players.find((p) => p.playerIdx === this.focusPlayerIdx)?.name ?? '선택 플레이어';
     const povReviewedIds = new Set(this.getSavedReviewsForPov().map((r) => r.modelId));
+    const reviewedModels = this.availableModels.filter((m) => povReviewedIds.has(m.id));
     const pendingReviewCount = selectedModels.filter((m) => !povReviewedIds.has(m.id)).length;
 
-    // Compact engine filter bar (toggle which engines to analyze/compare; hover shows full name!)
+    // Compact engine filter bar: prioritize already-reviewed models first and tuck unreviewed ones behind `+ 추가`
+    const primaryBarModels =
+      povReviewedIds.size > 0 && !this.showAllReviewEngines
+        ? this.availableModels.filter(
+            (m) => povReviewedIds.has(m.id) || this.selectedModelIds.includes(m.id),
+          )
+        : this.availableModels;
+    const hiddenEngineCount = this.availableModels.length - primaryBarModels.length;
     const engineFilterBarHtml =
       this.availableModels.length >= 2
         ? `<div class="rv-eng-filter-bar" aria-label="분석·비교할 AI 엔진 선택">
-            <span class="rv-ef-lbl">엔진</span>
+            <span class="rv-ef-lbl">${povReviewedIds.size > 0 ? '복기됨' : '엔진'}</span>
             <div class="rv-ef-chips">
-              ${this.availableModels
+              ${primaryBarModels
                 .map((m) => {
                   const isOn = this.selectedModelIds.includes(m.id);
                   const isDone = povReviewedIds.has(m.id);
@@ -1892,6 +1936,13 @@ export class PaipuViewerController {
                   </button>`;
                 })
                 .join('')}
+              ${
+                hiddenEngineCount > 0
+                  ? `<button type="button" class="rv-ef-chip rv-ef-more-btn" id="rv-ef-expand-btn" title="복기하지 않은 다른 AI 엔진 보기">+${hiddenEngineCount} 더보기</button>`
+                  : povReviewedIds.size > 0 && this.showAllReviewEngines && this.availableModels.length > reviewedModels.length
+                    ? `<button type="button" class="rv-ef-chip rv-ef-more-btn" id="rv-ef-expand-btn" title="복기 완료된 엔진만 보기">접기</button>`
+                    : ''
+              }
             </div>
           </div>`
         : '';
@@ -2250,12 +2301,34 @@ export class PaipuViewerController {
     }
 
     // 2. Bottom Pinned Controls Dock (`.rv-controls-dock` — paipu-review exact bottom-right UX!)
-    const modelOpts = this.availableModels
+    // Focus the model selector strictly on already-reviewed engines (when reviews exist) or selected engines
+    // so unreviewed models never clutter the dropdown!
+    const savedReviewsForPov = this.getSavedReviewsForPov();
+    const dropdownModels: Array<{ id: string; shortName: string }> =
+      savedReviewsForPov.length > 0
+        ? savedReviewsForPov.map((r) => {
+            const avail = this.availableModels.find((m) => m.id === r.modelId);
+            const cat = MCR_MODEL_MAP.get(r.modelId);
+            return {
+              id: r.modelId,
+              shortName: avail?.shortName ?? cat?.shortName ?? r.modelName,
+            };
+          })
+        : (selectedModels.length > 0 ? selectedModels : this.availableModels).map((m) => ({
+            id: m.id,
+            shortName: m.shortName,
+          }));
+    const activeDropdownId = dropdownModels.some((m) => m.id === this.reviewModelId)
+      ? this.reviewModelId
+      : (rev?.modelId ?? dropdownModels[0]?.id ?? this.reviewModelId);
+    const modelOpts = dropdownModels
       .map(
         (m) =>
-          `<option value="${esc(m.id)}" ${m.id === this.reviewModelId ? 'selected' : ''}>${esc(m.shortName)}</option>`,
+          `<option value="${esc(m.id)}" ${m.id === activeDropdownId ? 'selected' : ''}>${esc(m.shortName)}</option>`,
       )
       .join('');
+    const dockStripModels =
+      reviewedModels.length > 0 && pendingReviewCount === 0 ? reviewedModels : selectedModels;
     const roundOpts = this.match.rounds
       .map((r, i) => {
         const lbl = `${['동', '남', '서', '북'][r.roundWind]} ${r.roundNumber}국`;
@@ -2304,11 +2377,11 @@ export class PaipuViewerController {
             ${
               hasNeuralModel
                 ? `${
-                    selectedModels.length > 0
+                    dockStripModels.length > 0
                       ? `<div class="rv-dock-ai-strip" id="rv-dock-ai-strip" aria-label="복기할 AI 엔진 약어">
-                          <span class="rv-dai-lbl">복기 AI</span>
+                          <span class="rv-dai-lbl">${reviewedModels.length > 0 && pendingReviewCount === 0 ? '복기 완료' : '복기 AI'}</span>
                           <div class="rv-dai-chips">
-                            ${selectedModels
+                            ${dockStripModels
                               .map((m) => {
                                 const isDone = povReviewedIds.has(m.id);
                                 return `<span class="rv-dai-chip ${isDone ? 'is-done' : ''}" style="--eng-c:${esc(m.color)}" title="${esc(m.name)} · ${esc(m.styleTag)}${isDone ? ' · 전체 복기 완료' : ' · 복기 예정'}"><i class="rv-leg-swatch" style="background:${esc(m.color)}"></i><b>${esc(m.abbr)}</b>${isDone ? '<em class="rv-ef-ok" aria-label="복기 완료">✓</em>' : ''}</span>`;
@@ -3406,6 +3479,7 @@ export class PaipuViewerController {
     });
     this.container.querySelector('#rv-mode-btn')?.addEventListener('click', () => {
       this.appearancePrefs.mode = this.appearancePrefs.mode === '3d' ? '2d' : '3d';
+      markTableModeExplicit(this.appearancePrefs.mode);
       saveTableAppearance(this.appearancePrefs);
       this.render();
     });
@@ -3729,6 +3803,10 @@ export class PaipuViewerController {
         const mid = btn.dataset.rvEngToggle;
         if (mid) this.toggleSelectedModel(mid);
       });
+    });
+    this.container.querySelector('#rv-ef-expand-btn')?.addEventListener('click', () => {
+      this.showAllReviewEngines = !this.showAllReviewEngines;
+      this.render();
     });
     this.container.querySelector('#rv-dock-ai-strip')?.addEventListener('click', () => {
       const bar = this.container.querySelector<HTMLElement>('.rv-eng-filter-bar');

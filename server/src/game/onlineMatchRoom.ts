@@ -165,6 +165,8 @@ export interface OnlineMatchRoomInit {
   tournamentId?: string | null;
   matchLength: MatchLength;
   spectateDelaySec: number;
+  /** Strictly allowed ONLY when `mode === 'friend'` */
+  allowAiAssist?: boolean;
   players: [
     OnlineRoomPlayerMeta,
     OnlineRoomPlayerMeta,
@@ -184,6 +186,7 @@ export class OnlineMatchRoom {
   readonly tournamentId: string | null;
   readonly matchLength: MatchLength;
   readonly spectateDelaySec: number;
+  readonly allowAiAssist: boolean;
   readonly startedAt: number;
   readonly players: [
     OnlineRoomPlayerMeta,
@@ -257,6 +260,8 @@ export class OnlineMatchRoom {
     this.tournamentId = init.tournamentId ?? null;
     this.matchLength = init.matchLength;
     this.spectateDelaySec = init.spectateDelaySec;
+    // Strict fair-play invariant: AI assist can NEVER be enabled in Ranked or Tournament rooms.
+    this.allowAiAssist = init.mode === 'friend' && Boolean(init.allowAiAssist);
     this.startedAt = Date.now();
     this.players = init.players;
     this.timing = { ...DEFAULT_RANKED_TIMING, ...init.timing };
@@ -1139,6 +1144,7 @@ export class OnlineMatchRoom {
       sessionKind: 'remote_ws',
       matchId: this.matchId,
       onlineMode: this.mode,
+      allowAiAssist: this.allowAiAssist,
       actionSeq: this.currentActionSeq,
       matchLength: e.matchLength,
       totalRounds: e.totalRounds,

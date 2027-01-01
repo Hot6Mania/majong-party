@@ -311,7 +311,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     shortName: 'KDens3',
     engine: 'resfused38',
     tier: '최상급',
-    styleTag: '대회 2위 · Elo 1위 · 최저 라스율 7%',
+    styleTag: '대회 2위 · Elo 1위 · 추천 복기 (최상급)',
     sizeLabel: '79.5 MB',
     sizeBytes: 79_694_054,
     friendlyDesc: 'IJCAI-2026 대회 2위 3모델 앙상블이에요. 9,240국 실측 Plackett-Luce Elo 1위(1567)와 최저 4위율(7%)로 가장 흔들림 없는 완성형 에이스 상대예요.',
@@ -470,7 +470,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     styleTag: 'EV/방총/8점 보조 지표 · 멘젠 고타점형',
     sizeLabel: '10.6 MB',
     sizeBytes: 10_640_000,
-    friendlyDesc: '기대 점수(EV)·방총률·8점 달성률·타점 구간까지 7개 지표를 동시에 출력하는 분석 특화 AI예요. 순수 대국 기력은 Aug-BC·KDens 계열보다 낮아 지표 교차 비교용으로 추천해요.',
+    friendlyDesc: '기대 점수(EV)·방총률·8점 달성률·타점 구간까지 7개 지표를 동시에 출력하는 분석 특화 AI예요. 순수 대국 기력은 Aug-BC·KDens 계열보다 낮아 보조 지표 참고용으로 활용하세요.',
     techSpec: 'Token Transformer V2 PPO · 7-헤드 멀티출력(EV/방총/8점) · 실측 6위 (0.90 MP · 평균 역점 13.9점)',
     benchmarkStats: {
       rank: 6,
@@ -649,11 +649,12 @@ export function getModelAbbr(modelId: string, fallbackName?: string): string {
   return (alnum.slice(0, 3) || 'AI').toUpperCase();
 }
 
-const SELECTED_REVIEW_MODELS_KEY = 'mahjong_party_review_selected_models_v1';
+const SELECTED_REVIEW_MODELS_KEY = 'mahjong_party_review_selected_models_v3';
 
 /**
  * Loads the user's preferred subset of installed deep-learning models for AI review & comparison.
- * Defaults to a fast, focused pair (`Mars-PPO` + `KDens-S0`, or top 2 installed) instead of all 7!
+ * Defaults to our top 2 recommended top-tier engines (`Aug-BC` + `KDens3`, falling back to `KDens-S0`
+ * if `KDens3` isn't installed yet) so reviews get both #1 textbook policy and #1 Elo 3-model ensemble.
  */
 export function loadSelectedReviewModelIds(installedNeuralIds: readonly string[]): string[] {
   const avail = new Set(installedNeuralIds);
@@ -671,11 +672,17 @@ export function loadSelectedReviewModelIds(installedNeuralIds: readonly string[]
     // ignore
   }
   const defaults: string[] = [];
-  for (const pref of ['aug-bc-s0', 'kdens-s0']) {
-    if (avail.has(pref)) defaults.push(pref);
+  if (avail.has(DEFAULT_COACH_MODEL_ID)) defaults.push(DEFAULT_COACH_MODEL_ID);
+  if (avail.has('kdens3-master')) {
+    defaults.push('kdens3-master');
+  } else if (avail.has('kdens-s0')) {
+    defaults.push('kdens-s0');
   }
   if (defaults.length > 0) return defaults;
-  return installedNeuralIds.slice(0, Math.min(2, installedNeuralIds.length));
+  for (const pref of ['arthals-resnet20', 'mars-transformer-bc', 'fieldclone-def']) {
+    if (avail.has(pref)) return [pref];
+  }
+  return installedNeuralIds.slice(0, 1);
 }
 
 export function saveSelectedReviewModelIds(ids: readonly string[]): void {

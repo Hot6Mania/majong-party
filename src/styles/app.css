@@ -4255,7 +4255,7 @@ body.is-in-table.is-mobile-browser {
   color: #fef08a;
 }
 
-/* Real-Time MCR 8-Fan Target Yaku Roadmap Strip */
+/* Real-Time MCR 8-Fan Target Yaku Roadmap Strip (high-contrast dark frosted pills over any 2D/3D mat!) */
 .mcr-yaku-roadmap {
   display: flex;
   align-items: center;
@@ -4268,37 +4268,46 @@ body.is-in-table.is-mobile-browser {
 .yr-tag {
   font-size: 11px;
   font-weight: 800;
-  color: #94a3b8;
-  padding: 2px 6px;
+  color: #e2e8f0;
+  background: rgba(11, 18, 32, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  border-radius: 999px;
+  padding: 2px 8px;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .yr-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 9px;
+  padding: 2px 10px;
   border-radius: 999px;
   font-size: 11.5px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #e2e8f0;
+  font-weight: 700;
+  background: rgba(11, 18, 32, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  color: #f8fafc;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .yr-chip.is-high {
-  border-color: rgba(251, 191, 36, 0.55);
-  background: rgba(251, 191, 36, 0.14);
-  color: #fef3c7;
+  border-color: rgba(251, 191, 36, 0.78);
+  background: rgba(34, 24, 6, 0.9);
+  color: #fef08a;
 }
 
 .yr-chip.is-special {
-  border-color: rgba(168, 85, 247, 0.55);
-  background: rgba(168, 85, 247, 0.16);
+  border-color: rgba(192, 132, 252, 0.78);
+  background: rgba(34, 15, 56, 0.9);
   color: #f3e8ff;
 }
 
 .yr-chip.is-alert {
   border-color: #f472b6;
-  background: rgba(236, 72, 153, 0.24);
+  background: rgba(74, 14, 46, 0.92);
   color: #fce7f3;
   font-weight: 800;
 }
@@ -9586,6 +9595,16 @@ html[data-theme='light'] .rv-other-switch-btn.is-accent {
   color: #34d399;
 }
 
+.rv-ef-more-btn {
+  opacity: 0.82;
+  border-style: dashed;
+  font-weight: 700;
+}
+
+.rv-ef-more-btn:hover {
+  opacity: 1;
+}
+
 html[data-theme='light'] .rv-ef-ok {
   color: #059669;
 }
@@ -12141,24 +12160,43 @@ html[data-theme='light'] .mdm-caveat strong {
   white-space: nowrap;
   flex-shrink: 0;
 }
-.hud-exit-pill {
-  color: #fda4af;
-  border-color: rgba(244, 63, 94, 0.42);
-  background: rgba(244, 63, 94, 0.14);
+/* Lock high-contrast button text/surface on the always-dark in-game HUD bar across BOTH light & dark themes! */
+.mcr-play-shell .mcr-hud-bar .mp-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(148, 163, 184, 0.34);
+  color: #f1f5f9;
+}
+.mcr-play-shell .mcr-hud-bar .mp-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(186, 230, 253, 0.58);
+  color: #ffffff;
+}
+.mcr-play-shell .mcr-hud-bar .mp-btn.is-on {
+  background: rgba(18, 138, 250, 0.3);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #e0f2fe;
+}
+.mcr-play-shell .mcr-hud-bar .mp-btn-yaku {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.68);
+  color: #fef08a;
   font-weight: 800;
 }
-:root[data-theme='light'] .hud-exit-pill {
-  color: #be123c;
-  background: rgba(244, 63, 94, 0.1);
+.mcr-play-shell .mcr-hud-bar .mp-btn-yaku:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.34);
+  border-color: #fde047;
+  color: #fef9c3;
+}
+.hud-exit-pill {
+  color: #fecdd3 !important;
+  border-color: rgba(244, 63, 94, 0.54) !important;
+  background: rgba(244, 63, 94, 0.22) !important;
+  font-weight: 800;
 }
 .hud-immersive-pill {
-  border-color: rgba(45, 212, 191, 0.48);
-  background: rgba(20, 184, 166, 0.16);
-  color: #5eead4;
-}
-:root[data-theme='light'] .hud-immersive-pill {
-  color: #0f766e;
-  background: rgba(20, 184, 166, 0.14);
+  border-color: rgba(45, 212, 191, 0.56) !important;
+  background: rgba(20, 184, 166, 0.22) !important;
+  color: #99f6e4 !important;
 }
 .hud-orient-pill {
   border-color: rgba(56, 189, 248, 0.46);
@@ -12258,15 +12296,18 @@ html[data-theme='light'] .mdm-caveat strong {
   pointer-events: auto;
 }
 .mcr-play-main.is-3d-floating .mcr-action-dock {
-  bottom: 112px;
-  right: 16px;
+  bottom: 118px;
+  right: max(18px, calc(50% - 330px));
+}
+.mcr-play-main.is-3d-floating .mcr-tenpai-box {
+  bottom: 142px;
 }
 .mcr-play-main.is-3d-floating .mcr-hand-timer-typo {
-  bottom: 114px;
-  right: 18px;
+  bottom: 120px;
+  right: max(18px, calc(50% - 330px));
 }
 .mcr-play-main.is-3d-floating .mcr-hand-timer-typo.is-above-actions {
-  bottom: 174px;
+  bottom: 180px;
 }
 .mcr-play-main.is-3d-floating .mcr-wait-dock-btn {
   bottom: 114px;
@@ -12279,12 +12320,15 @@ html[data-theme='light'] .mdm-caveat strong {
 }
 @media (max-width: 760px), (max-height: 520px) {
   .mcr-play-main.is-3d-floating .mcr-action-dock {
-    bottom: 84px;
-    right: 10px;
+    bottom: 86px;
+    right: max(10px, calc(50% - 260px));
+  }
+  .mcr-play-main.is-3d-floating .mcr-tenpai-box {
+    bottom: 104px;
   }
   .mcr-play-main.is-3d-floating .mcr-hand-timer-typo {
-    bottom: 86px;
-    right: 12px;
+    bottom: 88px;
+    right: max(12px, calc(50% - 260px));
   }
   .mcr-play-main.is-3d-floating .mcr-hand-timer-typo.is-above-actions {
     bottom: 138px;
@@ -25048,6 +25092,133 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   border: 1px solid #d4e3f3;
   border-left: 4px solid #128afa;
   color: #182742;
+}
+/* Modern UI Friend Room Waiting Lobby — High-Contrast Architectural Styling */
+.ol-shell.is-modern-ui .ol-fr-room-scene {
+  color: #182742;
+}
+.ol-shell.is-modern-ui .ofr-col-head {
+  border-bottom: 2.5px solid #182742;
+  padding-bottom: 10px;
+  position: relative;
+}
+.ol-shell.is-modern-ui .ofr-col-head::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -2.5px;
+  width: 96px;
+  height: 3px;
+  background: #128afa;
+}
+.ol-shell.is-modern-ui .ofr-room-title {
+  color: #182742 !important;
+  font-family: 'Noto Serif KR', 'Gowun Batang', 'Malgun Gothic', serif;
+  font-weight: 900;
+}
+.ol-shell.is-modern-ui .ofr-seat-card {
+  background: #ffffff;
+  border: 1px solid #cfe0f2;
+  border-left: 5px solid #128afa;
+  box-shadow: 0 3px 0 #d2e2f2;
+}
+.ol-shell.is-modern-ui .ofr-seat-card.is-self {
+  background: linear-gradient(105deg, #edf6ff 0%, #ffffff 74%);
+  border-color: #93c5fd;
+  border-left: 6px solid #f2be1a;
+  box-shadow: 0 4px 0 #c5d9ef;
+}
+.ol-shell.is-modern-ui .ofr-seat-card.is-empty {
+  background: #f4f8fd;
+  border-style: dashed;
+  border-color: #b7cde4;
+  border-left: 5px solid #94a3b8;
+  box-shadow: none;
+}
+.ol-shell.is-modern-ui .ofr-seat-card.is-ai {
+  border-left-color: #12b89d;
+}
+.ol-shell.is-modern-ui .ofr-seat-num {
+  border-radius: 2px;
+  background: #182742;
+  border: 1px solid #2a4168;
+  transform: skewX(-6deg);
+}
+.ol-shell.is-modern-ui .ofr-seat-num > * {
+  transform: skewX(6deg);
+}
+.ol-shell.is-modern-ui .ofr-seat-num span {
+  color: #ffe249;
+}
+.ol-shell.is-modern-ui .ofr-seat-num small {
+  color: #cfe3f8;
+}
+.ol-shell.is-modern-ui .ofr-name-line strong {
+  color: #182742 !important;
+  font-weight: 900;
+}
+.ol-shell.is-modern-ui .ofr-seat-main .mp-sub {
+  color: #4f6789 !important;
+}
+.ol-shell.is-modern-ui .ofr-empty-lbl {
+  color: #4b6282 !important;
+  font-weight: 800;
+}
+.ol-shell.is-modern-ui .ofr-ready-badge {
+  border-radius: 2px;
+  background: #edf3fa;
+  border: 1px solid #c3d6eb;
+  color: #4b6282;
+}
+.ol-shell.is-modern-ui .ofr-ready-badge.is-ok {
+  background: #e6faf5;
+  border-color: #5eead4;
+  color: #0d7a67;
+}
+.ol-shell.is-modern-ui .ofr-code-hero {
+  border-radius: 2px;
+  background: linear-gradient(135deg, #182742 0%, #243b61 100%);
+  border: 1px solid #2f4b78;
+  border-left: 6px solid #ffe249;
+  box-shadow: 0 5px 0 #c6d7ea;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+}
+.ol-shell.is-modern-ui .ofr-code-kicker {
+  color: #8fd3ff;
+}
+.ol-shell.is-modern-ui .ofr-code-display {
+  color: #ffe249;
+  text-shadow: 0 3px 10px rgba(8, 16, 30, 0.45);
+}
+.ol-shell.is-modern-ui .ofr-code-btns .mp-btn:not(.mp-btn-primary) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(143, 211, 255, 0.4);
+  color: #ffffff;
+}
+.ol-shell.is-modern-ui .ofr-rules-panel {
+  border-radius: 2px;
+  background: #f5faff;
+  border: 1px solid #cfe0f2;
+  border-left: 5px solid #128afa;
+  box-shadow: 0 3px 0 #d2e2f2;
+}
+.ol-shell.is-modern-ui .ofr-rules-head {
+  color: #182742;
+  border-bottom: 1.5px solid #d4e3f3;
+}
+.ol-shell.is-modern-ui .ofr-rules-dl dt {
+  color: #546c8e;
+}
+.ol-shell.is-modern-ui .ofr-rules-dl dd {
+  color: #182742;
+}
+.ol-shell.is-modern-ui .ofr-rules-dl dd.is-ai-assist-on {
+  color: #0b63c5;
+}
+.ol-shell.is-modern-ui .ofr-ai-select {
+  background: #ffffff;
+  color: #182742;
+  border-color: #bfd4ea;
 }
 .ol-shell.is-modern-ui .ol-sub-box {
   border-left-width: 5px;

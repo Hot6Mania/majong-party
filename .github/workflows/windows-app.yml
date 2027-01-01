@@ -96,7 +96,7 @@ jobs:
           npm test
           npm run build
 
-      - name: Fetch official Microsoft ONNX Runtime DirectML DLLs (v1.21.0)
+      - name: Fetch official Microsoft ONNX Runtime DirectML DLLs (v1.22.1)
         shell: pwsh
         run: |
           $resDir = "desktop/src-tauri/resources"
@@ -105,7 +105,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
 
           $ortPkg = Join-Path $tmpDir "ort-dml.zip"
-          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.21.0/microsoft.ml.onnxruntime.directml.1.21.0.nupkg" -OutFile $ortPkg
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.22.1/microsoft.ml.onnxruntime.directml.1.22.1.nupkg" -OutFile $ortPkg
           Expand-Archive -Path $ortPkg -DestinationPath (Join-Path $tmpDir "ort") -Force
           Copy-Item -Path (Join-Path $tmpDir "ort/runtimes/win-x64/native/onnxruntime.dll") -Destination (Join-Path $resDir "onnxruntime.dll") -Force
 
@@ -116,10 +116,13 @@ jobs:
 
           Get-ChildItem $resDir
 
-      - name: Run Rust native unit tests (updater, proxy, ONNX math)
+      - name: Run Rust native unit tests (updater, proxy, ONNX ABI & math)
         working-directory: desktop/src-tauri
         shell: pwsh
         run: |
+          $resDir = (Resolve-Path "resources").Path
+          $env:ORT_DYLIB_PATH = Join-Path $resDir "onnxruntime.dll"
+          $env:PATH = "$resDir;$env:PATH"
           cargo test --release --target x86_64-pc-windows-msvc
 
       - name: Build Windows NSIS installer (Tauri v2 + Rust ort DirectML/CPU)

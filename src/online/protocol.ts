@@ -192,6 +192,8 @@ export interface FriendRoomView {
   spectateDelaySec: number; // 600 | 180 | 0
   allowSpectators: boolean;
   shuffleSeats: boolean;
+  /** Optional Friend-Room-only practice toggle enabling local on-device neural AI coaching (NEVER allowed in Ranked/Tournament) */
+  allowAiAssist?: boolean;
   status: 'waiting' | 'playing' | 'closed';
   matchId?: string;
   seats: [FriendRoomSeatView, FriendRoomSeatView, FriendRoomSeatView, FriendRoomSeatView];

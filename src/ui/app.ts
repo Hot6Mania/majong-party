@@ -313,10 +313,18 @@ export class MahjongPartyApp {
     this.activeOnlineLobbyCtrl = null;
 
     const prefs = loadLobbyPrefs();
+    const rawCoachId = prefs.coachModelId || DEFAULT_COACH_MODEL_ID;
+    const onlineFriendCoachId =
+      prefs.aiCoachMode !== 'off' && isCoachAndReviewAllowedModelId(rawCoachId)
+        ? rawCoachId
+        : null;
     const session = new RemoteWsMcrSession(onlineClient, {
       matchId: info.matchId,
       mode: info.mode,
       matchLength: info.matchLength,
+      aiProvider: this.aiPool,
+      coachModelId: onlineFriendCoachId,
+      showDealIn: prefs.showDealInBar,
     });
     this.activeSession = session;
     this.activePayload = { prefs, players: [] };

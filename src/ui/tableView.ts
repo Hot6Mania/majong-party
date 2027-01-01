@@ -39,6 +39,7 @@ import {
   bindAppearanceControls,
   getActiveCustomMatItem,
   loadTableAppearance,
+  markTableModeExplicit,
   renderAppearanceControlsHtml,
   saveTableAppearance,
 } from '../storage/tableAppearance.ts';
@@ -301,7 +302,8 @@ export class McrTableViewController {
         if (existing) existing.remove();
         else openYakuGuideModal();
       } else if (e.key === 'a' || e.key === 'A') {
-        if (this.lastSnap?.sessionKind !== 'remote_ws') {
+        const s = this.lastSnap;
+        if (s && !s.isSpectator && (s.sessionKind !== 'remote_ws' || Boolean(s.allowAiAssist))) {
           this.cycleAiCoachMode();
         }
       } else if (e.key === 'Escape') {
@@ -451,18 +453,44 @@ export class McrTableViewController {
           // Sync crisp tile-slam clack ("팍!") right as the flower strikes the felt!
           setTimeout(() => playAudio.playFlowerSlam(), 145);
           this.triggerCallShout('보화', 'flower', pos);
-        } else if (kind === 'chi') {
-          playAudio.playActionVoice(actSeat.voiceId, 'chi');
-          this.renderer3d?.triggerSlamRing(rel, 'chi');
-          this.triggerCallShout('치', 'chi', pos);
-        } else if (kind === 'pon') {
-          playAudio.playActionVoice(actSeat.voiceId, 'pon');
-          this.renderer3d?.triggerSlamRing(rel, 'pon');
-          this.triggerCallShout('퐁', 'pon', pos);
-        } else if (kind === 'daiminkan' || kind === 'shominkan' || kind === 'ankan') {
-          playAudio.playActionVoice(actSeat.voiceId, 'kan');
-          this.renderer3d?.triggerSlamRing(rel, 'kan');
-          this.triggerCallShout(kind === 'ankan' ? '안깡' : '깡', 'kan', pos);
+        } else if (kind === 'chi' || kind === 'pon' || kind === 'daiminkan' || kind === 'shominkan' || kind === 'ankan') {
+          const voiceKind = kind === 'chi' ? 'chi' : kind === 'pon' ? 'pon' : 'kan';
+          const shoutTxt =
+            kind === 'chi' ? '치' : kind === 'pon' ? '퐁' : kind === 'ankan' ? '안깡' : '깡';
+          playAudio.playActionVoice(actSeat.voiceId, voiceKind);
+          const meldIdx =
+            kind === 'shominkan'
+              ? Math.max(
+                  0,
+                  actSeat.melds.findIndex(
+                    (m) => m.type === 'shominkan' && (snap.lastActionLabel?.tile === undefined || m.tiles.includes(snap.lastActionLabel.tile)),
+                  ),
+                )
+              : Math.max(0, actSeat.melds.length - 1);
+          const targetMeld = actSeat.melds[meldIdx];
+          const isCalledMeld = kind === 'chi' || kind === 'pon' || kind === 'daiminkan';
+          const fromSeatAbs = isCalledMeld && targetMeld ? targetMeld.fromSeat : undefined;
+          const fromSeatRel =
+            fromSeatAbs !== undefined ? ((fromSeatAbs - snap.viewerSeat) % 4 + 4) % 4 : undefined;
+          const fromRiverIdx =
+            fromSeatAbs !== undefined
+              ? snap.seats[fromSeatAbs].river.filter((r) => !r.claimed).length
+              : undefined;
+          if (this.renderer3d && targetMeld) {
+            this.renderer3d.triggerMeldFlight({
+              seatRel: rel,
+              seatSnapshot: actSeat,
+              meldIdx,
+              kind: voiceKind,
+              fromSeatRel,
+              fromRiverIdx,
+              onlyStackedFourth: kind === 'shominkan',
+            });
+          } else {
+            this.renderer3d?.triggerSlamRing(rel, voiceKind);
+          }
+          setTimeout(() => playAudio.playDiscard(), 195);
+          this.triggerCallShout(shoutTxt, voiceKind, pos);
         } else if (kind === 'tsumo' || kind === 'ron') {
           triggeredLiveHora = true;
           // Pre-arm sequential reveal state BEFORE modal opens so zero 1-frame flash of yakus / 8-17 / ranks!
@@ -650,7 +678,10 @@ export class McrTableViewController {
         const skip = snap.viewerLegalActions.find((a) => a.type === 'skip');
         if (skip) {
           const claimKey = `${snap.roundIndex}:${snap.phase}:${snap.actionSeq ?? snap.lastActionLabel?.seq ?? snap.lastDiscarder ?? -1}:${snap.lastDiscardedTile ?? -1}`;
-          const needCoach = snap.sessionKind !== 'remote_ws' && this.lobbyPrefs.aiCoachMode !== 'off';
+          const needCoach =
+            !snap.isSpectator &&
+            (snap.sessionKind !== 'remote_ws' || Boolean(snap.allowAiAssist)) &&
+            this.lobbyPrefs.aiCoachMode !== 'off';
           const coachReady = Boolean(snap.coachHints && snap.coachHints.length > 0);
           if (!needCoach || coachReady) {
             if (this.pendingNoCallClaimKey !== `${claimKey}:done`) {
@@ -1867,7 +1898,7 @@ export class McrTableViewController {
   }
 
   private renderYakuRoadmapHtml(snap: McrTableSnapshot): string {
-    if (snap.sessionKind === 'remote_ws') return '';
+    if (snap.isSpectator || (snap.sessionKind === 'remote_ws' && !snap.allowAiAssist)) return '';
     if (!this.lobbyPrefs.showYakuRoadmap || snap.phase === 'round_end' || snap.phase === 'match_end') return '';
     const selfSeat = snap.seats[snap.viewerSeat];
     const hand = selfSeat.hand ?? [];
@@ -1890,9 +1921,9 @@ export class McrTableViewController {
     `;
   }
 
-  private renderLeftAutoDockHtml(isOnline = false, isSpectator = false): string {
+  private renderLeftAutoDockHtml(aiAssistAllowed = true, isSpectator = false): string {
     if (isSpectator) return '';
-    const aiMode = isOnline ? 'off' : this.lobbyPrefs.aiCoachMode;
+    const aiMode = aiAssistAllowed ? this.lobbyPrefs.aiCoachMode : 'off';
     const aiShort = aiMode === 'always' ? 'AI상시' : aiMode === 'after' ? 'AI직후' : 'AI꺼짐';
     const aiFull = aiMode === 'always' ? 'AI 항상 보기' : aiMode === 'after' ? 'AI 버린 직후' : 'AI 끄기';
 
@@ -1908,7 +1939,7 @@ export class McrTableViewController {
           <span class="dk-k">후</span><span class="dk-l">후로 끄기</span>
         </button>
         ${
-          !isOnline
+          aiAssistAllowed
             ? `<button type="button" class="dock-btn ${aiMode !== 'off' ? 'is-on' : ''} ${aiMode === 'after' ? 'is-after' : ''}" id="dock-ai-mode" title="실시간 AI 전환 (단축키 A: OFF → 직후 → 항상)">
                 <span class="dk-k">AI</span><span class="dk-l">${aiFull}</span>
               </button>`
@@ -1923,7 +1954,7 @@ export class McrTableViewController {
               <span class="dk-k">텐</span><span class="dk-l">텐파이 안내</span>
             </button>
             ${
-              !isOnline
+              aiAssistAllowed
                 ? `<button type="button" class="dock-btn ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="dock-roadmap" title="목표 역 어시스트 ON/OFF">
                     <span class="dk-k">역</span><span class="dk-l">목표 역</span>
                   </button>`
@@ -1935,7 +1966,7 @@ export class McrTableViewController {
           <span class="rv-dk-desk-ico">${this.dockExpanded ? '◀' : '▶'}</span>
           <span class="rv-dk-mob-ico">${this.dockExpanded ? '✕ 닫기' : '⚙ 편의'}</span>
         </button>
-        ${!isOnline ? `<span class="dk-ai-mini" aria-hidden="true">${aiShort}</span>` : ''}
+        ${aiAssistAllowed ? `<span class="dk-ai-mini" aria-hidden="true">${aiShort}</span>` : ''}
       </div>
     `;
   }
@@ -2280,13 +2311,17 @@ export class McrTableViewController {
         <label class="mp-toggle"><input type="checkbox" id="pop-double-tap" ${this.lobbyPrefs.doubleTapPass ? 'checked' : ''} /><span>빈 곳 더블탭 쯔모기리 · 패스</span></label>
       </div>
       ${
-        this.lastSnap?.sessionKind !== 'remote_ws'
+        !this.lastSnap?.isSpectator && (this.lastSnap?.sessionKind !== 'remote_ws' || Boolean(this.lastSnap?.allowAiAssist))
           ? `<div class="tp-sec-title" style="margin-top:10px">AI 타패 직후 코치 팝업 스타일</div>
              <div class="mp-seg-group tp-pace-seg">
                <button type="button" class="mp-seg-btn ${(this.lobbyPrefs.aiAfterUiStyle ?? 'float') === 'float' ? 'is-active' : ''}" data-pop-after-style="float">플로팅 (기본)</button>
                <button type="button" class="mp-seg-btn ${this.lobbyPrefs.aiAfterUiStyle === 'card' ? 'is-active' : ''}" data-pop-after-style="card">하단 바</button>
-             </div>
-             <div class="tp-sec-title" style="margin-top:10px">AI 타패 속도</div>
+             </div>`
+          : ''
+      }
+      ${
+        this.lastSnap?.sessionKind !== 'remote_ws'
+          ? `<div class="tp-sec-title" style="margin-top:10px">AI 타패 속도</div>
              <div class="mp-seg-group tp-pace-seg">
                ${(
                  [
@@ -2308,7 +2343,7 @@ export class McrTableViewController {
       <div class="tp-sec-title" style="margin-top:10px">표시 옵션</div>
       <div class="tp-opt-list">
         ${
-          this.lastSnap?.sessionKind !== 'remote_ws'
+          !this.lastSnap?.isSpectator && (this.lastSnap?.sessionKind !== 'remote_ws' || Boolean(this.lastSnap?.allowAiAssist))
             ? `<label class="mp-toggle"><input type="checkbox" id="pop-dealin" ${this.lobbyPrefs.showDealInBar ? 'checked' : ''} /><span>방총률 · 위험도</span></label>
                <label class="mp-toggle"><input type="checkbox" id="pop-roadmap" ${this.lobbyPrefs.showYakuRoadmap ? 'checked' : ''} /><span>목표 역 로드맵</span></label>`
             : ''
@@ -2332,7 +2367,7 @@ export class McrTableViewController {
     const isOnline = snap.sessionKind === 'remote_ws';
     const isAiTab = this.rightPanelTab === 'ai';
 
-    if (isOnline) {
+    if (isOnline && !(snap.allowAiAssist && !snap.isSpectator)) {
       const modeLabel =
         snap.isSpectator
           ? `${Math.round((snap.spectateDelaySec ?? 420) / 60)}분 딜레이 관전`
@@ -2419,6 +2454,24 @@ export class McrTableViewController {
     }
 
     const aiMode = this.lobbyPrefs.aiCoachMode;
+    const isFriendAiAssistRoom = isOnline && Boolean(snap.allowAiAssist) && !snap.isSpectator;
+    const friendOnlineToolsHtml = isFriendAiAssistRoom
+      ? `<div class="rp-online-head" style="margin-bottom:8px">
+           <span class="mp-pill is-ok">우인전 · AI 어시스트 허용</span>
+           <small>연습방 · 로컬 딥러닝 코치 사용 가능</small>
+         </div>`
+      : '';
+    const friendStampsFooterHtml = isFriendAiAssistRoom
+      ? `<div class="rp-quick-card" style="margin-top:10px">
+           <div class="rp-sec-title">캐릭터 스탬프</div>
+           <div class="rp-stamp-img-grid">
+             ${ONLINE_STAMPS.map(
+               (st) =>
+                 `<button type="button" class="rp-stamp-img-btn" data-send-stamp="${st.id}" title="${esc(st.label)}"><img src="${st.img}" alt="${esc(st.label)}" loading="lazy" draggable="false" /></button>`,
+             ).join('')}
+           </div>
+         </div>`
+      : '';
 
     const renderCandRow = (c: AiCandidateHint, idx: number, highlightKind?: 'best' | 'actual') => {
       const pct = Math.round(c.prob * 100);
@@ -2521,12 +2574,14 @@ export class McrTableViewController {
           ${
             isAiTab
               ? `
+                ${friendOnlineToolsHtml}
                 <div class="rp-mode-bar">
                   <button type="button" class="mp-seg-btn ${aiMode === 'off' ? 'is-active' : ''}" data-rp-aimode="off">OFF</button>
                   <button type="button" class="mp-seg-btn ${aiMode === 'after' ? 'is-active' : ''}" data-rp-aimode="after">버린 직후</button>
                   <button type="button" class="mp-seg-btn ${aiMode === 'always' ? 'is-active' : ''}" data-rp-aimode="always">항상 보기</button>
                 </div>
                 ${aiBodyHtml}
+                ${friendStampsFooterHtml}
                 <div class="rp-quick-card">
                   <div class="rp-sec-title">빠른 조작</div>
                   <div class="mp-seg-group tp-pace-seg">
@@ -2865,12 +2920,13 @@ export class McrTableViewController {
     const is3d = this.appearancePrefs.mode === '3d' || this.tempHora3dActive;
     const darkTheme = document.documentElement.dataset.theme !== 'light';
     const stageLook = computeStageAppearanceStyling(this.appearancePrefs, is3d, darkTheme);
-    const aiMode = isOnline ? 'off' : this.lobbyPrefs.aiCoachMode;
+    const aiAssistAllowed = !isSpectator && (!isOnline || Boolean(snap.allowAiAssist));
+    const aiMode = aiAssistAllowed ? this.lobbyPrefs.aiCoachMode : 'off';
 
     // Build per-tile AI probability map for hand-top vertical bars (`paipu-review` style!)
     const probByTile = new Map<number, number>();
     let bestDiscardTile: number | null = null;
-    if (!isOnline && aiMode === 'always' && snap.coachHints) {
+    if (aiAssistAllowed && aiMode === 'always' && snap.coachHints) {
       for (const c of snap.coachHints) {
         if (c.action.type === 'discard' && c.action.tile !== undefined) {
           probByTile.set(c.action.tile, (probByTile.get(c.action.tile) ?? 0) + c.prob);
@@ -2879,7 +2935,7 @@ export class McrTableViewController {
       }
     }
 
-    const handDealIn = !isOnline && this.lobbyPrefs.showDealInBar ? snap.coachEval?.handDealIn : undefined;
+    const handDealIn = aiAssistAllowed && this.lobbyPrefs.showDealInBar ? snap.coachEval?.handDealIn : undefined;
     const hasDealInRow = Boolean(handDealIn && Object.keys(handDealIn).length > 0 && canDiscard);
 
     const preAnchors = is3d ? this.renderer3d?.getSeatPlateAnchors() ?? null : null;
@@ -3116,7 +3172,7 @@ export class McrTableViewController {
           </div>
           <div class="hud-right-grp">
             ${
-              !isOnline
+              aiAssistAllowed
                 ? `<button class="mp-btn mp-btn-sm hud-ai-pill ${aiMode !== 'off' ? 'is-on' : ''}" id="tb-ai-mode" title="단축키 A">${aiHudLabel}</button>
                    <button class="mp-btn mp-btn-sm hud-desk-only ${this.lobbyPrefs.showDealInBar ? 'is-on' : ''}" id="tb-dealin">위험도</button>
                    <button class="mp-btn mp-btn-sm hud-desk-only ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="tb-roadmap" title="목표 역 어시스트 ON/OFF">목표 역</button>`
@@ -3163,7 +3219,7 @@ export class McrTableViewController {
                   : ''
               }
 
-              ${this.renderLeftAutoDockHtml(isOnline, isSpectator)}
+              ${this.renderLeftAutoDockHtml(aiAssistAllowed, isSpectator)}
               ${this.renderOnlineStageOverlaysHtml(snap)}
 
               ${
@@ -3435,6 +3491,7 @@ export class McrTableViewController {
 
     this.container.querySelector('#tb-toggle-3d')?.addEventListener('click', () => {
       this.appearancePrefs.mode = this.appearancePrefs.mode === '3d' ? '2d' : '3d';
+      markTableModeExplicit(this.appearancePrefs.mode);
       saveTableAppearance(this.appearancePrefs);
       this.render();
     });

@@ -13,8 +13,9 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::path::Path;
-use std::sync::{Arc, Mutex, Once};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use base64::Engine as _;
 use ort::execution_providers::CPUExecutionProvider;
@@ -32,7 +33,12 @@ pub struct LoadedSlot {
     input_names: Vec<String>,
     output_names: Vec<String>,
     provider: String,
+    use_dml: bool,
 }
+
+/// Global DirectML execution mutex: D3D12/DirectML sessions sharing the default adapter
+/// must never create or execute command lists concurrently across threads.
+static DML_EXEC_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Default)]
 pub struct OnnxEngineCache {
@@ -133,96 +139,145 @@ pub fn combine_ensemble_logits(all_logits: &[[f32; 235]], mask: &[f32]) -> [f32;
     ens
 }
 
-fn ensure_ort_dylib_path() {
-    static INIT: Once = Once::new();
-    INIT.call_once(|| {
-        if std::env::var_os("ORT_DYLIB_PATH").is_some() {
-            return;
+fn resolve_ort_dylib_candidate() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("ORT_DYLIB_PATH") {
+        let pb = PathBuf::from(p);
+        if pb.is_file() {
+            return Some(pb);
         }
-        let dylib_name = if cfg!(target_os = "windows") {
-            "onnxruntime.dll"
-        } else if cfg!(target_os = "macos") {
-            "libonnxruntime.dylib"
-        } else {
-            "libonnxruntime.so"
-        };
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                for candidate in [dir.join(dylib_name), dir.join("resources").join(dylib_name)] {
-                    if candidate.is_file() {
-                        std::env::set_var("ORT_DYLIB_PATH", &candidate);
-                        return;
-                    }
+    }
+    let dylib_name = if cfg!(target_os = "windows") {
+        "onnxruntime.dll"
+    } else if cfg!(target_os = "macos") {
+        "libonnxruntime.dylib"
+    } else {
+        "libonnxruntime.so"
+    };
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for candidate in [dir.join(dylib_name), dir.join("resources").join(dylib_name)] {
+                if candidate.is_file() {
+                    return Some(candidate);
                 }
             }
         }
-    });
+    }
+    None
+}
+
+fn ensure_ort_initialized() -> Result<(), String> {
+    static INIT_RES: OnceLock<Result<(), String>> = OnceLock::new();
+    INIT_RES
+        .get_or_init(|| {
+            let Some(dylib_path) = resolve_ort_dylib_candidate() else {
+                return Err("onnxruntime 동적 라이브러리를 찾을 수 없습니다.".to_string());
+            };
+            std::env::set_var("ORT_DYLIB_PATH", &dylib_path);
+            let res = catch_unwind(AssertUnwindSafe(|| {
+                let builder = ort::init_from(&dylib_path)
+                    .map_err(|e| format!("ONNX Runtime 초기화 실패 ({}): {e}", dylib_path.display()))?;
+                let _ = builder.commit();
+                // Verify Session::builder() succeeds against the loaded ORT ABI version
+                let _ = Session::builder()
+                    .map_err(|e| format!("ONNX Runtime API 확인 실패: {e}"))?;
+                Ok::<(), String>(())
+            }));
+            match res {
+                Ok(inner) => inner,
+                Err(_) => Err("ONNX Runtime 동적 라이브러리 초기화 중 예외가 발생했습니다.".to_string()),
+            }
+        })
+        .clone()
 }
 
 fn create_session_from_file(path: &Path) -> Result<LoadedSlot, String> {
-    ensure_ort_dylib_path();
+    ensure_ort_initialized()?;
     let threads = std::thread::available_parallelism()
         .map(|n| (n.get() / 2).clamp(1, 8))
         .unwrap_or(4);
 
     // Try GPU / accelerator Execution Provider first, then fall back safely to multi-threaded CPU
     #[cfg(target_os = "windows")]
-    if let Ok(builder) = Session::builder() {
-        if let Ok(b) = builder
-            .with_optimization_level(GraphOptimizationLevel::Level3)
-            .and_then(|b| b.with_execution_providers([DirectMLExecutionProvider::default().build()]))
-        {
-            if let Ok(session) = b.commit_from_file(path) {
-                let input_names = session.inputs.iter().map(|i| i.name.clone()).collect();
-                let output_names = session.outputs.iter().map(|o| o.name.clone()).collect();
-                return Ok(LoadedSlot {
-                    session: Arc::new(Mutex::new(session)),
-                    input_names,
-                    output_names,
-                    provider: "DirectML GPU".to_string(),
-                });
-            }
+    {
+        let dml_res = catch_unwind(AssertUnwindSafe(|| {
+            let _dml_guard = DML_EXEC_LOCK.lock().ok();
+            let builder = Session::builder().ok()?;
+            // Microsoft DirectML EP REQUIRES memory_pattern=false and parallel_execution=false
+            // to prevent D3D12/DirectML native access violations on dynamic/multi-session graphs!
+            let b = builder
+                .with_optimization_level(GraphOptimizationLevel::Level3)
+                .and_then(|b| b.with_memory_pattern(false))
+                .and_then(|b| b.with_parallel_execution(false))
+                .and_then(|b| {
+                    b.with_execution_providers([DirectMLExecutionProvider::default().build()])
+                })
+                .ok()?;
+            let session = b.commit_from_file(path).ok()?;
+            let input_names = session.inputs.iter().map(|i| i.name.clone()).collect();
+            let output_names = session.outputs.iter().map(|o| o.name.clone()).collect();
+            Some(LoadedSlot {
+                session: Arc::new(Mutex::new(session)),
+                input_names,
+                output_names,
+                provider: "DirectML GPU".to_string(),
+                use_dml: true,
+            })
+        }));
+        if let Ok(Some(slot)) = dml_res {
+            return Ok(slot);
         }
     }
 
     #[cfg(target_os = "macos")]
-    if let Ok(builder) = Session::builder() {
-        if let Ok(b) = builder
-            .with_optimization_level(GraphOptimizationLevel::Level3)
-            .and_then(|b| b.with_execution_providers([CoreMLExecutionProvider::default().build()]))
-        {
-            if let Ok(session) = b.commit_from_file(path) {
-                let input_names = session.inputs.iter().map(|i| i.name.clone()).collect();
-                let output_names = session.outputs.iter().map(|o| o.name.clone()).collect();
-                return Ok(LoadedSlot {
-                    session: Arc::new(Mutex::new(session)),
-                    input_names,
-                    output_names,
-                    provider: "CoreML".to_string(),
-                });
-            }
+    {
+        let coreml_res = catch_unwind(AssertUnwindSafe(|| {
+            let builder = Session::builder().ok()?;
+            let b = builder
+                .with_optimization_level(GraphOptimizationLevel::Level3)
+                .and_then(|b| b.with_execution_providers([CoreMLExecutionProvider::default().build()]))
+                .ok()?;
+            let session = b.commit_from_file(path).ok()?;
+            let input_names = session.inputs.iter().map(|i| i.name.clone()).collect();
+            let output_names = session.outputs.iter().map(|o| o.name.clone()).collect();
+            Some(LoadedSlot {
+                session: Arc::new(Mutex::new(session)),
+                input_names,
+                output_names,
+                provider: "CoreML".to_string(),
+                use_dml: false,
+            })
+        }));
+        if let Ok(Some(slot)) = coreml_res {
+            return Ok(slot);
         }
     }
 
-    let session = Session::builder()
-        .map_err(|e| format!("ORT 빌더 오류: {e}"))?
-        .with_optimization_level(GraphOptimizationLevel::Level3)
-        .map_err(|e| format!("ORT 최적화 설정 오류: {e}"))?
-        .with_intra_threads(threads)
-        .map_err(|e| format!("ORT 스레드 설정 오류: {e}"))?
-        .with_execution_providers([CPUExecutionProvider::default().build()])
-        .map_err(|e| format!("ORT CPU 프로바이더 오류: {e}"))?
-        .commit_from_file(path)
-        .map_err(|e| format!("ONNX 모델 로드 실패 ({}): {e}", path.display()))?;
+    let cpu_res = catch_unwind(AssertUnwindSafe(|| {
+        let session = Session::builder()
+            .map_err(|e| format!("ORT 빌더 오류: {e}"))?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|e| format!("ORT 최적화 설정 오류: {e}"))?
+            .with_intra_threads(threads)
+            .map_err(|e| format!("ORT 스레드 설정 오류: {e}"))?
+            .with_execution_providers([CPUExecutionProvider::default().build()])
+            .map_err(|e| format!("ORT CPU 프로바이더 오류: {e}"))?
+            .commit_from_file(path)
+            .map_err(|e| format!("ONNX 모델 로드 실패 ({}): {e}", path.display()))?;
 
-    let input_names = session.inputs.iter().map(|i| i.name.clone()).collect();
-    let output_names = session.outputs.iter().map(|o| o.name.clone()).collect();
-    Ok(LoadedSlot {
-        session: Arc::new(Mutex::new(session)),
-        input_names,
-        output_names,
-        provider: format!("CPU {threads}T"),
-    })
+        let input_names = session.inputs.iter().map(|i| i.name.clone()).collect();
+        let output_names = session.outputs.iter().map(|o| o.name.clone()).collect();
+        Ok::<LoadedSlot, String>(LoadedSlot {
+            session: Arc::new(Mutex::new(session)),
+            input_names,
+            output_names,
+            provider: format!("CPU {threads}T"),
+            use_dml: false,
+        })
+    }));
+    match cpu_res {
+        Ok(r) => r,
+        Err(_) => Err(format!("ONNX 모델 로드 중 예기치 않은 예외 발생 ({})", path.display())),
+    }
 }
 
 fn run_slot_resfused38(slot: &LoadedSlot, obs: &[f32], mask: &[f32]) -> Result<[f32; 235], String> {
@@ -241,6 +296,11 @@ fn run_slot_resfused38(slot: &LoadedSlot, obs: &[f32], mask: &[f32]) -> Result<[
         feeds.push((Cow::Borrowed(slot.input_names[1].as_str()), t1.into()));
     }
 
+    let _dml_guard = if slot.use_dml {
+        Some(DML_EXEC_LOCK.lock().map_err(|_| "DirectML 잠금 오류".to_string())?)
+    } else {
+        None
+    };
     let mut sess = slot
         .session
         .lock()
@@ -337,11 +397,19 @@ impl OnnxEngineCache {
         if slots.len() == 1 {
             return Ok(run_slot_resfused38(&slots[0], obs, mask)?.to_vec());
         }
-        // Run 3-model kdens3 ensemble in parallel via rayon
-        let all_logits: Result<Vec<[f32; 235]>, String> = slots
-            .par_iter()
-            .map(|slot| run_slot_resfused38(slot, obs, mask))
-            .collect();
+        // Run 3-model kdens3 ensemble in parallel ONLY on CPU slots; DirectML executes sequentially under DML_EXEC_LOCK
+        let any_dml = slots.iter().any(|s| s.use_dml);
+        let all_logits: Result<Vec<[f32; 235]>, String> = if any_dml {
+            slots
+                .iter()
+                .map(|slot| run_slot_resfused38(slot, obs, mask))
+                .collect()
+        } else {
+            slots
+                .par_iter()
+                .map(|slot| run_slot_resfused38(slot, obs, mask))
+                .collect()
+        };
         let combined = combine_ensemble_logits(&all_logits?, mask);
         Ok(combined.to_vec())
     }
@@ -374,6 +442,11 @@ impl OnnxEngineCache {
             feeds.push((Cow::Borrowed(slot.input_names[2].as_str()), t2.into()));
         }
 
+        let _dml_guard = if slot.use_dml {
+            Some(DML_EXEC_LOCK.lock().map_err(|_| "DirectML 잠금 오류".to_string())?)
+        } else {
+            None
+        };
         let mut sess = slot
             .session
             .lock()
@@ -460,6 +533,11 @@ impl OnnxEngineCache {
             feeds.push((Cow::Borrowed(n), v.into()));
         }
 
+        let _dml_guard = if slot.use_dml {
+            Some(DML_EXEC_LOCK.lock().map_err(|_| "DirectML 잠금 오류".to_string())?)
+        } else {
+            None
+        };
         let mut sess = slot
             .session
             .lock()
@@ -512,6 +590,11 @@ impl OnnxEngineCache {
             .into();
         let feeds = vec![(Cow::Borrowed(slot.input_names[0].as_str()), SessionInputValue::from(v))];
 
+        let _dml_guard = if slot.use_dml {
+            Some(DML_EXEC_LOCK.lock().map_err(|_| "DirectML 잠금 오류".to_string())?)
+        } else {
+            None
+        };
         let mut sess = slot
             .session
             .lock()
@@ -570,5 +653,13 @@ mod tests {
         assert!((ens[0] - ens[1]).abs() < 1e-6);
         assert!((ens[0] - (0.5_f32).ln()).abs() < 1e-5);
         assert_eq!(ens[2], -1e9);
+    }
+
+    #[test]
+    fn ort_dynamic_library_initializes_without_panic() {
+        if std::env::var_os("ORT_DYLIB_PATH").is_none() {
+            return;
+        }
+        ensure_ort_initialized().expect("Bundled onnxruntime.dll must match ort crate ABI");
     }
 }

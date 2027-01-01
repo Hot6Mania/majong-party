@@ -172,6 +172,8 @@ export interface McrTableSnapshot {
   /** Online-only fields */
   matchId?: string;
   onlineMode?: OnlineMatchMode;
+  /** True ONLY in Friend Rooms where host explicitly enabled real-time local AI assist */
+  allowAiAssist?: boolean;
   actionSeq?: number;
   isSpectator?: boolean;
   spectateDelaySec?: number;

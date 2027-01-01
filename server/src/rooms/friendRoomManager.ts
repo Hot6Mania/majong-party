@@ -26,6 +26,7 @@ export interface CreateFriendRoomInput {
   spectateDelaySec?: number;
   allowSpectators?: boolean;
   shuffleSeats?: boolean;
+  allowAiAssist?: boolean;
 }
 
 export interface FriendRoomStartRequest {
@@ -145,6 +146,7 @@ export class FriendRoomManager {
       spectateDelaySec,
       allowSpectators: input.allowSpectators !== false,
       shuffleSeats: input.shuffleSeats !== false,
+      allowAiAssist: Boolean(input.allowAiAssist),
       status: 'waiting',
       seats,
       createdAt: Date.now(),

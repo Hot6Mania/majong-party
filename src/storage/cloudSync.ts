@@ -21,6 +21,7 @@ import {
   upsertSavedMatchReview,
 } from './matchHistory.ts';
 import { decodeSavedMatchBitPacked, encodeSavedMatchBitPacked } from './mcrSyncCodec.ts';
+import { isDesktopNativeApp } from '../native/androidBridge.ts';
 import { loadTableAppearance, saveTableAppearance } from './tableAppearance.ts';
 import { type ThemePref, applyThemePref, getThemePref } from './theme.ts';
 
@@ -162,7 +163,7 @@ function applyMergedRemoteState(remote: Record<string, unknown> | null): boolean
     if (!localStorage.getItem('mahjong_party_table_appearance_v1')) {
       saveTableAppearance({
         ...cur,
-        mode: rApp.mode === '2d' ? '2d' : '3d',
+        mode: isDesktopNativeApp() ? '3d' : rApp.mode === '2d' ? '2d' : '3d',
         matTheme: typeof rApp.matTheme === 'string' ? (rApp.matTheme as typeof cur.matTheme) : cur.matTheme,
         customMatColor: typeof rApp.customMatColor === 'string' ? rApp.customMatColor : '',
         customSurroundColor: typeof rApp.customSurroundColor === 'string' ? rApp.customSurroundColor : '',

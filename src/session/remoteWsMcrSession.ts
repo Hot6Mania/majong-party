@@ -26,12 +26,15 @@ import type {
   WireMcrTableSnapshot,
 } from '../online/protocol.ts';
 import type {
+  AiDecisionContext,
+  McrAiDecisionProvider,
   McrGameSession,
   McrPlayerIntent,
   McrTableSnapshot,
   OnlineMatchMode,
   SeatSnapshot,
 } from './types.ts';
+import { isCoachAndReviewAllowedModelId } from '../storage/mcrModelCatalog.ts';
 
 function wireToTableSnapshot(
   wire: WireMcrTableSnapshot,
@@ -107,10 +110,70 @@ function makePlaceholderSnapshot(
   };
 }
 
+function buildMaskedCoachContext(
+  snap: McrTableSnapshot,
+  observedRoundEvents: BotzoneStepEvent[],
+): AiDecisionContext | null {
+  const selfSeat = snap.seats[snap.viewerSeat];
+  if (!selfSeat?.hand) return null;
+  const visibleCounts = new Array<number>(34).fill(0);
+  for (const t of selfSeat.hand) {
+    if (t >= 0 && t < 34) visibleCounts[t]++;
+  }
+  for (const st of snap.seats) {
+    for (const r of st.river) {
+      if (!r.claimed && r.tile >= 0 && r.tile < 34) visibleCounts[r.tile]++;
+    }
+    for (const m of st.melds) {
+      for (const t of m.tiles) {
+        if (t >= 0 && t < 34) visibleCounts[t]++;
+      }
+    }
+  }
+  return {
+    seat: snap.viewerSeat,
+    roundWind: snap.roundWind,
+    hand: [...selfSeat.hand],
+    drawnTile: selfSeat.drawnTile,
+    melds: [
+      snap.seats[0].melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
+      snap.seats[1].melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
+      snap.seats[2].melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
+      snap.seats[3].melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
+    ],
+    flowers: [
+      [...snap.seats[0].flowers],
+      [...snap.seats[1].flowers],
+      [...snap.seats[2].flowers],
+      [...snap.seats[3].flowers],
+    ],
+    rivers: [
+      snap.seats[0].river.map((r) => ({ ...r })),
+      snap.seats[1].river.map((r) => ({ ...r })),
+      snap.seats[2].river.map((r) => ({ ...r })),
+      snap.seats[3].river.map((r) => ({ ...r })),
+    ],
+    wallRemaining: snap.wallRemaining,
+    visibleCounts,
+    lastDiscarder: snap.lastDiscarder,
+    lastDiscardedTile: snap.lastDiscardedTile,
+    phase: snap.phase,
+    legalActions: snap.viewerLegalActions.map((a) => ({ ...a })),
+    roundEvents: observedRoundEvents,
+  };
+}
+
 export class RemoteWsMcrSession implements McrGameSession {
   readonly kind = 'remote_ws' as const;
   readonly matchId: string;
   private readonly client: OnlineClient;
+  private readonly aiProvider: McrAiDecisionProvider | null;
+  private coachModelId: string | null;
+  private showDealIn: boolean;
+  private coachRunToken = 0;
+  private observedRoundIndex = -1;
+  private observedLastSeq = -1;
+  private observedRoundEvents: BotzoneStepEvent[] = [];
   private listeners = new Set<(snap: McrTableSnapshot) => void>();
   private snapshot: McrTableSnapshot;
   private unsubMsg: (() => void) | null = null;
@@ -126,10 +189,19 @@ export class RemoteWsMcrSession implements McrGameSession {
       mode: OnlineMatchMode;
       matchLength: MatchLength;
       initialSnapshot?: WireMcrTableSnapshot;
+      aiProvider?: McrAiDecisionProvider | null;
+      coachModelId?: string | null;
+      showDealIn?: boolean;
     },
   ) {
     this.client = client;
     this.matchId = params.matchId;
+    this.aiProvider = params.aiProvider ?? null;
+    this.coachModelId =
+      params.coachModelId && isCoachAndReviewAllowedModelId(params.coachModelId)
+        ? params.coachModelId
+        : null;
+    this.showDealIn = Boolean(params.showDealIn);
     const initialWsState = client.getState().wsState;
     this.hasRealSnapshot = Boolean(params.initialSnapshot);
     this.snapshot = params.initialSnapshot
@@ -213,6 +285,7 @@ export class RemoteWsMcrSession implements McrGameSession {
         this.resumeRetryTimer = null;
       }
       this.snapshot = wireToTableSnapshot(msg.snapshot, this.client.getState().wsState);
+      this.recordObservedPublicEvent(this.snapshot);
       if (this.snapshot.phase === 'match_end') {
         diagLog.setOnlineMatchActive(false);
       } else if (!this.snapshot.isSpectator) {
@@ -231,6 +304,7 @@ export class RemoteWsMcrSession implements McrGameSession {
         diagLog.info('online:snapshot', `${msg.isReload ? 'reload' : 'sync'} phase=${this.snapshot.phase} w=${this.snapshot.wallRemaining}`);
       }
       this.emit();
+      void this.maybeComputeFriendAiAssist();
       return;
     }
 
@@ -389,11 +463,143 @@ export class RemoteWsMcrSession implements McrGameSession {
       return;
     }
 
-    // request_coach is strictly ignored in online matches (Fair Play!)
+    if (intent.type === 'request_coach') {
+      if (this.isAiAssistAllowed()) {
+        void this.maybeComputeFriendAiAssist();
+      }
+      return;
+    }
   }
 
-  setOptions(): void {
-    // AI coach/delay options are strictly ignored in online sessions
+  private isAiAssistAllowed(): boolean {
+    return (
+      !this.snapshot.isSpectator &&
+      this.snapshot.onlineMode === 'friend' &&
+      Boolean(this.snapshot.allowAiAssist)
+    );
+  }
+
+  private recordObservedPublicEvent(snap: McrTableSnapshot): void {
+    if (snap.roundIndex !== this.observedRoundIndex) {
+      this.observedRoundIndex = snap.roundIndex;
+      this.observedLastSeq = -1;
+      this.observedRoundEvents = [];
+    }
+    const act = snap.lastActionLabel;
+    if (!act || act.seq === undefined || act.seq === this.observedLastSeq) return;
+    this.observedLastSeq = act.seq;
+    const typeMap: Record<string, BotzoneStepEvent['type'] | undefined> = {
+      discard: 'play',
+      flower: 'flower',
+      chi: 'chi',
+      pon: 'pon',
+      daiminkan: 'daiminkan',
+      shominkan: 'shominkan',
+      ankan: 'ankan',
+      tsumo: 'hu',
+      ron: 'hu',
+    };
+    const evType = typeMap[act.kind];
+    if (evType) {
+      this.observedRoundEvents.push({
+        seq: act.seq,
+        type: evType,
+        seat: act.seat,
+        tile: act.tile,
+      });
+    }
+  }
+
+  private async maybeComputeFriendAiAssist(): Promise<void> {
+    if (this.disposed) return;
+    // Strict fair-play guard: NEVER compute or expose AI coaching outside AI-assist-enabled Friend Rooms!
+    if (!this.isAiAssistAllowed() || !this.aiProvider) {
+      if (this.snapshot.coachHints !== null || this.snapshot.coachEval !== null) {
+        this.snapshot = { ...this.snapshot, coachHints: null, coachEval: null };
+        this.emit();
+      }
+      return;
+    }
+
+    const snap = this.snapshot;
+    const legal = snap.viewerLegalActions;
+    const hasDecision =
+      (snap.phase === 'turn' || snap.phase === 'claim' || snap.phase === 'robbing_kong') &&
+      legal.length > 0 &&
+      !legal.every((a) => a.type === 'flower');
+    const modelId =
+      this.coachModelId && isCoachAndReviewAllowedModelId(this.coachModelId)
+        ? this.coachModelId
+        : null;
+    const wantDealIn = this.showDealIn && snap.phase === 'turn';
+
+    if (!hasDecision || (!modelId && !wantDealIn)) {
+      return;
+    }
+
+    const ctx = buildMaskedCoachContext(snap, this.observedRoundEvents);
+    if (!ctx) return;
+
+    const runToken = ++this.coachRunToken;
+    const targetRound = snap.roundIndex;
+    const targetSeq = snap.actionSeq;
+    try {
+      const out = this.aiProvider.evaluateForAssist
+        ? await this.aiProvider.evaluateForAssist(modelId, ctx, wantDealIn)
+        : modelId
+          ? await this.aiProvider.chooseAction(modelId, ctx)
+          : null;
+      if (this.disposed || runToken !== this.coachRunToken || !this.isAiAssistAllowed()) return;
+      if (this.snapshot.roundIndex !== targetRound || this.snapshot.actionSeq !== targetSeq) return;
+      if (!out) return;
+      this.snapshot = {
+        ...this.snapshot,
+        coachHints: out.candidates.length > 0 ? out.candidates : null,
+        coachEval: out.stateEval ?? null,
+        version: this.snapshot.version + 1,
+      };
+      this.emit();
+    } catch {
+      // Silently ignore coach errors in online play so gameplay is never disrupted
+    }
+  }
+
+  setOptions(partial: {
+    autoFlowerForHuman?: boolean;
+    aiDelayMs?: number;
+    coachModelId?: string | null;
+    showDealIn?: boolean;
+  }): void {
+    if (!this.isAiAssistAllowed()) return;
+    let changed = false;
+    if (partial.coachModelId !== undefined) {
+      const next =
+        partial.coachModelId && isCoachAndReviewAllowedModelId(partial.coachModelId)
+          ? partial.coachModelId
+          : null;
+      if (next !== this.coachModelId) {
+        this.coachModelId = next;
+        changed = true;
+      }
+    }
+    if (partial.showDealIn !== undefined && partial.showDealIn !== this.showDealIn) {
+      this.showDealIn = partial.showDealIn;
+      changed = true;
+    }
+    if (changed) {
+      if (!this.coachModelId && !this.showDealIn) {
+        this.coachRunToken++;
+        this.snapshot = {
+          ...this.snapshot,
+          coachHints: null,
+          coachEval: null,
+          version: this.snapshot.version + 1,
+        };
+        this.emit();
+      } else {
+        void this.maybeComputeFriendAiAssist();
+      }
+    }
   }
 
   exportBotzoneJsonl(): string {

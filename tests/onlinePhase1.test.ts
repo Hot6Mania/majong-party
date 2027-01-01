@@ -514,4 +514,62 @@ describe('Phase 1: OnlineMatchRoom (Zero-Leak Masking, Idempotency, 5+20s Bank, 
 
     room.dispose();
   });
+
+  it('strictly restricts allowAiAssist to friend rooms and always forces false in ranked/tournament', () => {
+    const players = makeRoomPlayers(4);
+    const rankedRoom = new OnlineMatchRoom({
+      matchId: 'TEST-ASSIST-RANKED',
+      mode: 'ranked',
+      matchLength: 'one_round',
+      spectateDelaySec: 420,
+      allowAiAssist: true,
+      players,
+      seed: 101,
+      callbacks: { sendToUser: () => {} },
+    });
+    expect(rankedRoom.allowAiAssist).toBe(false);
+    expect(rankedRoom.buildWireSnapshotForSeat(0).allowAiAssist).toBe(false);
+    rankedRoom.dispose();
+
+    const tourneyRoom = new OnlineMatchRoom({
+      matchId: 'TEST-ASSIST-TOURNEY',
+      mode: 'tournament',
+      matchLength: 'one_round',
+      spectateDelaySec: 420,
+      allowAiAssist: true,
+      players,
+      seed: 102,
+      callbacks: { sendToUser: () => {} },
+    });
+    expect(tourneyRoom.allowAiAssist).toBe(false);
+    expect(tourneyRoom.buildWireSnapshotForSeat(0).allowAiAssist).toBe(false);
+    tourneyRoom.dispose();
+
+    const friendAssistRoom = new OnlineMatchRoom({
+      matchId: 'TEST-ASSIST-FRIEND',
+      mode: 'friend',
+      matchLength: 'one_round',
+      spectateDelaySec: 420,
+      allowAiAssist: true,
+      players,
+      seed: 103,
+      callbacks: { sendToUser: () => {} },
+    });
+    expect(friendAssistRoom.allowAiAssist).toBe(true);
+    expect(friendAssistRoom.buildWireSnapshotForSeat(0).allowAiAssist).toBe(true);
+    friendAssistRoom.dispose();
+
+    const friendDefaultRoom = new OnlineMatchRoom({
+      matchId: 'TEST-ASSIST-FRIEND-DEFAULT',
+      mode: 'friend',
+      matchLength: 'one_round',
+      spectateDelaySec: 420,
+      players,
+      seed: 104,
+      callbacks: { sendToUser: () => {} },
+    });
+    expect(friendDefaultRoom.allowAiAssist).toBe(false);
+    expect(friendDefaultRoom.buildWireSnapshotForSeat(0).allowAiAssist).toBe(false);
+    friendDefaultRoom.dispose();
+  });
 });

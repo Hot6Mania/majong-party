@@ -855,6 +855,7 @@ export class OnlineClient {
     spectateDelaySec?: number;
     allowSpectators?: boolean;
     shuffleSeats?: boolean;
+    allowAiAssist?: boolean;
   }): Promise<{ ok: boolean; room?: FriendRoomView; error?: string }> {
     return this.apiRequest('/api/friend-rooms', { method: 'POST', body });
   }

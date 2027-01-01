@@ -8,6 +8,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 
 use base64::Engine as _;
 use serde::Serialize;
@@ -270,7 +271,7 @@ fn emit_fullscreen_state(app: &AppHandle, enabled: bool) {
 }
 
 #[tauri::command]
-fn desktop_get_app_info(engine: State<'_, OnnxEngineCache>) -> Value {
+fn desktop_get_app_info(engine: State<'_, Arc<OnnxEngineCache>>) -> Value {
     let store_build = cfg!(feature = "store-build");
     json!({
         "versionName": env!("CARGO_PKG_VERSION"),
@@ -602,7 +603,7 @@ fn desktop_write_model_chunk(
 #[tauri::command]
 fn desktop_delete_native_model(
     app: AppHandle,
-    engine: State<'_, OnnxEngineCache>,
+    engine: State<'_, Arc<OnnxEngineCache>>,
     file_name: String,
 ) -> bool {
     if !valid_model_file_name(&file_name) {
@@ -653,52 +654,67 @@ async fn desktop_http_fetch(
 }
 
 // ---------------------------------------------------------------------------
-// Native ONNX Inference Commands (Rust `ort` v2)
+// Native ONNX Inference Commands (Rust `ort` v2 — always offloaded to blocking pool!)
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
 async fn desktop_onnx_load(
     app: AppHandle,
-    engine: State<'_, OnnxEngineCache>,
+    engine: State<'_, Arc<OnnxEngineCache>>,
     model_key: String,
     file_names: Vec<String>,
 ) -> Result<Value, String> {
     let dir = models_dir(&app)?;
-    let providers = engine.load_model(&dir, &model_key, &file_names)?;
+    let engine_arc = Arc::clone(engine.inner());
+    let providers = tauri::async_runtime::spawn_blocking(move || {
+        engine_arc.load_model(&dir, &model_key, &file_names)
+    })
+    .await
+    .map_err(|_| "ONNX 모델 로드 스레드 오류".to_string())??;
     Ok(json!({ "providers": providers }))
 }
 
 #[tauri::command]
 async fn desktop_onnx_infer_resfused38(
-    engine: State<'_, OnnxEngineCache>,
+    engine: State<'_, Arc<OnnxEngineCache>>,
     model_key: String,
     obs_b64: String,
     mask_b64: String,
 ) -> Result<String, String> {
-    let obs = decode_f32_b64(&obs_b64)?;
-    let mask = decode_f32_b64(&mask_b64)?;
-    let logits = engine.infer_resfused38(&model_key, &obs, &mask)?;
-    Ok(encode_f32_b64(&logits))
+    let engine_arc = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let obs = decode_f32_b64(&obs_b64)?;
+        let mask = decode_f32_b64(&mask_b64)?;
+        let logits = engine_arc.infer_resfused38(&model_key, &obs, &mask)?;
+        Ok(encode_f32_b64(&logits))
+    })
+    .await
+    .map_err(|_| "ONNX 추론 스레드 오류".to_string())?
 }
 
 #[tauri::command]
 async fn desktop_onnx_infer_arthals60(
-    engine: State<'_, OnnxEngineCache>,
+    engine: State<'_, Arc<OnnxEngineCache>>,
     model_key: String,
     obs_b64: String,
     vec_b64: String,
     mask_b64: String,
 ) -> Result<String, String> {
-    let obs = decode_f32_b64(&obs_b64)?;
-    let vec = decode_f32_b64(&vec_b64)?;
-    let mask = decode_f32_b64(&mask_b64)?;
-    let logits = engine.infer_arthals60(&model_key, &obs, &vec, &mask)?;
-    Ok(encode_f32_b64(&logits))
+    let engine_arc = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let obs = decode_f32_b64(&obs_b64)?;
+        let vec = decode_f32_b64(&vec_b64)?;
+        let mask = decode_f32_b64(&mask_b64)?;
+        let logits = engine_arc.infer_arthals60(&model_key, &obs, &vec, &mask)?;
+        Ok(encode_f32_b64(&logits))
+    })
+    .await
+    .map_err(|_| "ONNX 추론 스레드 오류".to_string())?
 }
 
 #[tauri::command]
 async fn desktop_onnx_infer_mars_token(
-    engine: State<'_, OnnxEngineCache>,
+    engine: State<'_, Arc<OnnxEngineCache>>,
     model_key: String,
     features_b64: String,
     feature_mask_b64: String,
@@ -707,43 +723,53 @@ async fn desktop_onnx_infer_mars_token(
     action_token_mask_b64: String,
     num_actions: usize,
 ) -> Result<MarsWireOutput, String> {
-    let features = decode_f32_b64(&features_b64)?;
-    let feature_mask = decode_f32_b64(&feature_mask_b64)?;
-    let actions = decode_f32_b64(&actions_b64)?;
-    let action_mask = decode_f32_b64(&action_mask_b64)?;
-    let action_token_mask = decode_f32_b64(&action_token_mask_b64)?;
-    engine.infer_mars_token(
-        &model_key,
-        &features,
-        &feature_mask,
-        &actions,
-        &action_mask,
-        &action_token_mask,
-        num_actions,
-    )
+    let engine_arc = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let features = decode_f32_b64(&features_b64)?;
+        let feature_mask = decode_f32_b64(&feature_mask_b64)?;
+        let actions = decode_f32_b64(&actions_b64)?;
+        let action_mask = decode_f32_b64(&action_mask_b64)?;
+        let action_token_mask = decode_f32_b64(&action_token_mask_b64)?;
+        engine_arc.infer_mars_token(
+            &model_key,
+            &features,
+            &feature_mask,
+            &actions,
+            &action_mask,
+            &action_token_mask,
+            num_actions,
+        )
+    })
+    .await
+    .map_err(|_| "ONNX 추론 스레드 오류".to_string())?
 }
 
 #[tauri::command]
 async fn desktop_onnx_infer_dealin_pc_v2(
-    engine: State<'_, OnnxEngineCache>,
+    engine: State<'_, Arc<OnnxEngineCache>>,
     model_key: String,
     obs_batch_b64: String,
     batch_size: usize,
 ) -> Result<String, String> {
-    let obs_batch = decode_f32_b64(&obs_batch_b64)?;
-    let probs = engine.infer_dealin_batch(&model_key, &obs_batch, batch_size)?;
-    Ok(encode_f32_b64(&probs))
+    let engine_arc = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let obs_batch = decode_f32_b64(&obs_batch_b64)?;
+        let probs = engine_arc.infer_dealin_batch(&model_key, &obs_batch, batch_size)?;
+        Ok(encode_f32_b64(&probs))
+    })
+    .await
+    .map_err(|_| "ONNX 추론 스레드 오류".to_string())?
 }
 
 #[tauri::command]
-fn desktop_onnx_unload(engine: State<'_, OnnxEngineCache>, model_key: String) {
+fn desktop_onnx_unload(engine: State<'_, Arc<OnnxEngineCache>>, model_key: String) {
     engine.unload_model(&model_key);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(OnnxEngineCache::default())
+        .manage(Arc::new(OnnxEngineCache::default()))
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();

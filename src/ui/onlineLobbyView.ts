@@ -1466,6 +1466,10 @@ export class OnlineLobbyController {
                       <input type="checkbox" id="ol-fr-public" checked />
                       <span>공개 방 목록에 표시</span>
                     </label>
+                    <label class="mp-toggle" title="허용 시 방 안 참가자 전원이 로컬 딥러닝 AI 추천·방총률·목표 역 어시스트를 켜고 대국할 수 있어요 (우인전 연습 전용)">
+                      <input type="checkbox" id="ol-fr-ai-assist" />
+                      <span>실시간 AI 추천 어시스트 허용 (연습용)</span>
+                    </label>
                   </div>
                 </div>
                 <button type="button" class="mp-btn mp-btn-primary" id="ol-fr-create-btn">우인전 방 만들기</button>
@@ -1484,6 +1488,7 @@ export class OnlineLobbyController {
                           <div class="os-top">
                             <strong>${esc(rm.title)}</strong>
                             <span class="mp-pill">${MATCH_LENGTH_LABELS[rm.matchLength]} · ${occupied}/4명</span>
+                            ${rm.allowAiAssist ? '<span class="mp-pill is-ok">AI 어시스트</span>' : ''}
                           </div>
                           <div class="os-foot">
                             <small>코드 <code>${esc(rm.roomCode)}</code> · ${rm.timeBaseSec > 0 || rm.timeBankSec > 0 ? `${rm.timeBaseSec}+${rm.timeBankSec}초` : '무제한'}</small>
@@ -1518,7 +1523,7 @@ export class OnlineLobbyController {
             <section class="ofr-seats-col">
               <div class="ofr-col-head">
                 <div>
-                  <h3 class="ofr-room-title">${esc(rm.title)}</h3>
+                  <h3 class="ofr-room-title">${esc(rm.title)} ${rm.allowAiAssist ? '<span class="mp-pill is-ok" style="vertical-align:middle;margin-left:6px">AI 어시스트 허용</span>' : ''}</h3>
                   <small class="mp-sub">참가 좌석 <b>${occupiedCount} / 4</b> · ${rm.shuffleSeats ? '시작 시 자리 랜덤 배정' : '현재 좌석 순서 유지'}</small>
                 </div>
                 <span class="mp-pill ${occupiedCount === 4 ? 'is-ok' : ''}">${occupiedCount === 4 ? '4인 준비 가능' : `${4 - occupiedCount}석 빈자리`}</span>
@@ -1667,6 +1672,7 @@ export class OnlineLobbyController {
                   <div><dt>관전 설정</dt><dd>${rm.allowSpectators ? delayDisp : '관전 비허용'}</dd></div>
                   <div><dt>공개 여부</dt><dd>${rm.isPublic ? '공개 방' : '코드 전용 비공개'}</dd></div>
                   <div><dt>자리 배정</dt><dd>${rm.shuffleSeats ? '시작 시 랜덤 섞기' : '좌석 번호 고정'}</dd></div>
+                  <div><dt>AI 어시스트</dt><dd class="${rm.allowAiAssist ? 'is-ai-assist-on' : ''}">${rm.allowAiAssist ? '허용 (실시간 AI 추천)' : '차단 (공정 대국)'}</dd></div>
                 </dl>
               </div>
 
@@ -2760,6 +2766,7 @@ export class OnlineLobbyController {
       const spectateDelaySec = Number(this.container.querySelector<HTMLSelectElement>('#ol-fr-delay')!.value);
       const isPublic = this.container.querySelector<HTMLInputElement>('#ol-fr-public')!.checked;
       const shuffleSeats = this.container.querySelector<HTMLInputElement>('#ol-fr-shuffle')?.checked !== false;
+      const allowAiAssist = Boolean(this.container.querySelector<HTMLInputElement>('#ol-fr-ai-assist')?.checked);
       const r = await onlineClient.createFriendRoom({
         title,
         matchLength,
@@ -2768,6 +2775,7 @@ export class OnlineLobbyController {
         spectateDelaySec,
         isPublic,
         shuffleSeats,
+        allowAiAssist,
       });
       if (r.ok && r.room) {
         const same =

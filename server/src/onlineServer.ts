@@ -303,6 +303,7 @@ export class OnlinePartyServer {
           timeBaseSec: room.timeBaseSec,
           timeBankSec: room.timeBankSec,
           spectateDelaySec: room.allowSpectators ? room.spectateDelaySec : -1,
+          allowAiAssist: Boolean(room.allowAiAssist),
         });
       },
     });
@@ -492,6 +493,7 @@ export class OnlinePartyServer {
     timeBaseSec: number;
     timeBankSec: number;
     spectateDelaySec: number;
+    allowAiAssist?: boolean;
   }): string {
     // Shuffle 4 seats so initial East wind is completely fair
     const avgRating =
@@ -564,6 +566,7 @@ export class OnlinePartyServer {
     timeBaseSec: number;
     timeBankSec: number;
     spectateDelaySec: number;
+    allowAiAssist?: boolean;
   }): string {
     const matchId = this.generateMatchId(params.mode);
     const humanCount = params.players.filter((p) => p.isHuman).length;
@@ -597,6 +600,7 @@ export class OnlinePartyServer {
       tournamentId: params.tournamentId,
       matchLength: params.matchLength,
       spectateDelaySec,
+      allowAiAssist: params.mode === 'friend' && Boolean(params.allowAiAssist),
       players: params.players,
       timing: {
         timeBaseSec: params.timeBaseSec,

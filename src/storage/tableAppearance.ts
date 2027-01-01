@@ -5,6 +5,7 @@
  * seamlessly between the Lobby, Live Tabletop, and Paipu Replay Viewer.
  */
 
+import { isDesktopNativeApp } from '../native/androidBridge.ts';
 import {
   TABLE_MAT_THEMES,
   TILE_BACK_THEMES,
@@ -17,6 +18,16 @@ import {
 
 const APPEARANCE_KEY = 'mahjong_party_table_appearance_v1';
 const LEGACY_VIEW_PREF_KEY = 'mahjong_party_table_view_prefs_v2';
+const DESKTOP_2D_EXPLICIT_KEY = 'mp_desktop_2d_explicit';
+
+export function markTableModeExplicit(mode: '3d' | '2d'): void {
+  if (!isDesktopNativeApp()) return;
+  try {
+    localStorage.setItem(DESKTOP_2D_EXPLICIT_KEY, mode === '2d' ? '1' : '0');
+  } catch {
+    // ignore
+  }
+}
 
 export interface CustomMatImageItem {
   id: string;
@@ -59,13 +70,22 @@ function esc(s: unknown): string {
 }
 
 export function loadTableAppearance(): TableAppearancePrefs {
+  const desktopForceDefault3d = (() => {
+    if (!isDesktopNativeApp()) return false;
+    try {
+      return localStorage.getItem(DESKTOP_2D_EXPLICIT_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  })();
+
   try {
     const raw = localStorage.getItem(APPEARANCE_KEY);
     if (raw) {
       const p = JSON.parse(raw) as Partial<TableAppearancePrefs>;
       const lib = Array.isArray(p.customMatLibrary) ? p.customMatLibrary.slice(0, 12) : [];
       return {
-        mode: p.mode === '2d' ? '2d' : '3d',
+        mode: desktopForceDefault3d ? '3d' : p.mode === '2d' ? '2d' : '3d',
         matTheme: p.matTheme && TABLE_MAT_THEMES[p.matTheme] ? p.matTheme : 'beige',
         customMatColor: typeof p.customMatColor === 'string' ? p.customMatColor : '',
         customSurroundColor: typeof p.customSurroundColor === 'string' ? p.customSurroundColor : '',
@@ -101,7 +121,7 @@ export function loadTableAppearance(): TableAppearancePrefs {
       }
       return {
         ...DEFAULT_APPEARANCE,
-        mode: lp.mode === '2d' ? '2d' : '3d',
+        mode: desktopForceDefault3d ? '3d' : lp.mode === '2d' ? '2d' : '3d',
         matTheme: lp.matTheme && TABLE_MAT_THEMES[lp.matTheme] ? lp.matTheme : 'beige',
         backTheme: lp.backTheme && TILE_BACK_THEMES[lp.backTheme] ? lp.backTheme : 'amber',
         customMatColor: lp.customMatColor || '',
@@ -540,6 +560,7 @@ export function bindAppearanceControls(
 
   root.querySelector<HTMLInputElement>('[data-app-tilt3d]')?.addEventListener('change', (e) => {
     prefs.mode = (e.target as HTMLInputElement).checked ? '3d' : '2d';
+    markTableModeExplicit(prefs.mode);
     saveTableAppearance(prefs);
     onChanged(prefs);
   });
