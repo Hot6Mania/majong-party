@@ -18205,23 +18205,95 @@ html[data-theme='light'] .dr-clk-num {
     font-size: 11px !important;
   }
 
-  /* Landscape Detail UI: Side-by-side `보드 / 우측패널` (NEVER stacked vertically!) */
+  /* Landscape Detail UI: Side-by-side `보드 / 우측패널` (paipu-review 211502 style — NEVER stacked vertically!) */
   .rv-viewer-shell .rv-viewer-body.has-side {
-    grid-template-columns: minmax(0, 1fr) clamp(210px, 34vw, 295px) !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) clamp(205px, 34vw, 285px) !important;
     grid-template-rows: minmax(0, 1fr) !important;
+    overflow: hidden !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-viewer-main {
+    min-width: 0;
+    min-height: 0;
+    height: 100% !important;
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .mcr-stage.is-3d,
+  .rv-viewer-shell .rv-viewer-body.has-side .mcr-stage.is-2d {
+    flex: 1 1 0 !important;
+    height: 100% !important;
+    min-height: 0 !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .self-hand-strip .mj-tile.hd {
+    width: clamp(21px, min(4.1vw, 10.2dvh), 40px) !important;
+    height: clamp(28px, min(5.5vw, 13.7dvh), 54px) !important;
   }
   .rv-viewer-shell .rv-viewer-body.has-side .rv-room-splitter {
     display: none !important;
   }
   .rv-viewer-shell .rv-viewer-body.has-side .rv-side-panel,
   .rv-viewer-shell .rv-viewer-body.has-side .rv-side-col {
+    min-width: 0;
+    min-height: 0;
     max-height: none !important;
     height: 100% !important;
     border-top: none !important;
     border-left: 1px solid var(--border) !important;
-    padding: 6px !important;
+    padding: 6px 7px 10px !important;
     gap: 6px !important;
     overflow-y: auto !important;
+    overflow-x: hidden !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-dcard {
+    flex: 0 0 auto !important;
+    overflow: visible !important;
+    padding: 7px 8px !important;
+    gap: 5px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-dcard-empty {
+    padding: 6px 2px !important;
+    gap: 5px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-dcard-empty-title {
+    font-size: 12px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-dcard-empty .mp-sub {
+    font-size: 10.5px !important;
+    line-height: 1.35;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-eng-filter-bar {
+    gap: 4px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-ef-chip {
+    padding: 2px 5px !important;
+    font-size: 10px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-controls-dock {
+    flex: 0 0 auto !important;
+    padding: 6px 7px !important;
+    gap: 5px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-nav-grid-4 {
+    gap: 3px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-nav-btn {
+    padding: 5px 2px !important;
+    font-size: 10.5px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-dock-model-row {
+    gap: 4px !important;
+  }
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-dock-model-row .mp-select,
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-dock-model-row .mp-btn-sm,
+  .rv-viewer-shell .rv-viewer-body.has-side .rv-ctrl-actions .mp-btn-sm {
+    padding: 3px 6px !important;
+    font-size: 10.5px !important;
+  }
+  .rv-viewer-shell .rv-mob-fab-wrap.is-mode-detail {
+    display: none !important;
   }
 
   /* Landscape Simple UI: Hide bulky bottom `.rv-min-deck` so 3D board fills ~100% of screen! */

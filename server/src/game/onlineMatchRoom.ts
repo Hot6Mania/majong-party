@@ -736,19 +736,17 @@ export class OnlineMatchRoom {
             const candidateUserIds = this.players
               .filter((p) => p.isHuman && p.userId && this.connStates[p.playerIdx] === 'online')
               .map((p) => p.userId!);
-            if (candidateUserIds.length > 0) {
-              try {
-                const ctx = buildServerAiContext(this.engine, absSeat);
-                chosen = await this.cb.requestDelegatedNeuralMove({
-                  matchId: this.matchId,
-                  aiSeat: absSeat,
-                  preferredModelId: modelId.startsWith('builtin-') ? 'kdens-s0' : modelId,
-                  ctx,
-                  candidateUserIds,
-                });
-              } catch {
-                chosen = null;
-              }
+            try {
+              const ctx = buildServerAiContext(this.engine, absSeat);
+              chosen = await this.cb.requestDelegatedNeuralMove({
+                matchId: this.matchId,
+                aiSeat: absSeat,
+                preferredModelId: modelId.startsWith('builtin-') ? 'kdens-s0' : modelId,
+                ctx,
+                candidateUserIds,
+              });
+            } catch {
+              chosen = null;
             }
           }
 

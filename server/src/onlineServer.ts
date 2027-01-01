@@ -32,6 +32,7 @@ import type { AiDecisionContext, OnlineMatchMode } from '../../src/session/types
 import { AuthService } from './auth/authService.ts';
 import { ServerAiCryptoBox } from './crypto/aiEnvelope.ts';
 import { OnlineDatabase } from './db/database.ts';
+import { AiComputeRouter } from './game/aiComputeRouter.ts';
 import { OnlineMatchmaker, type MatchmakerConfig } from './game/matchmaker.ts';
 import {
   OnlineMatchRoom,
@@ -151,17 +152,7 @@ export class OnlinePartyServer {
   private socketsById = new Map<string, AuthedSocketState>();
   /** Multi-tab safe socket registry: opening a 2nd tab (e.g. spectate/lobby) never kicks the active game tab! */
   private userToSockets = new Map<string, Set<ManagedWsSocket>>();
-  private aiWorkers = new Map<string, { publicKeySpki: string; installedNeuralModels: string[] }>();
-  private pendingAiJobs = new Map<
-    string,
-    {
-      matchId: string;
-      workerUserId: string;
-      resolve: (action: McrLegalAction | null) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
-  >();
-  private aiDelegateCursor = 0;
+  private readonly aiRouter: AiComputeRouter;
   private activeMatches = new Map<string, OnlineMatchRoom>();
   private userToActiveMatch = new Map<string, string>();
   private startedAt = Date.now();
@@ -192,6 +183,11 @@ export class OnlinePartyServer {
 
     this.db = new OnlineDatabase(opts.dbPath ?? ':memory:');
     this.aiCrypto = new ServerAiCryptoBox();
+    this.aiRouter = new AiComputeRouter({
+      crypto: this.aiCrypto,
+      sendToSocket: (socketId, msg) => this.sendToSocket(socketId, msg),
+      isUserInActiveMatch: (uid) => this.userToActiveMatch.has(uid),
+    });
     this.auth = new AuthService(this.db, {
       getActiveMatchIdForUser: (uid) => this.userToActiveMatch.get(uid) ?? null,
       getActiveMatchInfoForUser: (uid) => {
@@ -355,6 +351,17 @@ export class OnlinePartyServer {
         presence: pres.status,
         activeMatchId: pres.activeMatchId ?? null,
       });
+    }
+  }
+
+  sendToSocket(socketId: string, msg: ServerWsMessage): boolean {
+    const st = this.socketsById.get(socketId);
+    if (!st) return false;
+    try {
+      st.ws.send(JSON.stringify(msg));
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -546,63 +553,18 @@ export class OnlinePartyServer {
   }
 
   /**
-   * Distribute a high-tier neural AI inference job to one of the match's connected human clients
-   * using two-way RSA-OAEP-256 + AES-256-GCM public-key encryption (round-robin failover).
+   * Distribute a high-tier neural AI inference job via `AiComputeRouter`:
+   * per-socket RSA-OAEP-256 + AES-256-GCM encryption, health/EMA latency ranking,
+   * instant disconnect/error failover, 1.1s hedged parallel backup, and Tier-2 idle pool backup.
    */
-  private async delegateNeuralAiCompute(params: {
+  private delegateNeuralAiCompute(params: {
     matchId: string;
     aiSeat: number;
     preferredModelId: string;
     ctx: AiDecisionContext;
     candidateUserIds: string[];
   }): Promise<McrLegalAction | null> {
-    const eligible = params.candidateUserIds.filter((uid) => {
-      const w = this.aiWorkers.get(uid);
-      return Boolean(w && w.publicKeySpki && w.installedNeuralModels.length > 0 && this.userToSockets.has(uid));
-    });
-    if (eligible.length === 0) return null;
-
-    const startOffset = this.aiDelegateCursor++ % eligible.length;
-    for (let attempt = 0; attempt < eligible.length; attempt++) {
-      const workerUserId = eligible[(startOffset + attempt) % eligible.length];
-      const worker = this.aiWorkers.get(workerUserId);
-      if (!worker) continue;
-
-      const jobId = randomUUID();
-      let envelope: SealedCryptoEnvelope;
-      try {
-        envelope = this.aiCrypto.sealWithPublicKey(worker.publicKeySpki, {
-          jobId,
-          ctx: params.ctx,
-        });
-      } catch {
-        continue;
-      }
-
-      const action = await new Promise<McrLegalAction | null>((resolve) => {
-        const timer = setTimeout(() => {
-          this.pendingAiJobs.delete(jobId);
-          resolve(null);
-        }, 5_500);
-        this.pendingAiJobs.set(jobId, {
-          matchId: params.matchId,
-          workerUserId,
-          resolve,
-          timer,
-        });
-        this.sendToUser(workerUserId, {
-          type: 'ai_compute_req',
-          matchId: params.matchId,
-          jobId,
-          aiSeat: params.aiSeat,
-          preferredModelId: params.preferredModelId,
-          envelope,
-        });
-      });
-
-      if (action) return action;
-    }
-    return null;
+    return this.aiRouter.delegateCompute(params);
   }
 
   private handleMatchAborted(matchId: string): void {
@@ -828,12 +790,15 @@ export class OnlinePartyServer {
         return;
       }
 
-      this.handleAuthedWsMessage(state.userId, msg);
+      this.handleAuthedWsMessage(state.userId, ws.id, msg);
     });
 
     ws.onClose(() => {
       if (state.authTimer) clearTimeout(state.authTimer);
       this.socketsById.delete(ws.id);
+      // Always unregister THIS specific socket's AI worker & immediately fail over its in-flight jobs
+      // (even when the user still has another live browser tab open!)
+      this.aiRouter.unregisterSocket(ws.id);
       if (!state.userId) return;
       const sockSet = this.userToSockets.get(state.userId);
       if (sockSet) {
@@ -843,15 +808,6 @@ export class OnlinePartyServer {
           return;
         }
         this.userToSockets.delete(state.userId);
-      }
-      this.aiWorkers.delete(state.userId);
-      // Fail over any in-flight AI compute jobs assigned to this disconnected worker immediately
-      for (const [jid, job] of this.pendingAiJobs.entries()) {
-        if (job.workerUserId === state.userId) {
-          clearTimeout(job.timer);
-          this.pendingAiJobs.delete(jid);
-          job.resolve(null);
-        }
       }
       this.matchmaker.dequeue(state.userId);
       this.spectators.unsubscribe(state.userId);
@@ -866,47 +822,36 @@ export class OnlinePartyServer {
     });
   }
 
-  private handleAuthedWsMessage(userId: string, msg: ClientWsMessage): void {
+  private handleAuthedWsMessage(userId: string, socketId: string, msg: ClientWsMessage): void {
     switch (msg.type) {
       case 'ai_worker_register': {
-        const spki = String(msg.publicKeySpki || '').trim();
-        const neuralOnly = Array.isArray(msg.installedNeuralModels)
-          ? msg.installedNeuralModels
-              .map((id) => String(id || '').trim())
-              .filter((id) => id.length > 0 && !id.startsWith('builtin-'))
-          : [];
-        if (spki.length > 100 && spki.length < 4096) {
-          this.aiWorkers.set(userId, {
-            publicKeySpki: spki,
-            installedNeuralModels: neuralOnly.slice(0, 24),
-          });
-        }
+        this.aiRouter.registerWorker({
+          socketId,
+          userId,
+          publicKeySpki: msg.publicKeySpki,
+          installedNeuralModels: msg.installedNeuralModels,
+          paused: msg.paused,
+        });
         return;
       }
       case 'ai_compute_res': {
-        const job = this.pendingAiJobs.get(msg.jobId);
-        if (!job || job.workerUserId !== userId || job.matchId !== msg.matchId) return;
-        clearTimeout(job.timer);
-        this.pendingAiJobs.delete(msg.jobId);
-        try {
-          const decrypted = this.aiCrypto.unsealWithServerPrivateKey<{
-            jobId: string;
-            chosen?: McrLegalAction;
-            modelId?: string;
-          }>(msg.envelope);
-          if (
-            decrypted.jobId === msg.jobId &&
-            decrypted.chosen &&
-            decrypted.modelId &&
-            !String(decrypted.modelId).startsWith('builtin-')
-          ) {
-            job.resolve(decrypted.chosen);
-            return;
-          }
-        } catch {
-          // Invalid/tampered envelope -> fail over to next worker
-        }
-        job.resolve(null);
+        this.aiRouter.handleWorkerResponse({
+          socketId,
+          userId,
+          matchId: msg.matchId,
+          jobId: msg.jobId,
+          envelope: msg.envelope,
+        });
+        return;
+      }
+      case 'ai_compute_err': {
+        this.aiRouter.handleWorkerError({
+          socketId,
+          userId,
+          matchId: msg.matchId,
+          jobId: msg.jobId,
+          reason: msg.reason,
+        });
         return;
       }
       case 'queue_join': {
@@ -1100,6 +1045,7 @@ export class OnlinePartyServer {
           season: CURRENT_SEASON,
           onlineCount: this.userToSockets.size,
           activeMatchCount: this.activeMatches.size,
+          aiWorkerStats: this.aiRouter.getStats(),
           queueCounts: this.matchmaker.getQueueCounts(),
           uptimeSec: Math.floor((Date.now() - this.startedAt) / 1000),
         });
@@ -1865,6 +1811,7 @@ export class OnlinePartyServer {
     if (this.statsTimer) clearInterval(this.statsTimer);
     this.matchmaker.dispose();
     this.spectators.dispose();
+    this.aiRouter.dispose();
     for (const room of this.activeMatches.values()) room.dispose();
     this.activeMatches.clear();
     for (const st of this.socketsById.values()) {

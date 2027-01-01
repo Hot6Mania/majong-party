@@ -100,11 +100,22 @@ export class LocalEncryptedAiComputeBridge {
   private serverPublicKey: CryptoKey | null = null;
   private installedIds: string[] = [];
   private unsubMsg: (() => void) | null = null;
+  private onVisibilityChange: (() => void) | null = null;
+  private onNetworkOnline: (() => void) | null = null;
   private started = false;
 
   constructor(client: OnlineClient, aiPool: McrAiDecisionProvider) {
     this.client = client;
     this.aiPool = aiPool;
+  }
+
+  private isTouchMobileDevice(): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      return Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    } catch {
+      return false;
+    }
   }
 
   start(): void {
@@ -113,6 +124,21 @@ export class LocalEncryptedAiComputeBridge {
     this.unsubMsg = this.client.subscribeMessages((msg) => {
       void this.handleMessage(msg);
     });
+    if (typeof document !== 'undefined') {
+      this.onVisibilityChange = () => {
+        // Mobile browsers suspend JS/WASM when backgrounded; tell server to seamlessly route AI compute elsewhere!
+        if (!this.isTouchMobileDevice()) return;
+        const paused = document.visibilityState === 'hidden';
+        void this.refreshAndRegisterWorker(paused);
+      };
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
+    if (typeof window !== 'undefined') {
+      this.onNetworkOnline = () => {
+        void this.refreshAndRegisterWorker(false);
+      };
+      window.addEventListener('online', this.onNetworkOnline);
+    }
   }
 
   private async ensureClientKeyPair(): Promise<void> {
@@ -182,7 +208,7 @@ export class LocalEncryptedAiComputeBridge {
     };
   }
 
-  async refreshAndRegisterWorker(): Promise<string[]> {
+  async refreshAndRegisterWorker(paused = false): Promise<string[]> {
     try {
       await this.ensureClientKeyPair();
       this.installedIds = await listInstalledHighTierNeuralIds();
@@ -191,6 +217,7 @@ export class LocalEncryptedAiComputeBridge {
           type: 'ai_worker_register',
           publicKeySpki: this.clientPublicKeySpkiB64,
           installedNeuralModels: this.installedIds,
+          paused,
         });
       }
     } catch {
@@ -232,10 +259,27 @@ export class LocalEncryptedAiComputeBridge {
           this.installedIds = await listInstalledHighTierNeuralIds();
         }
         const modelId = this.pickNeuralModel(msg.preferredModelId);
-        if (!modelId || isHeuristicModelId(modelId)) return; // Strictly NEVER fall back to heuristic bot!
+        if (!modelId || isHeuristicModelId(modelId)) {
+          // Immediately notify server so it fails over to another peer in <20ms instead of waiting for timeout!
+          this.client.sendWs({
+            type: 'ai_compute_err',
+            matchId: msg.matchId,
+            jobId: msg.jobId,
+            reason: 'no_neural_model',
+          });
+          return;
+        }
 
         const reqData = await this.unsealRequest<{ jobId: string; ctx: AiDecisionContext }>(msg.envelope);
-        if (reqData.jobId !== msg.jobId) return;
+        if (reqData.jobId !== msg.jobId) {
+          this.client.sendWs({
+            type: 'ai_compute_err',
+            matchId: msg.matchId,
+            jobId: msg.jobId,
+            reason: 'job_id_mismatch',
+          });
+          return;
+        }
 
         const out = await this.aiPool.chooseAction(modelId, reqData.ctx);
         const envelope = await this.sealResponse({
@@ -252,7 +296,14 @@ export class LocalEncryptedAiComputeBridge {
         });
         diagLog.info('online:ai_compute', `model=${modelId} seat=${msg.aiSeat} latency=${Math.round(out.latencyMs)}ms`);
       } catch (err) {
-        diagLog.warn('online:ai_compute_err', err instanceof Error ? err.message : 'failed');
+        const reason = err instanceof Error ? err.message : 'failed';
+        this.client.sendWs({
+          type: 'ai_compute_err',
+          matchId: msg.matchId,
+          jobId: msg.jobId,
+          reason: reason.slice(0, 80),
+        });
+        diagLog.warn('online:ai_compute_err', reason);
       }
     }
   }
@@ -260,6 +311,14 @@ export class LocalEncryptedAiComputeBridge {
   dispose(): void {
     this.unsubMsg?.();
     this.unsubMsg = null;
+    if (this.onVisibilityChange && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      this.onVisibilityChange = null;
+    }
+    if (this.onNetworkOnline && typeof window !== 'undefined') {
+      window.removeEventListener('online', this.onNetworkOnline);
+      this.onNetworkOnline = null;
+    }
     this.started = false;
   }
 }

@@ -237,8 +237,9 @@ export interface SealedCryptoEnvelope {
 export type ClientWsMessage =
   | { type: 'auth'; token: string }
   | { type: 'ping'; clientTs: number }
-  | { type: 'ai_worker_register'; publicKeySpki: string; installedNeuralModels: string[] }
+  | { type: 'ai_worker_register'; publicKeySpki: string; installedNeuralModels: string[]; paused?: boolean }
   | { type: 'ai_compute_res'; matchId: string; jobId: string; envelope: SealedCryptoEnvelope }
+  | { type: 'ai_compute_err'; matchId: string; jobId: string; reason?: string }
   | { type: 'queue_join'; lengths: MatchLength[]; tournamentId?: string; installedNeuralModels?: string[] }
   | { type: 'queue_leave' }
   | { type: 'ready_check_reply'; proposalId: string; accept: boolean }
