@@ -25840,4 +25840,191 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   stroke: #ffffff !important;
 }
 
+/* ============================================================================
+ * 7G. Custom Modern Game-UI Inputs, Selects, Textareas, Code Fields & Toggles
+ *     (Replaces generic browser form inputs across Online Lobby, Modals & Play)
+ * ============================================================================ */
+.ol-shell.is-modern-ui .mp-form-row label,
+.mui-modal .mp-form-row label,
+.fp-modal.mui-modal .mp-form-row label {
+  color: #243859;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  gap: 5px;
+}
+
+.ol-shell.is-modern-ui .mp-input,
+.ol-shell.is-modern-ui textarea.mp-input,
+.ol-shell.is-modern-ui .mui-pm-bio-input,
+.mui-modal .mp-input,
+.mui-modal textarea.mp-input,
+.fp-modal.mui-modal .mp-input,
+.ol-mui-modal-overlay .mp-input,
+[data-theme='light'] .mp-app .mp-input {
+  appearance: none;
+  -webkit-appearance: none;
+  font-family: 'Noto Serif KR', 'Gowun Batang', 'Malgun Gothic', serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: #182742 !important;
+  background:
+    repeating-linear-gradient(-45deg, rgba(18, 138, 250, 0.025) 0 6px, transparent 6px 12px),
+    linear-gradient(135deg, #ffffff 0%, #f4f9ff 100%) !important;
+  border: 1.5px solid #243859 !important;
+  border-left: 4px solid #128afa !important;
+  border-radius: 1px !important;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
+  padding: 8px 12px;
+  box-shadow: inset 0 2px 5px rgba(24, 39, 66, 0.06), 0 2px 0 #d4e3f3;
+  transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+}
+.ol-shell.is-modern-ui .mp-input::placeholder,
+.ol-shell.is-modern-ui .mui-pm-bio-input::placeholder,
+.mui-modal .mp-input::placeholder,
+.fp-modal.mui-modal .mp-input::placeholder,
+[data-theme='light'] .mp-app .mp-input::placeholder {
+  color: #7c92af !important;
+  font-weight: 500;
+}
+.ol-shell.is-modern-ui .mp-input:hover:not(:disabled),
+.ol-shell.is-modern-ui .mui-pm-bio-input:hover:not(:disabled),
+.mui-modal .mp-input:hover:not(:disabled),
+.fp-modal.mui-modal .mp-input:hover:not(:disabled),
+[data-theme='light'] .mp-app .mp-input:hover:not(:disabled) {
+  border-color: #128afa !important;
+  background: #ffffff !important;
+}
+.ol-shell.is-modern-ui .mp-input:focus,
+.ol-shell.is-modern-ui .mui-pm-bio-input:focus,
+.mui-modal .mp-input:focus,
+.fp-modal.mui-modal .mp-input:focus,
+.ol-mui-modal-overlay .mp-input:focus,
+[data-theme='light'] .mp-app .mp-input:focus {
+  outline: none !important;
+  border-color: #128afa !important;
+  border-left: 5px solid #ffe249 !important;
+  background: #ffffff !important;
+  box-shadow: inset 0 1px 3px rgba(18, 138, 250, 0.08), 0 2px 0 #128afa !important;
+}
+.ol-shell.is-modern-ui .mp-input:disabled,
+.mui-modal .mp-input:disabled {
+  background: #eef4fb !important;
+  border-color: #b7cadf !important;
+  border-left-color: #8fa6c2 !important;
+  color: #7389a6 !important;
+  cursor: not-allowed;
+}
+
+/* Code / ID Entry Terminal Inputs (Room Code, Tournament Code, Friend Code) */
+.ol-shell.is-modern-ui #ol-fr-join-code,
+.ol-shell.is-modern-ui #ol-tour-join-code,
+.ol-shell.is-modern-ui #of-search-input {
+  border-left: 5px solid #182742 !important;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+}
+.ol-shell.is-modern-ui #ol-fr-join-code:focus,
+.ol-shell.is-modern-ui #ol-tour-join-code:focus,
+.ol-shell.is-modern-ui #of-search-input:focus {
+  border-left-color: #ffe249 !important;
+}
+
+/* Bespoke Profile Bio Textarea + Skewed Save/Cancel Buttons */
+.ol-shell.is-modern-ui .mui-pm-bio-input {
+  min-height: 62px;
+  line-height: 1.48;
+  resize: vertical;
+  font-size: 12.5px;
+}
+.ol-shell.is-modern-ui .mui-bio-act {
+  border-radius: 2px !important;
+  border: 1.5px solid #243859 !important;
+  background: #ffffff !important;
+  color: #182742 !important;
+  font-family: 'Noto Serif KR', 'Gowun Batang', serif;
+  font-weight: 800;
+  transform: skewX(-10deg);
+  box-shadow: 0 2px 0 #c5d6ea;
+}
+.ol-shell.is-modern-ui .mui-bio-act.is-save {
+  background: linear-gradient(180deg, #ffec68 0%, #ffe249 52%, #f2be1a 100%) !important;
+  border-color: #182742 !important;
+  color: #182742 !important;
+  box-shadow: 0 2px 0 #b58506;
+}
+
+/* Custom Modern Game-UI Select Dropdowns (Replaces browser native gray arrow) */
+.ol-shell.is-modern-ui .mp-select,
+.mui-modal .mp-select,
+.fp-modal.mui-modal .mp-select,
+[data-theme='light'] .mp-app .mp-select {
+  appearance: none;
+  -webkit-appearance: none;
+  font-family: 'Noto Serif KR', 'Gowun Batang', 'Malgun Gothic', serif;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #182742 !important;
+  border: 1.5px solid #243859 !important;
+  border-left: 4px solid #128afa !important;
+  border-radius: 2px !important;
+  padding: 7px 32px 7px 10px !important;
+  background-color: #ffffff !important;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.2 4.2L6 8.2L9.8 4.2' fill='none' stroke='%23182742' stroke-width='2' stroke-linecap='square'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, #ffffff 0%, #f1f7fe 100%) !important;
+  background-repeat: no-repeat, no-repeat !important;
+  background-position: right 10px center, 0 0 !important;
+  background-size: 11px 11px, 100% 100% !important;
+  box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 #d4e3f3;
+  cursor: pointer;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.ol-shell.is-modern-ui .mp-select:hover:not(:disabled),
+.mui-modal .mp-select:hover:not(:disabled),
+[data-theme='light'] .mp-app .mp-select:hover:not(:disabled) {
+  border-color: #128afa !important;
+}
+.ol-shell.is-modern-ui .mp-select:focus,
+.mui-modal .mp-select:focus,
+[data-theme='light'] .mp-app .mp-select:focus {
+  outline: none !important;
+  border-color: #128afa !important;
+  border-left: 5px solid #ffe249 !important;
+  box-shadow: 0 2px 0 #128afa !important;
+}
+
+/* Custom Modern Game-UI Checkboxes inside Online Lobby */
+.ol-shell.is-modern-ui .mp-toggle {
+  color: #182742;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+.ol-shell.is-modern-ui .mp-toggle input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 2px;
+  border: 1.5px solid #243859;
+  background: #ffffff;
+  box-shadow: 0 1.5px 0 #c5d6ea;
+  cursor: pointer;
+  display: inline-grid;
+  place-content: center;
+  flex-shrink: 0;
+  transition: background 110ms ease, border-color 110ms ease;
+}
+.ol-shell.is-modern-ui .mp-toggle input[type='checkbox']:checked {
+  background: #182742;
+  border-color: #182742;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.2 6.2L4.9 9L9.8 3.2' fill='none' stroke='%23ffe249' stroke-width='2.1' stroke-linecap='square'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 11px 11px;
+  box-shadow: 0 1.5px 0 #0b1629;
+}
+
+
 

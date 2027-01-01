@@ -137,17 +137,9 @@ export async function renderSettingsView(
   let syncing = false;
   let editingNick = false;
   let cachedStats: CloudSyncStats | null = getCachedCloudSyncStats();
-
-  const [providers, userInitial, localMatchesInitial, vaultModelsInitial] = await Promise.all([
-    onlineClient.getAuthProviders(),
-    onlineClient.getToken() ? onlineClient.refreshMe() : Promise.resolve(null),
-    listMatchRecords(),
-    listVaultModels(),
-  ]);
-  discordEnabled = providers.discordEnabled;
-  let currentUser = userInitial ?? onlineClient.getState().user;
-  let localMatches = localMatchesInitial;
-  let vaultModels = vaultModelsInitial;
+  let currentUser = onlineClient.getState().user;
+  let localMatches: Awaited<ReturnType<typeof listMatchRecords>> = [];
+  let vaultModels: Awaited<ReturnType<typeof listVaultModels>> = [];
 
   const isDesktop = isDesktopNativeApp();
   const webFsSupported = !isDesktop && canUseFullscreenApi();
@@ -1022,7 +1014,35 @@ export async function renderSettingsView(
     });
   };
 
+  // Paint synchronously on frame 0 so embedded modal entrance animations never start empty and pop!
   render();
+
+  void Promise.all([
+    onlineClient.getAuthProviders().catch(() => ({ discordEnabled: false })),
+    onlineClient.getToken() && !(opts.embeddedInOnline && currentUser)
+      ? onlineClient.refreshMe().catch(() => null)
+      : Promise.resolve(currentUser),
+    listMatchRecords().catch(() => []),
+    listVaultModels().catch(() => []),
+  ]).then(([providers, userFresh, localMatchesFresh, vaultModelsFresh]) => {
+    if (!container.isConnected) return;
+    const prevDiscord = discordEnabled;
+    const prevMatchLen = localMatches.length;
+    const prevVaultLen = vaultModels.length;
+    const prevUserId = currentUser?.id ?? null;
+    discordEnabled = providers.discordEnabled;
+    currentUser = userFresh ?? onlineClient.getState().user;
+    localMatches = localMatchesFresh;
+    vaultModels = vaultModelsFresh;
+    const needsVisibleUpdate =
+      (activeSettingsSubTab === 'account' &&
+        (prevDiscord !== discordEnabled || prevUserId !== (currentUser?.id ?? null))) ||
+      (activeSettingsSubTab === 'data' &&
+        (prevMatchLen !== localMatches.length || prevVaultLen !== vaultModels.length));
+    if (needsVisibleUpdate) {
+      render();
+    }
+  });
 
   const onNativeAuth = (ev: Event) => {
     if (!container.isConnected) {

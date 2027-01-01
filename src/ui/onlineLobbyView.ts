@@ -169,6 +169,7 @@ export class OnlineLobbyController {
   private batchDownloadText = '';
   private scene: OnlineLobbyScene = 'home';
   private lastRenderedScene: OnlineLobbyScene | null = null;
+  private sceneEnteredAt = 0;
   private navSeq = 0;
   private authError = '';
   private toastText = '';
@@ -381,48 +382,56 @@ export class OnlineLobbyController {
     }
     this.scene = next;
     this.render();
+    const waitEntranceAndRender = async () => {
+      const rem = 300 - (performance.now() - this.sceneEnteredAt);
+      if (rem > 0) {
+        await new Promise((r) => window.setTimeout(r, rem));
+      }
+      if (isStale()) return;
+      this.render();
+    };
     if (next === 'ranked' || next === 'friend_room') {
       const prevSig = `${this.rankedReadiness.allReady}:${this.rankedReadiness.readyIds.join(',')}:${this.rankedReadiness.totalMissingBytes}`;
       const nextReadiness = await inspectRankedNeuralReadiness().catch(() => this.rankedReadiness);
       if (isStale()) return;
       const nextSig = `${nextReadiness.allReady}:${nextReadiness.readyIds.join(',')}:${nextReadiness.totalMissingBytes}`;
       this.rankedReadiness = nextReadiness;
-      if (prevSig !== nextSig) this.render();
+      if (prevSig !== nextSig) await waitEntranceAndRender();
     } else if (next === 'tournament') {
       const prevSig = JSON.stringify(this.tournaments);
       const nextList = await onlineClient.listTournaments();
       if (isStale()) return;
       this.tournaments = nextList;
-      if (prevSig !== JSON.stringify(nextList)) this.render();
+      if (prevSig !== JSON.stringify(nextList)) await waitEntranceAndRender();
     } else if (next === 'friend_hub') {
       const prevSig = JSON.stringify(this.publicFriendRooms);
       const nextList = await onlineClient.listPublicFriendRooms();
       if (isStale()) return;
       this.publicFriendRooms = nextList;
-      if (prevSig !== JSON.stringify(nextList)) this.render();
+      if (prevSig !== JSON.stringify(nextList)) await waitEntranceAndRender();
     } else if (next === 'friends') {
       const prevSig = JSON.stringify(this.friendsList);
       await this.refreshFriendsData();
       if (isStale()) return;
-      if (prevSig !== JSON.stringify(this.friendsList)) this.render();
+      if (prevSig !== JSON.stringify(this.friendsList)) await waitEntranceAndRender();
     } else if (next === 'spectate') {
       const prevSig = JSON.stringify(this.spectateList);
       const nextList = await onlineClient.listSpectateMatches();
       if (isStale()) return;
       this.spectateList = nextList;
-      if (prevSig !== JSON.stringify(nextList)) this.render();
+      if (prevSig !== JSON.stringify(nextList)) await waitEntranceAndRender();
     } else if (next === 'paipu') {
       const prevSig = JSON.stringify(this.paipuList);
       const nextList = await onlineClient.listMyPaipu();
       if (isStale()) return;
       this.paipuList = nextList;
-      if (prevSig !== JSON.stringify(nextList)) this.render();
+      if (prevSig !== JSON.stringify(nextList)) await waitEntranceAndRender();
     } else if (next === 'rank') {
       const prevSig = JSON.stringify(this.leaderboardEntries);
       const lb = await onlineClient.getLeaderboard(this.leaderboardMode);
       if (isStale()) return;
       this.leaderboardEntries = lb.entries;
-      if (prevSig !== JSON.stringify(lb.entries)) this.render();
+      if (prevSig !== JSON.stringify(lb.entries)) await waitEntranceAndRender();
     } else if (next === 'profile') {
       const uid = this.clientState.user?.id;
       if (uid) {
@@ -435,7 +444,7 @@ export class OnlineLobbyController {
         this.profileStatsLoading = false;
         if (nextStats) this.profileStats = nextStats;
         if (myProf) this.myGuestbook = myProf.guestbook;
-        this.render();
+        await waitEntranceAndRender();
       }
     }
   }
@@ -2158,6 +2167,7 @@ export class OnlineLobbyController {
     }
 
     const sceneChanged = this.lastRenderedScene !== this.scene;
+    if (sceneChanged) this.sceneEnteredAt = performance.now();
     const prevScrollTop = !sceneChanged
       ? this.container.querySelector<HTMLElement>('.ol-scene-scroll')?.scrollTop ?? 0
       : 0;
