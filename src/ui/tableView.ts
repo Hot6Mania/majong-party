@@ -591,7 +591,17 @@ export class McrTableViewController {
             this.startSettlementYakuReveal(this.lastSnap);
           }, delayMs);
         } else if (kind === 'draw') {
-          playAudio.playActionVoice(actSeat.voiceId, 'draw');
+          const hasNewFinalDiscard =
+            snap.lastDiscarder !== null &&
+            snap.lastDiscardedTile !== null &&
+            snap.seats[snap.lastDiscarder].river.length >
+              (prevSnap.seats[snap.lastDiscarder]?.river.length ?? 0);
+          if (hasNewFinalDiscard) {
+            const voiceId = actSeat.voiceId;
+            setTimeout(() => playAudio.playActionVoice(voiceId, 'draw'), 520);
+          } else {
+            playAudio.playActionVoice(actSeat.voiceId, 'draw');
+          }
         }
       }
     }
@@ -625,22 +635,62 @@ export class McrTableViewController {
     ) {
       this.lastDrawWhooshRound = snap.roundIndex;
       if (prevSnap !== null) {
-        playAudio.playRyukyokuWhoosh();
-        const hasAnkan = snap.seats.some((st) => st.melds.some((m) => m.type === 'ankan'));
-        if (hasAnkan) {
-          this.renderer3d?.triggerAnkanRevealFx();
-          setTimeout(() => playAudio.playAnkanReveal(), 220);
-          this.settlementDelayActive = true;
-          if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
-    if (this.ronLandingTimer) clearTimeout(this.ronLandingTimer);
-          const settleRoundIdx = snap.roundIndex;
-          this.settlementDelayTimer = setTimeout(() => {
-            this.settlementDelayTimer = null;
-            if (!this.lastSnap || this.lastSnap.roundIndex !== settleRoundIdx) return;
-            this.settlementDelayActive = false;
-            this.render();
-          }, 1150);
+        const discarderIdx = snap.lastDiscarder;
+        const discardedTile = snap.lastDiscardedTile;
+        const hasNewFinalDiscard =
+          discarderIdx !== null &&
+          discardedTile !== null &&
+          snap.seats[discarderIdx].river.length > (prevSnap.seats[discarderIdx]?.river.length ?? 0);
+
+        if (hasNewFinalDiscard && discarderIdx !== null && discardedTile !== null) {
+          // Play the final discard sound & 3D flight FIRST so players clearly see what was discarded before draw!
+          const dSeat = snap.seats[discarderIdx];
+          const dRel = ((discarderIdx - snap.viewerSeat) % 4 + 4) % 4;
+          const visRiverLen = dSeat.river.filter((r) => !r.claimed).length;
+          playAudio.playDiscard();
+          if (visRiverLen > 0) {
+            this.renderer3d?.triggerDiscardFlight(dRel, visRiverLen - 1, discardedTile);
+          }
         }
+
+        const hasAnkan = snap.seats.some((st) => st.melds.some((m) => m.type === 'ankan'));
+        const whooshDelayMs = hasNewFinalDiscard ? 520 : 0;
+        const modalDelayMs = hasNewFinalDiscard
+          ? hasAnkan
+            ? 1800
+            : 1500
+          : hasAnkan
+            ? 1150
+            : 650;
+        const settleRoundIdx = snap.roundIndex;
+
+        if (whooshDelayMs > 0) {
+          setTimeout(() => {
+            if (!this.lastSnap || this.lastSnap.roundIndex !== settleRoundIdx) return;
+            playAudio.playRyukyokuWhoosh();
+          }, whooshDelayMs);
+        } else {
+          playAudio.playRyukyokuWhoosh();
+        }
+
+        if (hasAnkan) {
+          setTimeout(() => {
+            if (!this.lastSnap || this.lastSnap.roundIndex !== settleRoundIdx) return;
+            this.renderer3d?.triggerAnkanRevealFx();
+            setTimeout(() => playAudio.playAnkanReveal(), 220);
+          }, whooshDelayMs);
+        }
+
+        this.settlementDelayActive = true;
+        this.settlementDelayStartedAt = performance.now();
+        if (this.settlementDelayTimer) clearTimeout(this.settlementDelayTimer);
+        if (this.ronLandingTimer) clearTimeout(this.ronLandingTimer);
+        this.settlementDelayTimer = setTimeout(() => {
+          this.settlementDelayTimer = null;
+          if (!this.lastSnap || this.lastSnap.roundIndex !== settleRoundIdx) return;
+          this.settlementDelayActive = false;
+          this.render();
+        }, modalDelayMs);
       }
     }
     if (prevSnap === null && snap.phase === 'match_end') {
@@ -2118,10 +2168,25 @@ export class McrTableViewController {
         </div>
       `;
     } else {
+      const lastDiscarderSeat =
+        snap.lastDiscarder !== null ? snap.seats[snap.lastDiscarder] : null;
+      const lastDiscardHtml =
+        lastDiscarderSeat && snap.lastDiscardedTile !== null
+          ? `<div class="settle-draw-last-discard">
+               <div class="sdld-meta">
+                 <span class="sdld-tag">마지막 타패</span>
+                 <span class="sdld-who">${WIND_NAMES_KO[lastDiscarderSeat.seat]}가 <b>${esc(lastDiscarderSeat.name)}</b></span>
+               </div>
+               <div class="sdld-tile">${renderTileSvg(snap.lastDiscardedTile, 'sm')}</div>
+             </div>`
+          : '';
       bodyHtml = `
         <div class="settle-draw-banner">
-          <h3>황패 · 유국</h3>
-          <p>패산이 모두 소진되어 점수 변동 없이 다음 국으로 넘어가요.</p>
+          <div class="sdb-main">
+            <h3>황패 · 유국</h3>
+            <p>패산이 모두 소진되어 점수 변동 없이 다음 국으로 넘어가요.</p>
+          </div>
+          ${lastDiscardHtml}
         </div>
       `;
     }
@@ -3742,7 +3807,8 @@ export class McrTableViewController {
       stageEl.addEventListener('click', (e) => {
         if (!this.settlementDelayActive) return;
         if ((e.target as HTMLElement).closest('button, .mcr-theme-pop')) return;
-        if (performance.now() - this.settlementDelayStartedAt < 1400) return;
+        const minWaitMs = this.lastSnap?.settlement?.kind === 'draw' ? 500 : 1400;
+        if (performance.now() - this.settlementDelayStartedAt < minWaitMs) return;
         if (this.settlementDelayTimer) {
           clearTimeout(this.settlementDelayTimer);
           this.settlementDelayTimer = null;

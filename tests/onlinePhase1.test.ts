@@ -606,6 +606,18 @@ describe('Phase 1: OnlineMatchRoom (Zero-Leak Masking, Idempotency, 5+20s Bank, 
     // Remaining 3 online players vote -> consensus passes 3/3 without needing the disconnected player!
     await room.handleEndVote(players[0].userId!, 'propose');
     expect(abortedReason).toBeNull();
+    // Active end vote must persist in emitted snapshots even after a discard!
+    const activeSeat = room.engine.currentSeat;
+    const activePIdx = room.engine.seatToPlayer[activeSeat];
+    const activeUserId = players[activePIdx].userId!;
+    const discardAct = room.engine.pendingActions.get(activeSeat)?.find((a) => a.type === 'discard');
+    if (discardAct && room.getConnectionStateByPlayerIdx(activePIdx) === 'online') {
+      await room.handlePlayerAction(activeUserId, room.engine.roundIndex, room.getActionSeq(), discardAct);
+      const snapAfterDiscard = room.buildWireSnapshotForSeat(0);
+      expect(snapAfterDiscard.onlineEndVote).toBeTruthy();
+      expect(snapAfterDiscard.onlineEndVote?.acceptedUserIds).toContain(players[0].userId);
+      expect(snapAfterDiscard.onlineEndVote?.requiredHumans).toBe(3);
+    }
     await room.handleEndVote(players[1].userId!, 'accept');
     expect(abortedReason).toBeNull();
     await room.handleEndVote(players[2].userId!, 'accept');

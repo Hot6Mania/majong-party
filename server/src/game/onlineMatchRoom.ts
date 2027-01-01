@@ -92,7 +92,7 @@ export interface OnlineRoomTimingConfig {
   afkTsumogiriMs: number;
   /** Auto-flower replacement delay (ms). Default: 250 */
   autoFlowerMs: number;
-  /** Auto-advance delay on round_end if not all players clicked Ready (ms). Default: 6000 */
+  /** Auto-advance delay on round_end if not all players clicked Ready (ms). Default: 7000 */
   roundEndAutoNextMs: number;
   /** AI thinking delay (ms). Default: 420 */
   aiActionDelayMs: number;
@@ -108,7 +108,7 @@ export const DEFAULT_RANKED_TIMING: OnlineRoomTimingConfig = {
   disconnectSkipMs: 300,
   afkTsumogiriMs: 1_500,
   autoFlowerMs: 250,
-  roundEndAutoNextMs: 6_000,
+  roundEndAutoNextMs: 7_000,
   aiActionDelayMs: 420,
 };
 
@@ -167,6 +167,7 @@ export interface SerializedOnlineRoomCheckpoint {
   allowAiAssist?: boolean;
   startedAt?: number;
   roundReadySeats?: number[];
+  canonicalEvents?: CanonicalMatchEvent[];
 }
 
 export interface OnlineMatchRoomInit {
@@ -310,14 +311,69 @@ export class OnlineMatchRoom {
           autoFlowerForHuman: false,
         });
 
-    // Record match_init + initial round_start in canonical event log
-    this.pushCanonicalEvent({
-      roundIndex: this.engine.roundIndex,
-      kind: 'match_init',
-      matchLength: this.matchLength,
-      players: enginePlayers,
-    });
-    this.syncCanonicalEventsFromEngine();
+    // Restore exact canonical event log with original serverTs across restarts (keeps delayed spectating seamless!)
+    if (cp?.canonicalEvents && cp.canonicalEvents.length > 0) {
+      this.canonicalEvents.push(...cp.canonicalEvents);
+      this.canonicalSeq = cp.canonicalEvents[cp.canonicalEvents.length - 1]?.seq ?? cp.canonicalEvents.length;
+      this.lastLoggedRoundIndex = this.engine.roundIndex;
+      this.lastLoggedRoundEventCount = this.engine.roundEvents.length;
+      this.syncCanonicalEventsFromEngine();
+    } else {
+      // Fresh match or legacy checkpoint without canonicalEvents
+      this.pushCanonicalEvent(
+        {
+          roundIndex: 0,
+          kind: 'match_init',
+          matchLength: this.matchLength,
+          players: enginePlayers,
+        },
+        this.startedAt,
+      );
+      if (this.engine.completedRounds.length > 0) {
+        const now = Date.now();
+        const totalRoundsSoFar = this.engine.completedRounds.length + 1;
+        const elapsed = Math.max(0, now - this.startedAt);
+        for (let rIdx = 0; rIdx < this.engine.completedRounds.length; rIdx++) {
+          const rec = this.engine.completedRounds[rIdx];
+          const rStartTs = this.startedAt + Math.floor((elapsed * rIdx) / totalRoundsSoFar);
+          const rEndTs = this.startedAt + Math.floor((elapsed * (rIdx + 1)) / totalRoundsSoFar);
+          if (rec.initialWall && rec.initialWall.length > 0) {
+            this.pushCanonicalEvent(
+              {
+                roundIndex: rec.roundIndex,
+                kind: 'round_start',
+                roundWind: rec.roundWind,
+                roundNumber: rec.roundNumber,
+                seatToPlayer: [...rec.seatToPlayer] as [number, number, number, number],
+                initialWall: [...rec.initialWall],
+              },
+              rStartTs,
+            );
+            const evCount = Math.max(1, rec.events.length);
+            for (let k = 0; k < rec.events.length; k++) {
+              const stepTs = rStartTs + Math.floor(((rEndTs - rStartTs) * k) / evCount);
+              this.pushCanonicalEvent(
+                {
+                  roundIndex: rec.roundIndex,
+                  kind: 'step',
+                  stepEvent: { ...rec.events[k] },
+                },
+                stepTs,
+              );
+            }
+            this.pushCanonicalEvent(
+              {
+                roundIndex: rec.roundIndex,
+                kind: 'round_end',
+                settlement: { ...rec.settlement },
+              },
+              rEndTs,
+            );
+          }
+        }
+      }
+      this.syncCanonicalEventsFromEngine();
+    }
   }
 
   /** Must be called right after room registration so initial snapshots & timers start cleanly */
@@ -1069,10 +1125,13 @@ export class OnlineMatchRoom {
     this.cb.onMatchFinished?.(this.finalSettlementPayload);
   }
 
-  private pushCanonicalEvent(partial: Omit<CanonicalMatchEvent, 'seq' | 'serverTs'>): void {
+  private pushCanonicalEvent(
+    partial: Omit<CanonicalMatchEvent, 'seq' | 'serverTs'>,
+    overrideServerTs?: number,
+  ): void {
     const ev: CanonicalMatchEvent = {
       seq: ++this.canonicalSeq,
-      serverTs: Date.now(),
+      serverTs: overrideServerTs ?? Date.now(),
       ...partial,
     };
     this.canonicalEvents.push(ev);
@@ -1129,6 +1188,7 @@ export class OnlineMatchRoom {
         allowAiAssist: this.allowAiAssist,
         startedAt: this.startedAt,
         roundReadySeats: Array.from(this.roundReadySeats),
+        canonicalEvents: this.canonicalEvents,
       };
       this.cb.onCheckpoint(this.matchId, JSON.stringify(payload));
     } catch {
@@ -1254,6 +1314,17 @@ export class OnlineMatchRoom {
       roundReadySeats: Array.from(this.roundReadySeats),
       roundEndAutoNextAt: e.phase === 'round_end' ? this.roundEndAutoNextAt : null,
       recentStamp: this.recentStamp ? { ...this.recentStamp } : null,
+      onlineEndVote: this.endVote
+        ? {
+            proposerUserId: this.endVote.proposerUserId,
+            proposerName: this.endVote.proposerName,
+            acceptedUserIds: this.getActiveEndVoters()
+              .map((p) => p.userId!)
+              .filter((uid) => this.endVote!.acceptedUserIds.has(uid)),
+            requiredHumans: Math.max(1, this.getActiveEndVoters().length),
+            expiresAt: this.endVote.expiresAt,
+          }
+        : null,
       onlineSettlement: this.finalSettlementPayload
         ? {
             ratingChanges: this.finalSettlementPayload.ratingChanges,
@@ -1391,9 +1462,17 @@ export class OnlineMatchRoom {
       })),
       startedAt: this.startedAt,
       spectateDelaySec: this.spectateDelaySec,
-      availableAt: this.startedAt + this.spectateDelaySec * 1000,
+      availableAt: this.getSpectateAvailableAt(),
       spectatorCount: this.cb.getSpectatorCount?.(this.matchId) ?? 0,
     };
+  }
+
+  /** Earliest timestamp at which at least the first `round_start` canonical event can be released */
+  getSpectateAvailableAt(): number {
+    const delayMs = this.spectateDelaySec * 1000;
+    const firstRoundStart = this.canonicalEvents.find((ev) => ev.kind === 'round_start');
+    const baseTs = firstRoundStart?.serverTs ?? this.canonicalEvents[0]?.serverTs ?? this.startedAt;
+    return Math.max(this.startedAt + delayMs, baseTs + delayMs);
   }
 
   /** Active (non-disconnected / non-⚡번개맨) human voters eligible for Friend Room end-vote consensus */

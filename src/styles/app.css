@@ -24062,17 +24062,64 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
 .settle-modal > .settle-draw-banner {
   margin: 0 22px 12px;
   padding: 14px 18px;
-  border-radius: 8px;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
   background: #f1f6fc;
   border: 1.5px solid #d4e3f3;
-  border-left: 6px solid #64748b;
+  border-left: 6px solid #182742;
   color: #182742;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.settle-modal > .settle-draw-banner .sdb-main {
+  min-width: 0;
+  flex: 1 1 200px;
 }
 .settle-modal > .settle-draw-banner h3 {
   color: #182742;
 }
 .settle-modal > .settle-draw-banner p {
   color: #5f7494;
+}
+.settle-draw-last-discard {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 14px;
+  background: #ffffff;
+  border: 1.5px solid #c5d6ea;
+  border-left: 4px solid #128afa;
+  box-shadow: 0 3px 0 #c5d6ea;
+  flex-shrink: 0;
+}
+.settle-draw-last-discard .sdld-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: right;
+}
+.settle-draw-last-discard .sdld-tag {
+  font-size: 11px;
+  font-weight: 800;
+  color: #0b63c5;
+  letter-spacing: 0.02em;
+}
+.settle-draw-last-discard .sdld-who {
+  font-size: 12.5px;
+  color: #5f7494;
+  white-space: nowrap;
+}
+.settle-draw-last-discard .sdld-who b {
+  color: #182742;
+  font-weight: 800;
+}
+.settle-draw-last-discard .sdld-tile {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
 }
 .settle-modal > .settle-hand-row {
   margin: 0 20px 12px;

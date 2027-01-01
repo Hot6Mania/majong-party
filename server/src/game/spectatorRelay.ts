@@ -131,10 +131,10 @@ export class SpectatorRelay {
   ): void {
     const delayMs = st.room.spectateDelaySec * 1000;
     const effCutoff = cutoffTs ?? now - delayMs;
-    const availableAt = st.room.startedAt + delayMs;
+    const availableAt = st.room.getSpectateAvailableAt();
 
     if (now < availableAt) {
-      // Strictly enforce delay: zero events sent until 10 minutes have elapsed!
+      // Strictly enforce delay: zero events sent until delay has elapsed!
       if (isInit || Math.floor(now / 1000) % 5 === 0) {
         this.sendToUser(userId, {
           type: 'spectate_waiting',
@@ -157,7 +157,20 @@ export class SpectatorRelay {
     }
 
     if (lastSeq === 0) {
-      if (unlocked.length === 0) return;
+      if (unlocked.length === 0) {
+        // Never leave a newly-subscribed spectator silently frozen on an empty placeholder!
+        if (isInit || Math.floor(now / 1000) % 5 === 0) {
+          this.sendToUser(userId, {
+            type: 'spectate_waiting',
+            matchId: st.room.matchId,
+            availableAt: Math.max(availableAt, now + 2_000),
+            serverNow: now,
+            spectateDelaySec: st.room.spectateDelaySec,
+            spectatorCount: st.subscribers.size,
+          });
+        }
+        return;
+      }
       st.subscribers.set(userId, unlocked[unlocked.length - 1].seq);
       this.sendToUser(userId, {
         type: 'spectate_init',

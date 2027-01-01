@@ -284,7 +284,14 @@ export class RemoteWsMcrSession implements McrGameSession {
         clearInterval(this.resumeRetryTimer);
         this.resumeRetryTimer = null;
       }
-      this.snapshot = wireToTableSnapshot(msg.snapshot, this.client.getState().wsState);
+      const prevEndVote = this.snapshot.onlineEndVote ?? null;
+      const nextSnap = wireToTableSnapshot(msg.snapshot, this.client.getState().wsState);
+      if (msg.snapshot.onlineEndVote === undefined && prevEndVote && nextSnap.phase !== 'match_end') {
+        if (prevEndVote.expiresAt > this.client.getServerNow()) {
+          nextSnap.onlineEndVote = prevEndVote;
+        }
+      }
+      this.snapshot = nextSnap;
       this.recordObservedPublicEvent(this.snapshot);
       if (this.snapshot.phase === 'match_end') {
         diagLog.setOnlineMatchActive(false);
@@ -677,7 +684,7 @@ export class SpectatorWsMcrSession implements McrGameSession {
   private waitTicker: ReturnType<typeof setInterval> | null = null;
   private unsubMsg: (() => void) | null = null;
   private unsubState: (() => void) | null = null;
-  private subscribedOnce = false;
+  private lastWsState: 'connected' | 'reconnecting' | 'disconnected' = 'disconnected';
   private version = 0;
   private disposed = false;
 
@@ -703,13 +710,15 @@ export class SpectatorWsMcrSession implements McrGameSession {
     };
 
     this.unsubMsg = this.client.subscribeMessages((msg) => this.handleServerMessage(msg));
-    if (this.client.getState().wsState === 'connected') {
+    this.lastWsState = this.client.getState().wsState;
+    if (this.lastWsState === 'connected') {
       this.client.sendWs({ type: 'spectate_subscribe', matchId: this.matchId });
     }
     this.unsubState = this.client.subscribeState((st) => {
       if (this.disposed) return;
-      if (st.wsState === 'connected' && !this.subscribedOnce) {
-        this.subscribedOnce = true;
+      const prev = this.lastWsState;
+      this.lastWsState = st.wsState;
+      if (st.wsState === 'connected' && prev !== 'connected') {
         this.client.sendWs({ type: 'spectate_subscribe', matchId: this.matchId });
       }
     });
@@ -757,6 +766,9 @@ export class SpectatorWsMcrSession implements McrGameSession {
       this.onlineMode = msg.mode;
       this.spectateDelaySec = msg.spectateDelaySec;
       this.spectatorCount = msg.spectatorCount;
+      // Reset local replay engine cleanly so reconnect re-subscriptions never duplicate moves!
+      this.engine = null;
+      this.pendingQueue = [];
       // ALWAYS apply through the first `round_start` immediately so the 4-seat board renders right away,
       // and fast-forward historical steps up to the last 4 moves for smooth live catch-up!
       let firstRoundStartIdx = msg.events.findIndex((e) => e.kind === 'round_start');
@@ -851,7 +863,7 @@ export class SpectatorWsMcrSession implements McrGameSession {
   }
 
   private applyBotzoneStepToEngine(engine: McrGameEngine, step: BotzoneStepEvent): void {
-    if (step.type === 'draw' || step.type === 'play' || step.type === 'flower') {
+    if (step.type === 'draw' || step.type === 'play' || step.type === 'flower' || step.type === 'huang') {
       // If a previous discard opened a claim window that everyone skipped, advance out of claim phase cleanly!
       if (engine.phase === 'claim' || engine.phase === 'robbing_kong') {
         this.resolveAllPendingSkips(engine);
