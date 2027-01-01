@@ -184,6 +184,8 @@ export interface McrTableSnapshot {
   spectatorCount?: number;
   turnTimer?: OnlineTurnTimerSnapshot | null;
   roundReadySeats?: number[];
+  /** Server epoch ms when round_end automatically advances to the next round even without all Ready clicks */
+  roundEndAutoNextAt?: number | null;
   recentStamp?: OnlineTableStamp | null;
   onlineSettlement?: {
     ratingChanges: OnlineSeatRatingChange[];

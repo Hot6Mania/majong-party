@@ -2251,11 +2251,19 @@ export class McrTableViewController {
       .join('');
 
     const viewerReady = Boolean(snap.roundReadySeats?.includes(snap.viewerSeat));
+    const autoRemainSec =
+      snap.sessionKind === 'remote_ws' && snap.roundEndAutoNextAt
+        ? Math.max(0, Math.ceil((snap.roundEndAutoNextAt - onlineClient.getServerNow()) / 1000))
+        : null;
+    const autoSecHtml =
+      autoRemainSec !== null
+        ? ` <span id="settle-auto-sec" class="settle-auto-sec">(${autoRemainSec}초)</span>`
+        : '';
     const nextBtnLabel =
       snap.sessionKind === 'remote_ws'
         ? viewerReady
-          ? '타가 준비 대기 중…'
-          : '다음 국 준비 ▶'
+          ? `타가 준비 대기 중${autoSecHtml}`
+          : `다음 국 준비${autoSecHtml} ▶`
         : '다음 국 진행 ▶';
 
     return `
@@ -2861,6 +2869,12 @@ export class McrTableViewController {
       } else {
         pingVal.textContent = '…';
       }
+    }
+
+    const autoSecEl = this.container.querySelector<HTMLElement>('#settle-auto-sec');
+    if (autoSecEl && snap.phase === 'round_end' && snap.roundEndAutoNextAt) {
+      const rem = Math.max(0, Math.ceil((snap.roundEndAutoNextAt - onlineClient.getServerNow()) / 1000));
+      autoSecEl.textContent = `(${rem}초)`;
     }
 
     if (!snap.turnTimer) return;

@@ -92,7 +92,7 @@ export interface OnlineRoomTimingConfig {
   afkTsumogiriMs: number;
   /** Auto-flower replacement delay (ms). Default: 250 */
   autoFlowerMs: number;
-  /** Auto-advance delay on round_end if not all players clicked Ready (ms). Default: 15000 */
+  /** Auto-advance delay on round_end if not all players clicked Ready (ms). Default: 6000 */
   roundEndAutoNextMs: number;
   /** AI thinking delay (ms). Default: 420 */
   aiActionDelayMs: number;
@@ -108,7 +108,7 @@ export const DEFAULT_RANKED_TIMING: OnlineRoomTimingConfig = {
   disconnectSkipMs: 300,
   afkTsumogiriMs: 1_500,
   autoFlowerMs: 250,
-  roundEndAutoNextMs: 15_000,
+  roundEndAutoNextMs: 6_000,
   aiActionDelayMs: 420,
 };
 
@@ -237,6 +237,7 @@ export class OnlineMatchRoom {
   private reconnectGraceTimers = new Map<number, ReturnType<typeof setTimeout>>(); // playerIdx -> timer
   private decisionTimers = new Map<number, ReturnType<typeof setTimeout>>(); // absSeat -> timer
   private roundEndTimer: ReturnType<typeof setTimeout> | null = null;
+  private roundEndAutoNextAt: number | null = null;
   private roundReadySeats = new Set<number>();
 
   private turnStartedAt = Date.now();
@@ -350,7 +351,7 @@ export class OnlineMatchRoom {
         this.reconnectGraceTimers.set(p.playerIdx, graceTimer);
       }
       if (this.engine.phase === 'round_end') {
-        this.scheduleRoundEndAutoAdvance();
+        this.scheduleRoundEndAutoAdvance(false);
       } else {
         this.schedulePendingDecisions();
       }
@@ -617,6 +618,7 @@ export class OnlineMatchRoom {
       clearTimeout(this.roundEndTimer);
       this.roundEndTimer = null;
     }
+    this.roundEndAutoNextAt = null;
     this.roundReadySeats.clear();
     if (this.engine.phase !== 'round_end') return;
 
@@ -687,9 +689,9 @@ export class OnlineMatchRoom {
     }
 
     if (this.engine.phase === 'round_end') {
+      this.scheduleRoundEndAutoAdvance(true);
       this.persistCheckpoint();
       this.broadcastSnapshots();
-      this.scheduleRoundEndAutoAdvance();
       return true;
     }
 
@@ -710,12 +712,13 @@ export class OnlineMatchRoom {
     this.seatDeadlines.clear();
   }
 
-  private scheduleRoundEndAutoAdvance(): void {
+  private scheduleRoundEndAutoAdvance(clearReady = true): void {
     if (this.roundEndTimer) clearTimeout(this.roundEndTimer);
-    this.roundReadySeats.clear();
+    if (clearReady) this.roundReadySeats.clear();
 
     // If zero online humans remain (e.g., all disconnected or testing), advance quickly.
-    // On Hu rounds with live timing, give enough time for all yakus + flower bonus to finish speaking aloud.
+    // On Hu rounds with live timing, leave just enough time for the 3D win slam + yaku callouts,
+    // then auto-advance promptly even if nobody clicks "Next Round".
     const hasOnlineHuman = this.players.some(
       (p) => p.isHuman && this.connStates[p.playerIdx] !== 'disconnected' && this.connStates[p.playerIdx] !== 'afk',
     );
@@ -724,16 +727,18 @@ export class OnlineMatchRoom {
       settle?.kind === 'hu'
         ? (settle.scoreResult?.yakus.length ?? 0) + ((settle.flowerCount ?? 0) > 0 ? 1 : 0)
         : 0;
-    const huVoiceBudgetMs = yakuItems > 0 ? Math.min(48_000, 12_000 + yakuItems * 2_400) : 0;
+    const huAutoBudgetMs = yakuItems > 0 ? Math.min(16_000, 7_500 + yakuItems * 1_100) : 0;
     const effectiveAutoMs =
       this.timing.roundEndAutoNextMs >= 5_000
-        ? Math.max(this.timing.roundEndAutoNextMs, huVoiceBudgetMs)
+        ? Math.max(this.timing.roundEndAutoNextMs, huAutoBudgetMs)
         : this.timing.roundEndAutoNextMs;
     const delayMs = hasOnlineHuman ? effectiveAutoMs : 800;
+    this.roundEndAutoNextAt = Date.now() + delayMs;
 
     this.roundEndTimer = setTimeout(() => {
       void this.enqueue(() => {
         this.roundEndTimer = null;
+        this.roundEndAutoNextAt = null;
         if (this.disposed || this.finished || this.engine.phase !== 'round_end') return;
         this.advanceToNextRound();
       });
@@ -951,6 +956,7 @@ export class OnlineMatchRoom {
       clearTimeout(this.roundEndTimer);
       this.roundEndTimer = null;
     }
+    this.roundEndAutoNextAt = null;
     for (const t of this.reconnectGraceTimers.values()) clearTimeout(t);
     this.reconnectGraceTimers.clear();
 
@@ -1246,6 +1252,7 @@ export class OnlineMatchRoom {
       spectatorCount: this.cb.getSpectatorCount?.(this.matchId) ?? 0,
       turnTimer: this.buildTurnTimerSnapshot(viewerSeat),
       roundReadySeats: Array.from(this.roundReadySeats),
+      roundEndAutoNextAt: e.phase === 'round_end' ? this.roundEndAutoNextAt : null,
       recentStamp: this.recentStamp ? { ...this.recentStamp } : null,
       onlineSettlement: this.finalSettlementPayload
         ? {
@@ -1506,6 +1513,7 @@ export class OnlineMatchRoom {
       clearTimeout(this.roundEndTimer);
       this.roundEndTimer = null;
     }
+    this.roundEndAutoNextAt = null;
     for (const p of this.players) {
       if (p.isHuman && p.userId) {
         this.cb.sendToUser(p.userId, {
@@ -1525,6 +1533,7 @@ export class OnlineMatchRoom {
       clearTimeout(this.roundEndTimer);
       this.roundEndTimer = null;
     }
+    this.roundEndAutoNextAt = null;
     if (this.endVote) {
       clearTimeout(this.endVote.timer);
       this.endVote = null;

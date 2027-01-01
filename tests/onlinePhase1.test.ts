@@ -613,4 +613,73 @@ describe('Phase 1: OnlineMatchRoom (Zero-Leak Masking, Idempotency, 5+20s Bank, 
     expect(room.isFinished()).toBe(true);
     room.dispose();
   });
+
+  it('auto-advances to the next round after roundEndAutoNextMs even when nobody clicks Next Round, and exposes roundEndAutoNextAt', async () => {
+    const players = makeRoomPlayers(4);
+    const snapshots: Array<{ phase: string; roundIndex: number; roundEndAutoNextAt?: number | null }> = [];
+    const room = new OnlineMatchRoom({
+      matchId: 'TEST-ROUND-END-AUTO-NEXT',
+      mode: 'ranked',
+      matchLength: 'east',
+      spectateDelaySec: 420,
+      players,
+      seed: 6789,
+      timing: {
+        timeBaseSec: 5,
+        timeBankSec: 20,
+        autoFlowerMs: 10,
+        roundEndAutoNextMs: 90,
+      },
+      callbacks: {
+        sendToUser: (uid, msg) => {
+          if (uid === players[0].userId && msg.type === 'match_snapshot') {
+            snapshots.push({
+              phase: msg.snapshot.phase,
+              roundIndex: msg.snapshot.roundIndex,
+              roundEndAutoNextAt: msg.snapshot.roundEndAutoNextAt,
+            });
+          }
+        },
+      },
+    });
+
+    // Inject winning Tsumo hand into East (seat 0) so round 0 ends cleanly on Hu
+    const eastSeat = 0;
+    const eastPlayerIdx = room.engine.seatToPlayer[eastSeat];
+    const eastUserId = players[eastPlayerIdx].userId!;
+    const st = room.engine.seats[eastSeat];
+    st.hand = [
+      TileId.M1, TileId.M2, TileId.M3,
+      TileId.M4, TileId.M5, TileId.M6,
+      TileId.M7, TileId.M8, TileId.M9,
+      TileId.P2, TileId.P3, TileId.P4,
+      TileId.S5, TileId.S5,
+    ];
+    st.drawnTile = TileId.S5;
+    st.melds = [];
+    st.flowers = [];
+    (room.engine as any).computeTurnActions(eastSeat);
+
+    room.start();
+    await sleep(20);
+    const huAct = room.engine.pendingActions.get(eastSeat)?.find((a) => a.type === 'hu');
+    expect(huAct).toBeTruthy();
+
+    await room.handlePlayerAction(eastUserId, room.engine.roundIndex, room.getActionSeq(), huAct!);
+    expect(room.engine.phase).toBe('round_end');
+    expect(room.engine.roundIndex).toBe(0);
+
+    // Snapshot emitted on round_end must include a valid future roundEndAutoNextAt timestamp
+    const roundEndSnap = snapshots.find((s) => s.phase === 'round_end' && s.roundIndex === 0);
+    expect(roundEndSnap).toBeTruthy();
+    expect(typeof roundEndSnap?.roundEndAutoNextAt).toBe('number');
+    expect((roundEndSnap?.roundEndAutoNextAt ?? 0) > Date.now() - 50).toBe(true);
+
+    // Nobody clicks handlePlayerNextRound -> wait past roundEndAutoNextMs -> automatically advances to round 1!
+    await sleep(160);
+    expect(room.engine.roundIndex).toBe(1);
+    expect(room.engine.phase).not.toBe('round_end');
+
+    room.dispose();
+  });
 });
