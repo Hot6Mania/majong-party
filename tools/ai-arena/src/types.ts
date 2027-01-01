@@ -83,16 +83,6 @@ export const ARENA_NEURAL_MODELS: readonly ArenaModelSpec[] = [
     color: '#6366f1',
     localFiles: ['mars_transformer_bc.fp16.onnx'],
   },
-  {
-    id: 'mars-transformer-ppo',
-    name: 'Mars Transformer PPO',
-    shortName: 'Mars-PPO',
-    abbr: 'MPO',
-    tier: '고급',
-    engine: 'mars_token',
-    color: '#a855f7',
-    localFiles: ['mars_transformer_ppo.fp16.onnx'],
-  },
 ];
 
 export const ARENA_MODEL_MAP: ReadonlyMap<string, ArenaModelSpec> = new Map(

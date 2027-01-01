@@ -109,6 +109,7 @@ export class NodeOnnxPool {
   private readonly intraThreads: number;
   private readonly ort: OrtModuleLike;
   private readonly sessionsByFile = new Map<string, Promise<OrtSessionLike>>();
+  private readonly marsPlannedDiscard = new Map<string, { tile: number; eventsLen: number }>();
 
   constructor(modelsDir: string, intraThreads = 1) {
     this.modelsDir = modelsDir;
@@ -220,8 +221,22 @@ export class NodeOnnxPool {
     spec: ArenaModelSpec,
     ctx: AiDecisionContext,
   ): Promise<McrLegalAction> {
+    const planKey = `${spec.id}::${ctx.seat}`;
+    if (ctx.phase === 'turn' && ctx.drawnTile === null) {
+      const planned = this.marsPlannedDiscard.get(planKey);
+      this.marsPlannedDiscard.delete(planKey);
+      if (planned && Math.abs(ctx.roundEvents.length - planned.eventsLen) <= 2) {
+        const match = ctx.legalActions.find(
+          (a) => a.type === 'discard' && a.tile === planned.tile,
+        );
+        if (match) return match;
+      }
+    } else if (ctx.phase === 'turn') {
+      this.marsPlannedDiscard.delete(planKey);
+    }
+
     const enc = encodeMarsTokenV2(ctx);
-    const numActions = enc.legalActions.length;
+    const numActions = enc.expandedActions.length;
     if (numActions === 0) return ctx.legalActions[0];
     const session = await this.getSessionForFile(spec.localFiles[0]);
     const feeds: Record<string, OrtTensorLike> = {};
@@ -251,7 +266,16 @@ export class NodeOnnxPool {
         bestIdx = i;
       }
     }
-    return enc.legalActions[bestIdx] ?? ctx.legalActions[0];
+    const chosenExp = enc.expandedActions[bestIdx];
+    if (chosenExp?.followUpDiscardTile !== undefined) {
+      this.marsPlannedDiscard.set(planKey, {
+        tile: chosenExp.followUpDiscardTile,
+        eventsLen: ctx.roundEvents.length,
+      });
+    } else {
+      this.marsPlannedDiscard.delete(planKey);
+    }
+    return chosenExp?.legalAction ?? ctx.legalActions[0];
   }
 
   async chooseAction(modelId: string, ctx: AiDecisionContext): Promise<NodeDecisionResult> {

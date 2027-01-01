@@ -78,11 +78,10 @@ export const CALIBRATED_AI_MODELS: readonly CalibratedAiModelMeta[] = [
   { modelId: 'kdens3-master', shortName: 'KDens3', roomLabel: '최상급 AI · KDens3', tierLabel: '최상급', calibratedRating: 1970, isNeural: true },
   { modelId: 'aug-bc-s0', shortName: 'Aug-BC', roomLabel: '최상급 AI · Aug-BC', tierLabel: '최상급', calibratedRating: 1960, isNeural: true },
   { modelId: 'kdens-s0', shortName: 'KDens-S0', roomLabel: '최상급 AI · KDens-S0', tierLabel: '최상급', calibratedRating: 1950, isNeural: true },
-  // Mid-tier 고급 Neural AIs (16-rd avg 1.60~1.70 MP, -0.8~0.0 pts/rd)
+  // Upper-mid 고급 Neural AIs (joint-claim fixed Mars-BC + Arthals20)
+  { modelId: 'mars-transformer-bc', shortName: 'Mars-BC', roomLabel: '고급 AI · Mars-BC', tierLabel: '고급', calibratedRating: 1780, isNeural: true },
   { modelId: 'arthals-resnet20', shortName: 'Arthals20', roomLabel: '고급 AI · Arthals20', tierLabel: '고급', calibratedRating: 1680, isNeural: true },
-  { modelId: 'mars-transformer-bc', shortName: 'Mars-BC', roomLabel: '고급 AI · Mars-BC', tierLabel: '고급', calibratedRating: 1650, isNeural: true },
-  // Entry 고급 Neural AIs (16-rd avg 0.78~0.90 MP, -6.3~-5.7 pts/rd)
-  { modelId: 'mars-transformer-ppo', shortName: 'Mars-PPO', roomLabel: '고급 AI · Mars-PPO', tierLabel: '고급', calibratedRating: 1450, isNeural: true },
+  // Entry 고급 Neural AI (Friend Room / casual practice ONLY — excluded from Ranked)
   { modelId: 'fieldclone-def', shortName: 'FieldClone', roomLabel: '고급 AI · FieldClone', tierLabel: '고급', calibratedRating: 1420, isNeural: true },
   // Practice heuristic bots (Friend Room ONLY — strictly excluded from Ranked)
   { modelId: 'builtin-aggressive', shortName: '고득점형', roomLabel: '연습 AI · 고득점형', tierLabel: '연습', calibratedRating: 1180, isNeural: false },
@@ -96,6 +95,9 @@ export const CALIBRATED_AI_MAP = new Map<string, CalibratedAiModelMeta>(
 
 export function getCalibratedAiMeta(modelId: string | undefined | null): CalibratedAiModelMeta | null {
   if (!modelId) return null;
+  if (modelId === 'mars-transformer-ppo') {
+    return CALIBRATED_AI_MAP.get('mars-transformer-bc') ?? null;
+  }
   return CALIBRATED_AI_MAP.get(modelId) ?? null;
 }
 
@@ -105,16 +107,17 @@ export function getCalibratedAiRating(modelId: string | undefined | null, fallba
 
 /**
  * Pick distinct tier-matched 고급/최상급 neural AI models for Ranked 2-minute consent AI-fill
- * based on the table's average human rating. Never returns heuristic bots.
+ * based on the table's average human rating. Never returns heuristic bots, retired Mars-PPO,
+ * or entry-level FieldClone so Ranked matches stay genuinely competitive at every tier.
  */
 export function pickRankedAiModelsForRating(avgHumanRating: number, count: number): CalibratedAiModelMeta[] {
   let poolIds: string[];
-  if (avgHumanRating < 1550) {
-    // Bronze ~ lower Silver: approachable neural AIs (1420~1650 R)
-    poolIds = ['fieldclone-def', 'mars-transformer-ppo', 'mars-transformer-bc'];
-  } else if (avgHumanRating < 1800) {
-    // Upper Silver ~ mid Gold: balanced mid-to-high neural AIs (1650~1950 R)
+  if (avgHumanRating < 1600) {
+    // Bronze ~ mid Silver: solid 고급~최상급 neural AIs (1680~1950 R)
     poolIds = ['arthals-resnet20', 'mars-transformer-bc', 'kdens-s0'];
+  } else if (avgHumanRating < 1800) {
+    // Upper Silver ~ mid Gold: strong 고급~최상급 neural AIs (1780~1960 R)
+    poolIds = ['mars-transformer-bc', 'kdens-s0', 'aug-bc-s0'];
   } else {
     // High Gold ~ Platinum+: verified Top-3 최상급 neural AIs (1950~1970 R)
     poolIds = ['aug-bc-s0', 'kdens-s0', 'kdens3-master'];

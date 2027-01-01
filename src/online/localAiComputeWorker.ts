@@ -234,6 +234,7 @@ export class LocalEncryptedAiComputeBridge {
     for (const pref of [
       'kdens-s0',
       DEFAULT_COACH_MODEL_ID,
+      'mars-transformer-bc',
       'arthals-resnet20',
       'kdens3-master',
       'aug-bc-s0',

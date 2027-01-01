@@ -90,7 +90,7 @@ export function openModelDetailModal(
         <p class="mdm-friendly">${esc(entry.friendlyDesc)}</p>
         <div class="mdm-badges">
           <span class="mdm-chip ${isNeural ? 'is-ok' : 'is-warn'}">${isNeural ? '딥러닝 ONNX · 코칭/복기 가능' : entry.engine === 'heuristic' ? '규칙 기반 · 연습 대국 전용' : '외부 파이썬 브리지'}</span>
-          ${entry.id === 'mars-transformer-ppo' ? '<span class="mdm-chip is-accent">EV · 방총률 · 8점 달성률 지원</span>' : ''}
+          ${entry.id === 'mars-transformer-bc' ? '<span class="mdm-chip is-accent">EV · 방총률 · 8점 달성률 지원</span>' : ''}
           <span class="mdm-chip">라이선스: ${esc(entry.license)}</span>
         </div>
       </div>

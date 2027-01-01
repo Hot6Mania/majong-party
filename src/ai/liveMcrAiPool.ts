@@ -93,6 +93,12 @@ function softmax5(arr: Float32Array, offset: number): [number, number, number, n
 
 const DEALIN_MODEL_KEY = '__aux_dealin_pc_v2__';
 
+/** Map retired / deprecated catalog model IDs cleanly to their active replacement. */
+export function normalizeMcrModelId(modelId: string): string {
+  if (modelId === 'mars-transformer-ppo') return 'mars-transformer-bc';
+  return modelId;
+}
+
 export class LiveMcrAiPool implements McrAiDecisionProvider {
   private webBackend: WebWorkerOnnxBackend | null = null;
   private nativeBackend: NativeOnnxBackend | null = null;
@@ -101,6 +107,7 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
   private loadedKeys = new Set<string>();
   private loadingPromises = new Map<string, Promise<string[]>>();
   private customMetaCache = new Map<string, { engine: McrAiEngineKind; vaultKey: string; fileName: string }>();
+  private marsPlannedDiscard = new Map<string, { tile: number; eventsLen: number }>();
   private dealInLoadTried = false;
   private dealInAvailable = false;
 
@@ -129,7 +136,8 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
   }
 
   /** Resolve catalog or custom model files and load into native ORT or Web Worker backend */
-  async ensureModelLoaded(modelId: string): Promise<{ loaded: boolean; engine: McrAiEngineKind; providers: string[] }> {
+  async ensureModelLoaded(rawModelId: string): Promise<{ loaded: boolean; engine: McrAiEngineKind; providers: string[] }> {
+    const modelId = normalizeMcrModelId(rawModelId);
     const cat = MCR_MODEL_MAP.get(modelId);
     if (cat?.engine === 'heuristic') {
       return { loaded: true, engine: 'heuristic', providers: ['ts-heuristic'] };
@@ -265,7 +273,8 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
     };
   }
 
-  async chooseAction(modelId: string, ctx: AiDecisionContext): Promise<AiDecisionOutput> {
+  async chooseAction(rawModelId: string, ctx: AiDecisionContext, allowPlannedFollowUp = true): Promise<AiDecisionOutput> {
+    const modelId = normalizeMcrModelId(rawModelId);
     // Forced single action or Flower/Hu check
     if (ctx.legalActions.length === 1) {
       const act = ctx.legalActions[0];
@@ -343,7 +352,40 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
       }
 
       if (engine === 'mars_token') {
+        const planKey = `${modelId}::${ctx.seat}`;
+        // If Mars just selected a joint (CHI/PON + follow-up discard) on the previous claim step,
+        // execute its exact planned follow-up discard immediately on the post-claim turn.
+        if (allowPlannedFollowUp && ctx.phase === 'turn' && ctx.drawnTile === null) {
+          const planned = this.marsPlannedDiscard.get(planKey);
+          this.marsPlannedDiscard.delete(planKey);
+          if (planned && Math.abs(ctx.roundEvents.length - planned.eventsLen) <= 2) {
+            const match = ctx.legalActions.find(
+              (a) => a.type === 'discard' && a.tile === planned.tile,
+            );
+            if (match) {
+              return {
+                chosen: match,
+                candidates: [{ action: match, label: formatActionLabelKo(match), prob: 1 }],
+                latencyMs: performance.now() - start,
+                engineLabel: modelId,
+              };
+            }
+          }
+        } else if (allowPlannedFollowUp && ctx.phase === 'turn') {
+          this.marsPlannedDiscard.delete(planKey);
+        }
+
         const enc = encodeMarsTokenV2(ctx);
+        const numExpanded = enc.expandedActions.length;
+        if (numExpanded === 0) {
+          const act = ctx.legalActions[0];
+          return {
+            chosen: act,
+            candidates: [{ action: act, label: formatActionLabelKo(act), prob: 1 }],
+            latencyMs: performance.now() - start,
+            engineLabel: modelId,
+          };
+        }
         const res = await backend.inferMarsToken(
           modelId,
           enc.features,
@@ -351,7 +393,7 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
           enc.actions,
           enc.actionMask,
           enc.actionTokenMask,
-          enc.legalActions.length,
+          numExpanded,
         );
         const logits = res.logits;
         const valueArr = res.value ?? null;
@@ -360,35 +402,70 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
         const actOutArr = res.actionOutcome ?? null;
         const actFanArr = res.actionFanLogits ?? null;
 
-        // Compute softmax probabilities & attach per-candidate EV / win / deal-in / 8-fan / fanBuckets
-        const n = enc.legalActions.length;
+        // Track best expanded variant per unique McrLegalAction (1:1 parity with upstream argmax)
+        const numLegal = enc.legalActions.length;
+        const bestExpIdxByLegal = new Int32Array(numLegal).fill(-1);
+        const bestLogitByLegal = new Float32Array(numLegal).fill(-Infinity);
+        let globalBestExpIdx = 0;
+        let globalBestLogit = -Infinity;
+
+        for (let ei = 0; ei < numExpanded; ei++) {
+          const l = logits[ei];
+          if (l > globalBestLogit) {
+            globalBestLogit = l;
+            globalBestExpIdx = ei;
+          }
+          const li = enc.expandedActions[ei].legalActionIndex;
+          if (l > bestLogitByLegal[li]) {
+            bestLogitByLegal[li] = l;
+            bestExpIdxByLegal[li] = ei;
+          }
+        }
+
+        if (allowPlannedFollowUp) {
+          const winningExp = enc.expandedActions[globalBestExpIdx];
+          if (winningExp?.followUpDiscardTile !== undefined) {
+            this.marsPlannedDiscard.set(planKey, {
+              tile: winningExp.followUpDiscardTile,
+              eventsLen: ctx.roundEvents.length,
+            });
+          } else {
+            this.marsPlannedDiscard.delete(planKey);
+          }
+        }
+
+        // Compute softmax over each unique legal action's best variant logit so candidates[0]
+        // always matches exact upstream argmax while keeping clean deduplicated probabilities.
         let maxL = -Infinity;
-        for (let i = 0; i < n; i++) if (logits[i] > maxL) maxL = logits[i];
+        for (let li = 0; li < numLegal; li++) {
+          if (bestLogitByLegal[li] > maxL) maxL = bestLogitByLegal[li];
+        }
         let sumExp = 0;
-        const exps = new Float32Array(n);
-        for (let i = 0; i < n; i++) {
-          exps[i] = Math.exp(Math.max(-60, logits[i] - maxL));
-          sumExp += exps[i];
+        const exps = new Float32Array(numLegal);
+        for (let li = 0; li < numLegal; li++) {
+          exps[li] = Math.exp(Math.max(-60, bestLogitByLegal[li] - maxL));
+          sumExp += exps[li];
         }
 
         const handDealIn: Record<number, number> = {};
-        const candidates: AiCandidateHint[] = enc.legalActions.map((act, i) => {
+        const candidates: AiCandidateHint[] = enc.legalActions.map((act, li) => {
+          const ei = bestExpIdxByLegal[li] >= 0 ? bestExpIdxByLegal[li] : 0;
           const hint: AiCandidateHint = {
             action: act,
             label: formatActionLabelKo(act),
-            prob: sumExp > 0 ? exps[i] / sumExp : 1 / Math.max(1, n),
+            prob: sumExp > 0 ? exps[li] / sumExp : 1 / Math.max(1, numLegal),
           };
-          if (actOutArr && i * 4 + 3 < actOutArr.length) {
-            hint.winProb = sigmoid(actOutArr[i * 4 + 0]);
-            hint.dealInProb = sigmoid(actOutArr[i * 4 + 1]);
-            hint.ev = actOutArr[i * 4 + 2] * 64.0;
-            hint.eightFanProb = sigmoid(actOutArr[i * 4 + 3]);
+          if (actOutArr && ei * 4 + 3 < actOutArr.length) {
+            hint.winProb = sigmoid(actOutArr[ei * 4 + 0]);
+            hint.dealInProb = sigmoid(actOutArr[ei * 4 + 1]);
+            hint.ev = actOutArr[ei * 4 + 2] * 64.0;
+            hint.eightFanProb = sigmoid(actOutArr[ei * 4 + 3]);
             if (act.type === 'discard' && act.tile !== undefined && act.tile < 34) {
               handDealIn[act.tile] = hint.dealInProb;
             }
           }
-          if (actFanArr && i * 5 + 4 < actFanArr.length) {
-            hint.fanBuckets = softmax5(actFanArr, i * 5);
+          if (actFanArr && ei * 5 + 4 < actFanArr.length) {
+            hint.fanBuckets = softmax5(actFanArr, ei * 5);
           }
           return hint;
         });
@@ -408,8 +485,9 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
           stateEval.dealInSource = 'mars_aux';
         }
 
+        const chosen = enc.expandedActions[globalBestExpIdx]?.legalAction ?? candidates[0]?.action ?? ctx.legalActions[0];
         return {
-          chosen: candidates[0]?.action ?? ctx.legalActions[0],
+          chosen,
           candidates,
           stateEval,
           latencyMs: performance.now() - start,
@@ -519,7 +597,7 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
     }
     let out: AiDecisionOutput | null = null;
     if (modelId) {
-      out = await this.chooseAction(modelId, ctx);
+      out = await this.chooseAction(modelId, ctx, false);
     }
     if (wantDealIn && ctx.phase === 'turn') {
       try {
@@ -562,5 +640,6 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
     this.modelProviders.clear();
     this.loadedKeys.clear();
     this.loadingPromises.clear();
+    this.marsPlannedDiscard.clear();
   }
 }

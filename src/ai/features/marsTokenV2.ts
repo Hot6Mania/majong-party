@@ -56,13 +56,14 @@ const EVENT_IDS: Record<string, number> = {
   flower: 9,
 };
 
-// Meld.kind in upstream actions.py uses ActionType directly
+// Meld.kind in upstream actions.py / protocol.py / env.py uses ActionType directly
+// (BUGANG upgrades an existing PENG meld to ActionType.GANG).
 const MELD_KIND_ID: Record<MeldType, number> = {
   chi: MARS_ACTION_TYPE.CHI,
   pon: MARS_ACTION_TYPE.PENG,
   daiminkan: MARS_ACTION_TYPE.GANG,
   ankan: MARS_ACTION_TYPE.GANG,
-  shominkan: MARS_ACTION_TYPE.BUGANG,
+  shominkan: MARS_ACTION_TYPE.GANG,
 };
 
 const ACTION_KIND_MAP: Record<string, number> = {
@@ -107,35 +108,47 @@ function relativeSeat(target: number, observer: number): number {
   return (target - observer + 4) % 4;
 }
 
+export interface MarsExpandedAction {
+  /** Index into `legalActions` */
+  legalActionIndex: number;
+  /** Original McrLegalAction */
+  legalAction: McrLegalAction;
+  /** Planned follow-up discard TileId (0..33) for expanded joint CHI / PON actions */
+  followUpDiscardTile?: number;
+}
+
 export interface MarsTokenV2Encoded {
   features: Float32Array;       // [1, 256, 12]
   featureMask: Float32Array;    // [1, 256]
-  actions: Float32Array;        // [1, A, 4, 12]
+  actions: Float32Array;        // [1, A, 4, 12] where A = expandedActions.length
   actionMask: Float32Array;     // [1, A]
   actionTokenMask: Float32Array;// [1, A, 4]
   legalActions: McrLegalAction[];
+  expandedActions: MarsExpandedAction[];
 }
 
 export function encodeMarsTokenV2(ctx: AiDecisionContext): MarsTokenV2Encoded {
   const observer = ctx.seat;
   const tokens: number[][] = [];
 
+  const isTurn = ctx.phase === 'turn';
+  const isClaim = ctx.phase === 'claim' || ctx.phase === 'robbing_kong';
+  const isRobbing = ctx.phase === 'robbing_kong';
+
   // phase: ack=0, draw=1, discard=2, claim=3, terminal=4
-  const phaseId =
-    ctx.phase === 'turn'
-      ? 2
-      : ctx.phase === 'claim' || ctx.phase === 'robbing_kong'
-        ? 3
-        : 0;
+  const phaseId = isTurn ? 2 : isClaim ? 3 : 0;
+  // flags bit field: bit0=wall_last, bit1=about_kong, bit2=claim_hu_only
   const flags =
     (ctx.wallRemaining === 0 ? 1 : 0) |
-    (ctx.phase === 'robbing_kong' ? 4 : 0);
+    (isRobbing ? 2 | 4 : 0);
 
+  // Upstream env.py & protocol.py clear last_discard on draw/discard phase!
   const lastBz =
-    ctx.lastDiscardedTile !== null && !isFlowerTile(ctx.lastDiscardedTile)
+    isClaim && ctx.lastDiscardedTile !== null && !isFlowerTile(ctx.lastDiscardedTile)
       ? tileIdToBotzoneIdx(ctx.lastDiscardedTile)
       : -1;
-  const curPlayerAbs = ctx.phase === 'turn' ? observer : (ctx.lastDiscarder ?? observer);
+  // Upstream env.py sets current_player = active decision-maker (observer) in both discard and claim phases.
+  const curPlayerAbs = observer;
 
   // 1. Primary Global token
   tokens.push(
@@ -152,8 +165,8 @@ export function encodeMarsTokenV2(ctx: AiDecisionContext): MarsTokenV2Encoded {
   );
 
   // 2. Concealed hand tokens (player=0 -> encoded as 1)
-  const handBz = ctx.hand
-    .filter((t) => !isFlowerTile(t))
+  const handTiles = ctx.hand.filter((t) => !isFlowerTile(t));
+  const handBz = handTiles
     .map((t) => tileIdToBotzoneIdx(t))
     .sort((a, b) => a - b);
   handBz.forEach((bz, order) => {
@@ -258,29 +271,101 @@ export function encodeMarsTokenV2(ctx: AiDecisionContext): MarsTokenV2Encoded {
     for (let j = 0; j < MARS_TOKEN_SIZE; j++) features[base + j] = tok[j];
   }
 
-  // Encode candidate actions [1, A, 4, 12] — exact port of `encode_action_v2`
+  // Encode candidate actions [1, A, 4, 12] — exact port of upstream `strict_legal_actions` + `encode_action_v2`.
+  // CRITICAL: Upstream Mars-Dingdang trains CHI and PENG as joint (claim + follow-up discard) actions
+  // with `extra = (discard_bz + 1) / 34.0` (action_encoder col 7 has 15x larger weight norm than other cols).
   const legal = ctx.legalActions.filter((a) => a.type !== 'flower');
-  const A = Math.max(1, legal.length);
-  const actions = new Float32Array(A * MARS_MAX_ACTION_TOKENS * MARS_TOKEN_SIZE);
-  const actionMask = new Float32Array(A);
-  const actionTokenMask = new Float32Array(A * MARS_MAX_ACTION_TOKENS);
+  interface InternalExpanded extends MarsExpandedAction {
+    kind: number;
+    mainTileBz: number;
+    seqTilesBz: number[];
+    discardBz: number; // -1 if none
+  }
+  const expandedInternal: InternalExpanded[] = [];
 
-  legal.forEach((act, aIdx) => {
-    actionMask[aIdx] = 1;
+  legal.forEach((act, legalActionIndex) => {
     const kind = ACTION_KIND_MAP[act.type] ?? MARS_ACTION_TYPE.PASS;
-    const isHu = kind === MARS_ACTION_TYPE.HU ? 1 : 0;
 
-    let mainTileBz = -1;
-    const seqTilesBz: number[] = [];
+    if (act.type === 'pon' && act.tile !== undefined && !isFlowerTile(act.tile)) {
+      const rem = [...handTiles];
+      let removed = 0;
+      for (let k = rem.length - 1; k >= 0 && removed < 2; k--) {
+        if (rem[k] === act.tile) {
+          rem.splice(k, 1);
+          removed++;
+        }
+      }
+      const uniqueRem = Array.from(new Set(rem)).sort(
+        (a, b) => tileIdToBotzoneIdx(a) - tileIdToBotzoneIdx(b),
+      );
+      const mainTileBz = tileIdToBotzoneIdx(act.tile);
+      if (uniqueRem.length > 0) {
+        for (const dTile of uniqueRem) {
+          expandedInternal.push({
+            legalActionIndex,
+            legalAction: act,
+            followUpDiscardTile: dTile,
+            kind,
+            mainTileBz,
+            seqTilesBz: [mainTileBz],
+            discardBz: tileIdToBotzoneIdx(dTile),
+          });
+        }
+      } else {
+        expandedInternal.push({
+          legalActionIndex,
+          legalAction: act,
+          kind,
+          mainTileBz,
+          seqTilesBz: [mainTileBz],
+          discardBz: -1,
+        });
+      }
+      return;
+    }
 
-    if (act.type === 'chi' && act.consume && act.tile !== undefined) {
-      mainTileBz = tileIdToBotzoneIdx(act.tile);
+    if (act.type === 'chi' && act.consume && act.tile !== undefined && !isFlowerTile(act.tile)) {
+      const rem = [...handTiles];
+      for (const cTile of act.consume) {
+        const idx = rem.indexOf(cTile);
+        if (idx >= 0) rem.splice(idx, 1);
+      }
+      const uniqueRem = Array.from(new Set(rem)).sort(
+        (a, b) => tileIdToBotzoneIdx(a) - tileIdToBotzoneIdx(b),
+      );
+      const mainTileBz = tileIdToBotzoneIdx(act.tile);
       const sortedSeq = [act.tile, act.consume[0], act.consume[1]]
         .filter((t) => !isFlowerTile(t))
         .map((t) => tileIdToBotzoneIdx(t))
         .sort((a, b) => a - b);
-      seqTilesBz.push(...sortedSeq);
-    } else if (
+      if (uniqueRem.length > 0) {
+        for (const dTile of uniqueRem) {
+          expandedInternal.push({
+            legalActionIndex,
+            legalAction: act,
+            followUpDiscardTile: dTile,
+            kind,
+            mainTileBz,
+            seqTilesBz: sortedSeq,
+            discardBz: tileIdToBotzoneIdx(dTile),
+          });
+        }
+      } else {
+        expandedInternal.push({
+          legalActionIndex,
+          legalAction: act,
+          kind,
+          mainTileBz,
+          seqTilesBz: sortedSeq,
+          discardBz: -1,
+        });
+      }
+      return;
+    }
+
+    let mainTileBz = -1;
+    const seqTilesBz: number[] = [];
+    if (
       act.type !== 'hu' &&
       act.type !== 'skip' &&
       act.tile !== undefined &&
@@ -289,14 +374,33 @@ export function encodeMarsTokenV2(ctx: AiDecisionContext): MarsTokenV2Encoded {
       mainTileBz = tileIdToBotzoneIdx(act.tile);
       seqTilesBz.push(mainTileBz);
     }
+    expandedInternal.push({
+      legalActionIndex,
+      legalAction: act,
+      kind,
+      mainTileBz,
+      seqTilesBz,
+      discardBz: -1,
+    });
+  });
 
-    // Token 0: action summary header (discard=-1 -> extra=0.0, flags=1 if HU)
+  const A = Math.max(1, expandedInternal.length);
+  const actions = new Float32Array(A * MARS_MAX_ACTION_TOKENS * MARS_TOKEN_SIZE);
+  const actionMask = new Float32Array(A);
+  const actionTokenMask = new Float32Array(A * MARS_MAX_ACTION_TOKENS);
+
+  expandedInternal.forEach((ea, aIdx) => {
+    actionMask[aIdx] = 1;
+    const isHu = ea.kind === MARS_ACTION_TYPE.HU ? 1 : 0;
+    const extra = (ea.discardBz + 1) / 34.0;
+
+    // Token 0: action summary header (`extra = (discard + 1) / 34.0`, `flags = 1` if HU)
     const tokList: number[][] = [
-      makeToken(TOKEN_ACTION, mainTileBz, -1, kind, 0, isHu, 0, 0),
+      makeToken(TOKEN_ACTION, ea.mainTileBz, -1, ea.kind, 0, isHu, 0, extra),
     ];
     // Tokens 1..3: expanded action tiles (order = 1, 2, 3)
-    for (let k = 0; k < Math.min(3, seqTilesBz.length); k++) {
-      tokList.push(makeToken(TOKEN_ACTION, seqTilesBz[k], -1, kind, k + 1));
+    for (let k = 0; k < Math.min(3, ea.seqTilesBz.length); k++) {
+      tokList.push(makeToken(TOKEN_ACTION, ea.seqTilesBz[k], -1, ea.kind, k + 1));
     }
 
     const tc = Math.min(tokList.length, MARS_MAX_ACTION_TOKENS);
@@ -307,6 +411,12 @@ export function encodeMarsTokenV2(ctx: AiDecisionContext): MarsTokenV2Encoded {
     }
   });
 
+  const expandedActions: MarsExpandedAction[] = expandedInternal.map((ea) => ({
+    legalActionIndex: ea.legalActionIndex,
+    legalAction: ea.legalAction,
+    followUpDiscardTile: ea.followUpDiscardTile,
+  }));
+
   return {
     features,
     featureMask,
@@ -314,5 +424,6 @@ export function encodeMarsTokenV2(ctx: AiDecisionContext): MarsTokenV2Encoded {
     actionMask,
     actionTokenMask,
     legalActions: legal,
+    expandedActions,
   };
 }

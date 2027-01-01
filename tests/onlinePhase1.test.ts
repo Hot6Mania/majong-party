@@ -117,8 +117,12 @@ describe('Phase 1: Rating & Tier Engine (일장전 원칙 · 길이별 차등 ·
     expect(lowPool.every((m) => m.isNeural)).toBe(true);
     expect(midPool.every((m) => m.isNeural)).toBe(true);
     expect(highPool.every((m) => m.isNeural)).toBe(true);
+    expect(lowPool.map((m) => m.modelId)).not.toContain('fieldclone-def');
+    expect(lowPool.map((m) => m.modelId)).not.toContain('mars-transformer-ppo');
+    expect(lowPool.map((m) => m.modelId)).toEqual(['arthals-resnet20', 'mars-transformer-bc', 'kdens-s0']);
     expect(highPool.map((m) => m.modelId)).toEqual(['aug-bc-s0', 'kdens-s0', 'kdens3-master']);
-    expect(getCalibratedAiRating('kdens3-master')).toBeGreaterThan(getCalibratedAiRating('arthals-resnet20'));
+    expect(getCalibratedAiRating('kdens3-master')).toBeGreaterThan(getCalibratedAiRating('mars-transformer-bc'));
+    expect(getCalibratedAiRating('mars-transformer-bc')).toBeGreaterThan(getCalibratedAiRating('arthals-resnet20'));
     expect(getCalibratedAiRating('arthals-resnet20')).toBeGreaterThan(getCalibratedAiRating('fieldclone-def'));
 
     // Same 1600R human finishing 1st against Top-3 최상급 AI vs entry FieldClone AI

@@ -164,9 +164,11 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
                 ? 'normal'
                 : 'slow'
           : DEFAULT_LOBBY_PREFS.aiPace;
-    // Migrate legacy default coach (Mars-PPO) to Aug-BC (추천 ★) unless user explicitly chose a coach
+    // Migrate retired Mars-PPO to Mars-BC (or Aug-BC default coach when not explicitly chosen)
+    const migrateModelId = (id: string): string =>
+      id === 'mars-transformer-ppo' ? 'mars-transformer-bc' : id;
     const rawCoach = parsed.coachModelExplicit
-      ? (parsed.coachModelId ?? DEFAULT_LOBBY_PREFS.coachModelId)
+      ? migrateModelId(parsed.coachModelId ?? DEFAULT_LOBBY_PREFS.coachModelId ?? DEFAULT_COACH_MODEL_ID)
       : DEFAULT_COACH_MODEL_ID;
     const coachModelId =
       rawCoach && isCoachAndReviewAllowedModelId(rawCoach) ? rawCoach : DEFAULT_COACH_MODEL_ID;
@@ -206,7 +208,7 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
       coachModelId,
       oneClickDiscard,
       tableUiLayout,
-      seatModels: parsed.seatModels ?? [...DEFAULT_LOBBY_PREFS.seatModels],
+      seatModels: (parsed.seatModels ?? [...DEFAULT_LOBBY_PREFS.seatModels]).map(migrateModelId) as [string, string, string],
       seatVoices: parsed.seatVoices ?? [...DEFAULT_LOBBY_PREFS.seatVoices],
     };
   } catch {

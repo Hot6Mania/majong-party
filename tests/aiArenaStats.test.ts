@@ -6,11 +6,11 @@ import { buildArenaSummary, computeBootstrapCI, fitPlackettLuceElo } from '../to
 import { ARENA_NEURAL_MODELS, type DuplicateBoardResult, type RoundSeatMetrics } from '../tools/ai-arena/src/types.ts';
 
 describe('Local MCR AI Arena Scheduler & Statistical Engine', () => {
-  const all7 = ARENA_NEURAL_MODELS.map((m) => m.id);
+  const allModels = ARENA_NEURAL_MODELS.map((m) => m.id);
 
-  it('builds balanced Deep 1:3 schedule (4,200 FFA + 5,040 1v3 = 9,240 rounds) with exact seat parity', () => {
+  it('builds balanced Deep 1:3 schedule for active neural models with exact seat parity', () => {
     const tasks = buildArenaSchedule({
-      modelIds: all7,
+      modelIds: allModels,
       preset: 'deep',
       h2hMode: '1v3',
       masterSeed: 20260101,
@@ -19,15 +19,16 @@ describe('Local MCR AI Arena Scheduler & Statistical Engine', () => {
     const ffa = tasks.filter((t) => t.stage === 'ffa');
     const h2h = tasks.filter((t) => t.stage === '1v3');
 
-    expect(ffa.length).toBe(35 * 30); // 1,050 duplicate boards
-    expect(h2h.length).toBe(42 * 30); // 1,260 duplicate boards
+    // C(6,4)=15 combos × 30 = 450 FFA boards; 6×5=30 directed pairs × 30 = 900 1v3 boards
+    expect(ffa.length).toBe(15 * 30);
+    expect(h2h.length).toBe(30 * 30);
 
     const totalRounds = tasks.reduce((s, t) => s + t.rotations.length, 0);
-    expect(totalRounds).toBe(4200 + 5040);
+    expect(totalRounds).toBe((15 * 30 + 30 * 30) * 4);
 
     // Every model must appear identically across all 4 seats (E/S/W/N) in Stage 1 FFA
     const seatCounts = new Map<string, [number, number, number, number]>();
-    for (const id of all7) seatCounts.set(id, [0, 0, 0, 0]);
+    for (const id of allModels) seatCounts.set(id, [0, 0, 0, 0]);
     for (const t of ffa) {
       expect(t.rotations.length).toBe(4);
       for (const rot of t.rotations) {
@@ -36,10 +37,10 @@ describe('Local MCR AI Arena Scheduler & Statistical Engine', () => {
         }
       }
     }
-    for (const id of all7) {
+    for (const id of allModels) {
       const c = seatCounts.get(id)!;
-      // Each model appears in C(6,3)=20 combos × 30 boards = 600 times per seat = 2,400 rounds
-      expect(c).toEqual([600, 600, 600, 600]);
+      // Each model appears in C(5,3)=10 combos × 30 boards = 300 times per seat = 1,200 rounds
+      expect(c).toEqual([300, 300, 300, 300]);
     }
 
     // In Stage 2 1v3, every focal model sits at each of the 4 seats exactly 30 times per opponent
@@ -53,14 +54,14 @@ describe('Local MCR AI Arena Scheduler & Statistical Engine', () => {
         dirSeatCounts.get(key)![focalSeats[0]]++;
       }
     }
-    expect(dirSeatCounts.size).toBe(42);
+    expect(dirSeatCounts.size).toBe(30);
     for (const counts of dirSeatCounts.values()) {
       expect(counts).toEqual([30, 30, 30, 30]);
     }
   });
 
   it('recovers true strength order via Plackett-Luce Elo, Paired Bootstrap CI, 1:3 matrix & Direct Ron', () => {
-    const models = all7.slice(0, 4); // [kdens3, kdens-s0, aug-bc, fieldclone]
+    const models = allModels.slice(0, 4); // [kdens3, kdens-s0, aug-bc, fieldclone]
     const makeSeat = (seat: number, modelId: string, delta: number, rank: number, won: boolean, dealtIn: boolean): RoundSeatMetrics => ({
       seat,
       modelId,

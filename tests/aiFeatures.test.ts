@@ -104,6 +104,23 @@ describe('MCR AI Feature Encoders & Action235 Mappings', () => {
     expect(huEnc.actions[0 * 4 * 12 + 5]).toBe(0);
     expect(huEnc.actions[1 * 4 * 12 + 3]).toBe(7);
     expect(huEnc.actions[1 * 4 * 12 + 5]).toBe(1);
+
+    // Check joint CHI/PON expansion encodes follow-up discard into extra=(discardBz+1)/34
+    const claimEnc = encodeMarsTokenV2({
+      ...ctx,
+      phase: 'claim',
+      hand: [TileId.M1, TileId.M1, TileId.M5, TileId.E, TileId.P9],
+      lastDiscarder: 3,
+      lastDiscardedTile: TileId.M1,
+      legalActions: [{ type: 'skip' }, { type: 'pon', tile: TileId.M1 }],
+    });
+    // 1 skip + 3 unique remaining tiles after removing 2x M1 (M5, E, P9)
+    expect(claimEnc.expandedActions.length).toBe(4);
+    expect(claimEnc.expandedActions[0].legalAction.type).toBe('skip');
+    expect(claimEnc.expandedActions[1].legalAction.type).toBe('pon');
+    expect(claimEnc.expandedActions[1].followUpDiscardTile).toBe(TileId.M5);
+    // extra field (index 7) for discard M5 (bz=4) must be (4+1)/34
+    expect(claimEnc.actions[1 * 4 * 12 + 7]).toBeCloseTo(5 / 34, 5);
   });
 
   it('runs all 3 built-in heuristic personalities and selects legal actions with valid probabilities', () => {
