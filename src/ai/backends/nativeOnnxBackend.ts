@@ -147,6 +147,38 @@ export class NativeOnnxBackend implements McrInferenceBackend {
     return base64ToFloat32(res.logitsB64);
   }
 
+  async inferHzl96(
+    modelKey: string,
+    obs: Float32Array,
+    vec: Float32Array,
+    mask: Float32Array,
+  ): Promise<Float32Array> {
+    const obsB64 = float32ToBase64(obs);
+    const vecB64 = float32ToBase64(vec);
+    const maskB64 = float32ToBase64(mask);
+
+    if (isDesktopNativeApp()) {
+      const logitsB64 = await desktopInvoke<string>('desktop_onnx_infer_hzl96', {
+        modelKey,
+        obsB64,
+        vecB64,
+        maskB64,
+      });
+      return base64ToFloat32(logitsB64);
+    }
+
+    if (typeof window.JakyeonAndroid?.inferHzl96 !== 'function') {
+      throw new Error('NATIVE_HZL96_UNSUPPORTED');
+    }
+    const res = await invokeAndroidCallback<{ logitsB64: string }>(
+      'onnx',
+      (cbId) => window.JakyeonAndroid!.inferHzl96!(cbId, modelKey, obsB64, vecB64, maskB64),
+      undefined,
+      45_000,
+    );
+    return base64ToFloat32(res.logitsB64);
+  }
+
   async inferMarsToken(
     modelKey: string,
     features: Float32Array,

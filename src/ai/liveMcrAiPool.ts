@@ -42,6 +42,8 @@ import { WebWorkerOnnxBackend } from './backends/webWorkerBackend.ts';
 import { formatActionLabelKo, logitsToRankedCandidates } from './features/action235.ts';
 import { encodeArthals60 } from './features/arthals60.ts';
 import { encodeCaiest38 } from './features/caiest38.ts';
+import { encodeHzl96 } from './features/hzl96.ts';
+import { evaluateKdensFoldPolicy } from './features/kdensFold.ts';
 import { encodeMarsTokenV2 } from './features/marsTokenV2.ts';
 import { runHeuristicBot } from './engines/heuristicBot.ts';
 
@@ -108,6 +110,7 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
   private loadingPromises = new Map<string, Promise<string[]>>();
   private customMetaCache = new Map<string, { engine: McrAiEngineKind; vaultKey: string; fileName: string }>();
   private marsPlannedDiscard = new Map<string, { tile: number; eventsLen: number }>();
+  private kdensFoldLatch = new Map<string, { folded: boolean; lastEventsLen: number }>();
   private dealInLoadTried = false;
   private dealInAvailable = false;
 
@@ -204,7 +207,10 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
       }
 
       // Prefer Native ONNX Runtime (DirectML / CoreML / NNAPI / XNNPACK / Multi-thread CPU)
-      if (nativeBe && allOnnx) {
+      // On older Android OTA APKs without native inferHzl96, skip native load for hzl96 -> Web Worker.
+      const nativeSupportsThisEngine =
+        !(cat?.engine === 'hzl96' && nativeBe?.kind === 'android-ort' && typeof window.JakyeonAndroid?.inferHzl96 !== 'function');
+      if (nativeBe && allOnnx && nativeSupportsThisEngine) {
         try {
           const providers = await nativeBe.loadModel(modelId, files);
           this.modelBackends.set(modelId, nativeBe);
@@ -327,7 +333,24 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
       const { engine } = await this.ensureModelLoaded(modelId);
       const backend = this.getBackendForModel(modelId);
 
-      if (engine === 'resfused38') {
+      if (engine === 'resfused38' || engine === 'resfused38_fold') {
+        if (engine === 'resfused38_fold' && allowPlannedFollowUp) {
+          const foldKey = `${modelId}::${ctx.seat}`;
+          const prev = this.kdensFoldLatch.get(foldKey);
+          const curEvents = ctx.roundEvents.length;
+          // Reset fold latch cleanly whenever a new round starts (event sequence resets)
+          const wasFolded = prev && curEvents >= prev.lastEventsLen ? prev.folded : false;
+          const foldRes = evaluateKdensFoldPolicy(ctx, wasFolded);
+          this.kdensFoldLatch.set(foldKey, { folded: foldRes.folded, lastEventsLen: curEvents });
+          if (foldRes.action) {
+            return {
+              chosen: foldRes.action,
+              candidates: [{ action: foldRes.action, label: formatActionLabelKo(foldRes.action), prob: 1 }],
+              latencyMs: performance.now() - start,
+              engineLabel: `${modelId} (철벽 하차)`,
+            };
+          }
+        }
         const enc = encodeCaiest38(ctx);
         const logits = await backend.inferResfused38(modelId, enc.obs, enc.mask);
         const candidates = logitsToRankedCandidates(logits, enc.idxToAction);
@@ -342,6 +365,18 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
       if (engine === 'arthals60') {
         const enc = encodeArthals60(ctx);
         const logits = await backend.inferArthals60(modelId, enc.obs, enc.vec, enc.mask);
+        const candidates = logitsToRankedCandidates(logits, enc.idxToAction);
+        return {
+          chosen: candidates[0]?.action ?? ctx.legalActions[0],
+          candidates,
+          latencyMs: performance.now() - start,
+          engineLabel: modelId,
+        };
+      }
+
+      if (engine === 'hzl96') {
+        const enc = encodeHzl96(ctx);
+        const logits = await backend.inferHzl96(modelId, enc.obs, enc.vec, enc.mask);
         const candidates = logitsToRankedCandidates(logits, enc.idxToAction);
         return {
           chosen: candidates[0]?.action ?? ctx.legalActions[0],
@@ -641,5 +676,6 @@ export class LiveMcrAiPool implements McrAiDecisionProvider {
     this.loadedKeys.clear();
     this.loadingPromises.clear();
     this.marsPlannedDiscard.clear();
+    this.kdensFoldLatch.clear();
   }
 }

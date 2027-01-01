@@ -3,6 +3,8 @@ import { runHeuristicBot } from '../src/ai/engines/heuristicBot.ts';
 import { ARTHALS_OFFSETS, CAIEST_OFFSETS, legalActionTo235 } from '../src/ai/features/action235.ts';
 import { encodeArthals60 } from '../src/ai/features/arthals60.ts';
 import { encodeCaiest38 } from '../src/ai/features/caiest38.ts';
+import { encodeHzl96 } from '../src/ai/features/hzl96.ts';
+import { evaluateKdensFoldPolicy } from '../src/ai/features/kdensFold.ts';
 import { encodeMarsTokenV2 } from '../src/ai/features/marsTokenV2.ts';
 import { McrGameEngine } from '../src/mcr/mcrGame.ts';
 import { TileId } from '../src/mcr/tiles.ts';
@@ -121,6 +123,127 @@ describe('MCR AI Feature Encoders & Action235 Mappings', () => {
     expect(claimEnc.expandedActions[1].followUpDiscardTile).toBe(TileId.M5);
     // extra field (index 7) for discard M5 (bz=4) must be (4+1)/34
     expect(claimEnc.actions[1 * 4 * 12 + 7]).toBeCloseTo(5 / 34, 5);
+
+    // Check HZL96 (96x4x9 + 196-vec + 235 mask) encoder
+    const h96 = encodeHzl96(ctx);
+    expect(h96.obs.length).toBe(96 * 4 * 9);
+    expect(h96.vec.length).toBe(196);
+    expect(h96.mask.length).toBe(235);
+    expect(h96.obs[0 * 36 + 27]).toBe(1); // Seat East
+    expect(h96.obs[1 * 36 + 27]).toBe(1); // Round East
+    expect(h96.obs[59 * 36 + 27]).toBe(1); // Rich Seat East
+    expect(h96.idxToAction.size).toBeGreaterThan(0);
+
+    // Check KDens3 Coherent-Fold latch triggers at >=10 discards + melded threat + high shanten
+    const foldCtx: AiDecisionContext = {
+      ...ctx,
+      phase: 'turn',
+      hand: [
+        TileId.M1, TileId.M4, TileId.M8, TileId.P2, TileId.P6, TileId.P9,
+        TileId.S1, TileId.S5, TileId.S9, TileId.E, TileId.S, TileId.W, TileId.P, TileId.C,
+      ],
+      melds: [
+        [],
+        [
+          { type: 'pon', tiles: [TileId.M2, TileId.M2, TileId.M2], firstTile: TileId.M2, calledTile: TileId.M2, fromSeat: 0 },
+          { type: 'pon', tiles: [TileId.P3, TileId.P3, TileId.P3], firstTile: TileId.P3, calledTile: TileId.P3, fromSeat: 2 },
+        ],
+        [],
+        [],
+      ],
+      rivers: [
+        Array.from({ length: 10 }, () => ({ tile: TileId.M3, tsumogiri: false })),
+        [{ tile: TileId.C, tsumogiri: false }],
+        [],
+        [],
+      ],
+      legalActions: [
+        { type: 'discard', tile: TileId.M4 },
+        { type: 'discard', tile: TileId.C },
+      ],
+    };
+    const foldRes = evaluateKdensFoldPolicy(foldCtx, false);
+    expect(foldRes.folded).toBe(true);
+    // TileId.C is genbutsu against threat seat 1, so it must be chosen over M4
+    expect(foldRes.action?.tile).toBe(TileId.C);
+  });
+
+  it('matches MCR-Masters-Agents feature.py exact parity for melds, LAST, STEP/REST, and tenpai vecs', () => {
+    // Tenpai-ready 14-tile hand: 1m2m3m 4s5s6s 7p8p9p E E E P P (discarding E -> 0-shanten waiting on E/P)
+    const tenpaiHand = [
+      TileId.M1, TileId.M2, TileId.M3,
+      TileId.S4, TileId.S5, TileId.S6,
+      TileId.P7, TileId.P8, TileId.P9,
+      TileId.E, TileId.E, TileId.E,
+      TileId.P, TileId.P,
+    ];
+    const ctx: AiDecisionContext = {
+      seat: 0,
+      roundWind: 0,
+      hand: tenpaiHand,
+      drawnTile: TileId.E,
+      melds: [
+        [{ type: 'ankan', tiles: [TileId.C, TileId.C, TileId.C, TileId.C], firstTile: TileId.C, fromSeat: 0, calledTile: TileId.C }],
+        [{ type: 'pon', tiles: [TileId.M9, TileId.M9, TileId.M9], firstTile: TileId.M9, fromSeat: 0, calledTile: TileId.M9 }],
+        [{ type: 'chi', tiles: [TileId.M4, TileId.M5, TileId.M6], firstTile: TileId.M4, fromSeat: 1, calledTile: TileId.M4 }],
+        [
+          { type: 'daiminkan', tiles: [TileId.N, TileId.N, TileId.N, TileId.N], firstTile: TileId.N, fromSeat: 2, calledTile: TileId.N },
+          { type: 'ankan', tiles: [-1, -1, -1, -1], firstTile: -1, fromSeat: 3, calledTile: -1 },
+        ],
+      ],
+      flowers: [[], [], [], []],
+      rivers: [
+        [{ tile: TileId.S1, tsumogiri: false, claimed: false }],
+        [{ tile: TileId.S2, tsumogiri: false, claimed: false }],
+        [{ tile: TileId.S3, tsumogiri: false, claimed: false }],
+        [{ tile: TileId.S9, tsumogiri: false, claimed: false }], // kamicha (rel=3) last discard
+      ],
+      wallRemaining: 76,
+      visibleCounts: new Array<number>(34).fill(0),
+      lastDiscarder: 2,
+      lastDiscardedTile: TileId.S3, // non-kamicha discard must NOT overwrite LAST
+      phase: 'turn',
+      legalActions: [{ type: 'discard', tile: TileId.E }],
+      roundEvents: [
+        { seq: 0, type: 'draw', seat: 0, tile: TileId.E },
+        { seq: 1, type: 'play', seat: 0, tile: TileId.S1 },
+        { seq: 2, type: 'draw', seat: 1, tile: TileId.S2 },
+        { seq: 3, type: 'play', seat: 1, tile: TileId.S2 },
+        { seq: 4, type: 'draw', seat: 2, tile: TileId.S3 },
+        { seq: 5, type: 'play', seat: 2, tile: TileId.S3 },
+        { seq: 6, type: 'draw', seat: 3, tile: TileId.S9 },
+        { seq: 7, type: 'play', seat: 3, tile: TileId.S9 },
+        { seq: 8, type: 'draw', seat: 0, tile: TileId.E },
+      ],
+    };
+
+    const enc = encodeArthals60(ctx);
+
+    // 1. KE (Pon, rel=1, M9=bz 8): exact value = 3
+    expect(enc.obs[(0 + 1) * 36 + 8]).toBe(3);
+    // 2. SHUN (Chi, rel=2, M4..M6=bz 3..5): exact value = 2 on all 3 tiles
+    expect(enc.obs[(4 + 2) * 36 + 3]).toBe(2);
+    expect(enc.obs[(4 + 2) * 36 + 4]).toBe(2);
+    expect(enc.obs[(4 + 2) * 36 + 5]).toBe(2);
+    // 3. GANG (Daiminkan, rel=3, N=bz 30): exact value = 4
+    expect(enc.obs[(8 + 3) * 36 + 30]).toBe(4);
+    // 4. ANGANG: self (rel=0) stays 0; opponent (rel=3) adds +4 at CONCEALED col 34
+    expect(enc.obs[(12 + 0) * 36 + 33]).toBe(0);
+    expect(enc.obs[(12 + 3) * 36 + 34]).toBe(4);
+    // 5. LAST (ch 20): kamicha (rel=3) S9 (bz 17) = 1, non-kamicha S3 (bz 11) = 0
+    expect(enc.obs[20 * 36 + 17]).toBe(1);
+    expect(enc.obs[20 * 36 + 11]).toBe(0);
+    // 6. STEP = own draw count (2), REST = [19, 20, 20, 20]
+    expect(enc.vec[11]).toBe(2);
+    expect(enc.vec[7]).toBe(19);
+    expect(enc.vec[8]).toBe(20);
+    expect(enc.vec[9]).toBe(20);
+    expect(enc.vec[10]).toBe(20);
+    // 7. Tenpai parity on discarding E (bz 27): SHAN_DIS = 0, SHAN_EXP = 10, HU_PROB = 0
+    const noMeldTenpai = encodeArthals60({ ...ctx, melds: [[], [], [], []] });
+    expect(noMeldTenpai.vec[83 + 27]).toBe(0);
+    expect(noMeldTenpai.vec[48 + 27]).toBe(10);
+    expect(noMeldTenpai.vec[13 + 27]).toBe(0);
   });
 
   it('runs all 3 built-in heuristic personalities and selects legal actions with valid probabilities', () => {

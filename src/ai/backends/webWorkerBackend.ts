@@ -122,6 +122,29 @@ export class WebWorkerOnnxBackend implements McrInferenceBackend {
     return new Float32Array(res.logits as ArrayBuffer);
   }
 
+  async inferHzl96(
+    modelKey: string,
+    obs: Float32Array,
+    vec: Float32Array,
+    mask: Float32Array,
+  ): Promise<Float32Array> {
+    const obsCopy = new Float32Array(obs);
+    const vecCopy = new Float32Array(vec);
+    const maskCopy = new Float32Array(mask);
+    const res = await this.rpc(
+      {
+        kind: 'infer_hzl96',
+        modelKey,
+        obs: obsCopy.buffer,
+        vec: vecCopy.buffer,
+        mask: maskCopy.buffer,
+      },
+      [obsCopy.buffer, vecCopy.buffer, maskCopy.buffer],
+      45_000,
+    );
+    return new Float32Array(res.logits as ArrayBuffer);
+  }
+
   async inferMarsToken(
     modelKey: string,
     features: Float32Array,

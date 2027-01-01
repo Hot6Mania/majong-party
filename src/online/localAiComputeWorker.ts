@@ -232,11 +232,15 @@ export class LocalEncryptedAiComputeBridge {
       return preferredModelId;
     }
     for (const pref of [
+      'hzl-rlv6-m250',
+      'kd10-s8',
+      'rl-league-l7b',
       'kdens-s0',
       DEFAULT_COACH_MODEL_ID,
+      'kdens3-master',
+      'kdens3-fold',
       'mars-transformer-bc',
       'arthals-resnet20',
-      'kdens3-master',
       'aug-bc-s0',
       'fieldclone-def',
     ]) {

@@ -40,6 +40,13 @@ export interface McrInferenceBackend {
     mask: Float32Array,
   ): Promise<Float32Array>;
 
+  inferHzl96(
+    modelKey: string,
+    obs: Float32Array,
+    vec: Float32Array,
+    mask: Float32Array,
+  ): Promise<Float32Array>;
+
   inferMarsToken(
     modelKey: string,
     features: Float32Array,

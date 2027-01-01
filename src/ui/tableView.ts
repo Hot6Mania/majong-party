@@ -3483,12 +3483,16 @@ export class McrTableViewController {
     }
     for (const id of [
       DEFAULT_COACH_MODEL_ID,
+      'hzl-rlv6-m250',
+      'kd10-s8',
+      'rl-league-l7b',
       'kdens-s0',
       'kdens3-master',
+      'kdens3-fold',
+      'mars-transformer-bc',
       'arthals-resnet20',
       'aug-bc-s0',
       'fieldclone-def',
-      'mars-transformer-bc',
     ]) {
       if (readyIds.has(id)) return id;
     }

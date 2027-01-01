@@ -14,7 +14,7 @@ export interface ArenaModelSpec {
   shortName: string;
   abbr: string;
   tier: '최상급' | '고급';
-  engine: 'resfused38' | 'arthals60' | 'mars_token';
+  engine: 'resfused38' | 'resfused38_fold' | 'arthals60' | 'hzl96' | 'mars_token';
   color: string;
   localFiles: string[];
 }

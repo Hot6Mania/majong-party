@@ -471,6 +471,64 @@ impl OnnxEngineCache {
         Ok(logits)
     }
 
+    pub fn infer_hzl96(
+        &self,
+        model_key: &str,
+        obs: &[f32],
+        vec: &[f32],
+        mask: &[f32],
+    ) -> Result<Vec<f32>, String> {
+        if obs.len() != 96 * 4 * 9 || vec.len() != 196 || mask.len() != 235 {
+            return Err("hzl96 입력 텐서 크기가 올바르지 않습니다.".into());
+        }
+        let slots = self.get_slots(model_key)?;
+        let slot = &slots[0];
+        let mut feeds: Vec<(Cow<'_, str>, SessionInputValue<'_>)> = Vec::with_capacity(3);
+        let t0: Value = Tensor::from_array(([1usize, 96, 4, 9], obs.to_vec()))
+            .map_err(|e| format!("텐서 생성 실패: {e}"))?
+            .into();
+        let t1: Value = Tensor::from_array(([1usize, 196], vec.to_vec()))
+            .map_err(|e| format!("벡터 텐서 생성 실패: {e}"))?
+            .into();
+        feeds.push((Cow::Borrowed(slot.input_names[0].as_str()), t0.into()));
+        feeds.push((Cow::Borrowed(slot.input_names[1].as_str()), t1.into()));
+        if slot.input_names.len() >= 3 {
+            let t2: Value = Tensor::from_array(([1usize, 235], mask.to_vec()))
+                .map_err(|e| format!("마스크 텐서 생성 실패: {e}"))?
+                .into();
+            feeds.push((Cow::Borrowed(slot.input_names[2].as_str()), t2.into()));
+        }
+
+        let _dml_guard = if slot.use_dml {
+            Some(DML_EXEC_LOCK.lock().map_err(|_| "DirectML 잠금 오류".to_string())?)
+        } else {
+            None
+        };
+        let mut sess = slot
+            .session
+            .lock()
+            .map_err(|_| "ONNX 세션 잠금 오류".to_string())?;
+        let outputs = sess
+            .run(feeds)
+            .map_err(|e| format!("hzl96 추론 실패: {e}"))?;
+        let out_val = outputs
+            .get(slot.output_names[0].as_str())
+            .ok_or_else(|| "hzl96 출력 누락".to_string())?;
+        let (_, raw) = out_val
+            .try_extract_tensor::<f32>()
+            .map_err(|e| format!("hzl96 출력 추출 실패: {e}"))?;
+        if raw.len() < 235 {
+            return Err("hzl96 출력 길이가 235보다 작습니다.".into());
+        }
+        let mut logits = vec![-1e9_f32; 235];
+        for i in 0..235 {
+            if mask[i] > 0.0 {
+                logits[i] = raw[i];
+            }
+        }
+        Ok(logits)
+    }
+
     pub fn infer_mars_token(
         &self,
         model_key: &str,

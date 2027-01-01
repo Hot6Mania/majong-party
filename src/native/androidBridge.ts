@@ -50,6 +50,13 @@ export interface JakyeonAndroidBridge {
     vecB64: string,
     maskB64: string,
   ): void;
+  inferHzl96?(
+    callbackId: string,
+    modelKey: string,
+    obsB64: string,
+    vecB64: string,
+    maskB64: string,
+  ): void;
   inferMarsToken?(
     callbackId: string,
     modelKey: string,

@@ -1020,6 +1020,24 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun inferHzl96(callbackId: String, modelKey: String, obsB64: String, vecB64: String, maskB64: String) {
+            if (!NativeInput.validCallback(callbackId)) return
+            scope.launch {
+                try {
+                    val logits = OnnxMcrEngine.inferHzl96(
+                        modelKey,
+                        OnnxMcrEngine.decodeF32(obsB64),
+                        OnnxMcrEngine.decodeF32(vecB64),
+                        OnnxMcrEngine.decodeF32(maskB64),
+                    )
+                    emitJsCallback(callbackId, JSONObject().put("ok", true).put("logitsB64", OnnxMcrEngine.encodeF32(logits)))
+                } catch (t: Throwable) {
+                    emitJsCallback(callbackId, JSONObject().put("ok", false).put("error", t.message ?: "추론 실패"))
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun inferMarsToken(
             callbackId: String,
             modelKey: String,

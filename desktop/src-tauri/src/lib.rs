@@ -713,6 +713,26 @@ async fn desktop_onnx_infer_arthals60(
 }
 
 #[tauri::command]
+async fn desktop_onnx_infer_hzl96(
+    engine: State<'_, Arc<OnnxEngineCache>>,
+    model_key: String,
+    obs_b64: String,
+    vec_b64: String,
+    mask_b64: String,
+) -> Result<String, String> {
+    let engine_arc = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let obs = decode_f32_b64(&obs_b64)?;
+        let vec = decode_f32_b64(&vec_b64)?;
+        let mask = decode_f32_b64(&mask_b64)?;
+        let logits = engine_arc.infer_hzl96(&model_key, &obs, &vec, &mask)?;
+        Ok(encode_f32_b64(&logits))
+    })
+    .await
+    .map_err(|_| "ONNX 추론 스레드 오류".to_string())?
+}
+
+#[tauri::command]
 async fn desktop_onnx_infer_mars_token(
     engine: State<'_, Arc<OnnxEngineCache>>,
     model_key: String,
@@ -854,6 +874,7 @@ pub fn run() {
             desktop_onnx_load,
             desktop_onnx_infer_resfused38,
             desktop_onnx_infer_arthals60,
+            desktop_onnx_infer_hzl96,
             desktop_onnx_infer_mars_token,
             desktop_onnx_infer_dealin_pc_v2,
             desktop_onnx_unload,

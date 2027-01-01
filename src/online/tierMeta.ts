@@ -74,8 +74,13 @@ export interface CalibratedAiModelMeta {
  * Shared identically by the authoritative server and frontend lobby UI.
  */
 export const CALIBRATED_AI_MODELS: readonly CalibratedAiModelMeta[] = [
-  // Top-3 최상급 Neural AIs (16-rd avg 2.36~2.46 MP, +3.7~+4.8 pts/rd)
+  // Next-gen 최상급 Neural AIs (verified above Aug-BC in duplicate head-to-head)
+  { modelId: 'hzl-rlv6-m250', shortName: 'HZL-RLV6', roomLabel: '최상급 AI · HZL-RLV6', tierLabel: '최상급', calibratedRating: 2010, isNeural: true },
+  { modelId: 'kd10-s8', shortName: 'KD10', roomLabel: '최상급 AI · KD10', tierLabel: '최상급', calibratedRating: 1995, isNeural: true },
+  { modelId: 'rl-league-l7b', shortName: 'RL-League', roomLabel: '최상급 AI · RL-League', tierLabel: '최상급', calibratedRating: 1985, isNeural: true },
+  // Proven Top-3 최상급 Neural AIs + Coherent-Fold specialist
   { modelId: 'kdens3-master', shortName: 'KDens3', roomLabel: '최상급 AI · KDens3', tierLabel: '최상급', calibratedRating: 1970, isNeural: true },
+  { modelId: 'kdens3-fold', shortName: 'KDens-Fold', roomLabel: '최상급 AI · KDens-Fold', tierLabel: '최상급', calibratedRating: 1965, isNeural: true },
   { modelId: 'aug-bc-s0', shortName: 'Aug-BC', roomLabel: '최상급 AI · Aug-BC', tierLabel: '최상급', calibratedRating: 1960, isNeural: true },
   { modelId: 'kdens-s0', shortName: 'KDens-S0', roomLabel: '최상급 AI · KDens-S0', tierLabel: '최상급', calibratedRating: 1950, isNeural: true },
   // Upper-mid 고급 Neural AIs (joint-claim fixed Mars-BC + Arthals20)
@@ -116,11 +121,14 @@ export function pickRankedAiModelsForRating(avgHumanRating: number, count: numbe
     // Bronze ~ mid Silver: solid 고급~최상급 neural AIs (1680~1950 R)
     poolIds = ['arthals-resnet20', 'mars-transformer-bc', 'kdens-s0'];
   } else if (avgHumanRating < 1800) {
-    // Upper Silver ~ mid Gold: strong 고급~최상급 neural AIs (1780~1960 R)
-    poolIds = ['mars-transformer-bc', 'kdens-s0', 'aug-bc-s0'];
-  } else {
-    // High Gold ~ Platinum+: verified Top-3 최상급 neural AIs (1950~1970 R)
+    // Upper Silver ~ mid Gold: strong 고급~최상급 neural AIs (1780~1985 R)
+    poolIds = ['mars-transformer-bc', 'kdens-s0', 'rl-league-l7b'];
+  } else if (avgHumanRating < 1950) {
+    // High Gold: verified Top-3 최상급 neural AIs (1950~1970 R)
     poolIds = ['aug-bc-s0', 'kdens-s0', 'kdens3-master'];
+  } else {
+    // Gold I+ ~ Platinum+: next-gen strongest RL/KD10/Hybrid champions (1985~2010 R)
+    poolIds = ['hzl-rlv6-m250', 'kd10-s8', 'rl-league-l7b'];
   }
   const pool = poolIds
     .map((id) => CALIBRATED_AI_MAP.get(id))

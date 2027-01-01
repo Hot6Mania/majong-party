@@ -112,6 +112,28 @@ async function runSlotArthals60(
   return logits;
 }
 
+async function runSlotHzl96(
+  slot: LoadedOnnxSlot,
+  obs: Float32Array,
+  vec: Float32Array,
+  mask: Float32Array,
+): Promise<Float32Array> {
+  const feeds: Record<string, ort.Tensor> = {};
+  const inNames = slot.inputNames;
+  feeds[inNames[0]] = new ort.Tensor('float32', obs, [1, 96, 4, 9]);
+  feeds[inNames[1]] = new ort.Tensor('float32', vec, [1, 196]);
+  if (inNames.length >= 3) {
+    feeds[inNames[2]] = new ort.Tensor('float32', mask, [1, 235]);
+  }
+  const res = await slot.session.run(feeds);
+  const raw = res[slot.outputNames[0]].data as Float32Array;
+  const logits = new Float32Array(235);
+  for (let i = 0; i < 235; i++) {
+    logits[i] = mask[i] > 0 ? raw[i] : -1e9;
+  }
+  return logits;
+}
+
 interface MarsMultiHeadOut {
   logits: Float32Array;
   value?: Float32Array;
@@ -238,6 +260,21 @@ self.onmessage = async (ev: MessageEvent) => {
         throw new Error(`Arthals ONNX model not loaded: ${msg.modelKey}`);
       }
       const logits = await runSlotArthals60(
+        slots[0],
+        new Float32Array(msg.obs),
+        new Float32Array(msg.vec),
+        new Float32Array(msg.mask),
+      );
+      self.postMessage({ id, ok: true, logits: logits.buffer }, { transfer: [logits.buffer] });
+      return;
+    }
+
+    if (msg.kind === 'infer_hzl96') {
+      const slots = loadedModels.get(msg.modelKey);
+      if (!slots || slots.length === 0 || slots[0].kind !== 'onnx') {
+        throw new Error(`HZL96 ONNX model not loaded: ${msg.modelKey}`);
+      }
+      const logits = await runSlotHzl96(
         slots[0],
         new Float32Array(msg.obs),
         new Float32Array(msg.vec),

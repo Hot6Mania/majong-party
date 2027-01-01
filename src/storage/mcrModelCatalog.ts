@@ -8,7 +8,9 @@
 export type McrAiEngineKind =
   | 'heuristic'
   | 'resfused38'
+  | 'resfused38_fold'
   | 'arthals60'
+  | 'hzl96'
   | 'mars_token'
   | 'botzone_bridge';
 
@@ -200,6 +202,164 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     license: 'MIT',
     localFiles: [],
     accentColor: '#f97316', // 고득점형: 탠저린 오렌지
+  },
+  {
+    id: 'hzl-rlv6-m250',
+    name: 'HZL RLV6 m250',
+    shortName: 'HZL-RLV6',
+    engine: 'hzl96',
+    tier: '최상급',
+    styleTag: 'Botzone 1위 · SE-FiLM + Transformer RL (신규 최강)',
+    sizeLabel: '93.4 MB',
+    sizeBytes: 93_440_000,
+    friendlyDesc: '2026 북경대·Botzone 1위 기록을 세운 최신 하이브리드 강화학습 AI예요. 20블록 SE-FiLM ResNet과 공간 어텐션(Transformer)을 결합해 복식 실측에서 기존 최강 Aug-BC를 제치고 1위(+3.21점/국 · 화료율 30.2%)를 기록했어요.',
+    techSpec: 'SE-FiLM ResNet20(256ch) + 2L 8H Spatial Attention + RL 잔차 어댑터 · 96×4×9 + 196-vec · 93.4 MB FP16 ONNX',
+    detailedGuide: {
+      strengths: [
+        '작연 복식 검증에서 기존 #1 Aug-BC 및 KD10·KDens3-Fold와 맞대결 종합 1위(+3.21점/국 · 화료율 30.2%)',
+        '96채널 정밀 샹텐/유효패 특징맵 + 196차원 벡터 + 20블록 SE-FiLM ResNet + 2층 8헤드 공간 어텐션의 최신 하이브리드 구조',
+        'SLV3 지도학습 위에 RLV6 강화학습 잔차 어댑터(Residual Policy Scale)를 결합해 공방 판단력이 매우 예리함',
+      ],
+      playstyle: '빠른 화료 속도(30.2%)와 12.8점대 탄탄한 역 구성을 동시에 챙기는 완성형 올라운더 최강자. ResNet과 Transformer의 장점을 모두 갖추고 있습니다.',
+      architecture: '96×4×9 보드맵 + 196차원 샹텐·유효패·상황 벡터 → 20× SE-FiLM Residual Blocks(256ch) → 2× Spatial Self-Attention(8-Head) → Grouped 8-Action Heads + Residual RL Adapter.',
+      bestFor: '현존 최강급 진검승부, 고난도 다중 엔진 교차 복기(ResFused·Transformer와 완전히 다른 제4 아키텍처)',
+      caveats: '약 4,500만 파라미터(93.4 MB FP16) 대형 모델이므로 모바일보다는 PC·데스크톱 또는 고사양 기기에서 가장 쾌적합니다.',
+      sourceUrl: 'https://github.com/hzl-banana/Chinese-Standard-Mahjong',
+      deepSpecs: [
+        { label: '원본 체크포인트', value: 'RLV6_AUX_ORIG_SCOREFIX_m250 (PKU 2026 1위 · Botzone 1위)' },
+        { label: '이중 입력', value: 'obs (1, 96, 4, 9) 샹텐/유효패 포함 보드맵 + vec (1, 196) + mask (1, 235)' },
+        { label: '신경망 백본', value: '20× SE-FiLM ResNet(256ch) + 2× 8-Head Spatial Transformer + Grouped Residual Head' },
+        { label: 'C++ 원작 패리티', value: '원작 C++ 추론기 대비 max_abs_diff 0.000003 · 복식 실측 +3.21점/국 (화료 30.2%)' },
+      ],
+      repoNotes: [
+        '북경대 2026 봄 인공지능기초(董豪 반) 1위 및 Botzone 1위를 기록한 SLV3+RLV6 최종 제출 모델(m250)을 FP16 ONNX로 정밀 변환했습니다.',
+        '원작 C++ 추론 엔진(`rlv6_hybrid_infer_seq_fp16_v1.cpp`)과 수치 오차 3e-6 이내 1:1 패리티를 검증했습니다.',
+      ],
+    },
+    description: '2026 Botzone 1위 하이브리드 강화학습 최강 AI예요. SE-FiLM ResNet과 공간 어텐션을 결합해 기존 최상급을 웃도는 기력을 보여줘요.',
+    sourceRepo: 'hzl-banana/Chinese-Standard-Mahjong',
+    license: 'Open Source',
+    localFiles: ['hzl_rlv6_m250.fp16.onnx'],
+    remoteUrls: ['/api/model-proxy?file=hzl_rlv6_m250.fp16.onnx'],
+    accentColor: '#e11d48', // HZL-RLV6: 루비 크림슨
+  },
+  {
+    id: 'kd10-s8',
+    name: 'KD10-S8 (10교사 증류)',
+    shortName: 'KD10',
+    engine: 'resfused38',
+    tier: '최상급',
+    styleTag: '10-교사 압축 증류 · 12ms 최속 최상급',
+    sizeLabel: '28.7 MB',
+    sizeBytes: 28_730_000,
+    friendlyDesc: '10개 최상위 교사 모델의 기보를 단일 40블록 신경망에 압축 증류한 최속 최상급 AI예요. 28.7 MB 가벼운 용량과 12ms 속도로 복식 실측에서 화료율 29.2% · 방총률 16.7%(+2.49점/국)을 기록했어요.',
+    techSpec: '10-Teacher Knowledge Distillation 128×40 Fused ResNet · 28.7 MB · 12ms 초고속 최상급',
+    detailedGuide: {
+      strengths: [
+        '10개 교사 모델의 정책 분포를 단일 28.7 MB 모델에 응축해 KDens3(3모델) 대비 3배 빠른 추론 속도(12ms)',
+        '복식 실측에서 Aug-BC·KDens3-Fold 상대로 +2.49점/국 · 화료율 29.2% · 방총률 16.7%의 뛰어난 공방 효율',
+        '모바일·웹 WASM에서도 쾌적하게 돌아가는 차세대 단일 최상급 주력 모델',
+      ],
+      playstyle: '빠른 템포와 날카로운 수비 균형(방총 16.7%)을 겸비한 최상급 올라운더. 단일 모델 중 최고 수준의 가성비(용량·속도 대비 기력)를 보여줍니다.',
+      architecture: '10개 증강 교사(Teacher) 앙상블로부터 지식 증류(KD)한 128ch × 40-Block Fused ResNet (38×4×9 입력).',
+      bestFor: '빠른 응답 속도로 최상급 진검승부 · 실시간 AI 코칭 · 모바일 쾌적 대국',
+      sourceUrl: 'https://huggingface.co/Dannibal/ijcai-mahjong-ckpts-2026',
+      deepSpecs: [
+        { label: '원본 체크포인트', value: 'ckpt/kd10/kd10_s8.pkl (10-Teacher Distilled Student)' },
+        { label: '입력 텐서', value: 'obs (1, 38, 4, 9) + mask (1, 235)' },
+        { label: '신경망 백본', value: 'ResFused 128ch × 40 Residual Blocks (28.7 MB FP16 ONNX)' },
+        { label: '복식 검증', value: '화료 29.2% · 방총 16.7% · 국당 +2.49점 · 평균 12.0ms' },
+      ],
+      repoNotes: [
+        'IJCAI-2026 2위 캠페인(`Dannibal/ijcai-mahjong-ckpts-2026`)에서 10개 교사 앙상블을 단일 학생 모델로 증류한 `kd10` 체크포인트입니다.',
+      ],
+    },
+    description: '10개 최상위 교사 모델을 단일 신경망에 압축 증류한 12ms 초고속 최상급 AI예요.',
+    sourceRepo: 'Dannibal/ijcai-mahjong-ckpts-2026',
+    license: 'MIT',
+    localFiles: ['kd10_s8.fp16.onnx'],
+    remoteUrls: ['/api/model-proxy?file=kd10_s8.fp16.onnx'],
+    accentColor: '#d97706', // KD10: 딥 앰버
+  },
+  {
+    id: 'rl-league-l7b',
+    name: 'RL-League L7b',
+    shortName: 'RL-League',
+    engine: 'resfused38',
+    tier: '최상급',
+    styleTag: '6,100만 스텝 RL 리그 · 초저방총 15.6%',
+    sizeLabel: '28.7 MB',
+    sizeBytes: 28_730_000,
+    friendlyDesc: '6,100만 스텝 이상 Suphx 방식 강화학습 리그(GRP + Oracle Critic)로 단련된 진성 RL 최상급 AI예요. 방총률 15.6%의 철벽 수비와 27.3% 화료율로 지도학습 AI를 정면 돌파해요.',
+    techSpec: 'Suphx-Style GRP + Oracle Critic RL League (61.5M steps) · 128×40 ResFused · 방총 15.6% 초저방총',
+    detailedGuide: {
+      strengths: [
+        '6,147만 스텝(1,876 업데이트) 대규모 리그 자기대국 강화학습을 완주한 정통 RL 최상급 정책',
+        '복식 실측에서 Aug-BC 상대로 화료율 27.3% · 방총률 15.6%(초저방총) · 국당 +1.37점 우위',
+        '순수 지도학습(BC)과 달리 실전 득실과 순위 기대값(GRP)을 직접 최적화한 노련한 밀당 기풍',
+      ],
+      playstyle: '불필요한 후로를 줄이고(후로율 48.4%) 위험국면에서 칼같이 방총을 피하는(15.6%) 노련한 실전 강화학습 기풍입니다.',
+      architecture: '38×4×9 보드맵 기반 128ch × 40-Block Fused ResNet 정책망을 Oracle Critic + GRP(Global Reward Prediction) RL 리그로 6,147만 스텝 강화학습.',
+      bestFor: '지도학습 AI와 다른 진짜 강화학습(RL) 기풍 상대, 방총 억제 관점의 교차 복기',
+      sourceUrl: 'https://huggingface.co/Dannibal/ijcai-mahjong-ckpts-2026',
+      deepSpecs: [
+        { label: '원본 체크포인트', value: 'rl_league/L7b_cap15_lowanch/latest.msgpack (61.5M env steps)' },
+        { label: '학습 방식', value: 'Suphx-Style GRP + Oracle Critic Multi-Agent RL League (update 1876)' },
+        { label: '신경망 백본', value: 'ResFused 128ch × 40 Residual Blocks (28.7 MB FP16 ONNX)' },
+        { label: '복식 검증', value: '화료 27.3% · 방총 15.6% · 국당 +1.37점 · 평균 11.4ms' },
+      ],
+      repoNotes: [
+        'Dannibal IJCAI-2026 캠페인의 대표 RL 리그 정책(`L7b_cap15_lowanch`)에서 정책 파라미터(`pparams`)를 정밀 추출해 FP16 ONNX로 변환했습니다.',
+      ],
+    },
+    description: '6,100만 스텝 Suphx 방식 강화학습 리그로 단련된 초저방총(15.6%) 최상급 RL AI예요.',
+    sourceRepo: 'Dannibal/ijcai-mahjong-ckpts-2026',
+    license: 'MIT',
+    localFiles: ['rl_l7b.fp16.onnx'],
+    remoteUrls: ['/api/model-proxy?file=rl_l7b.fp16.onnx'],
+    accentColor: '#059669', // RL-League: 에메랄드 제이드
+  },
+  {
+    id: 'kdens3-fold',
+    name: 'KDens3 철벽수비',
+    shortName: 'KDens-Fold',
+    engine: 'resfused38_fold',
+    tier: '최상급',
+    styleTag: 'KDens3 가중치 공유(추가 0MB) · Coherent-Fold 수비',
+    sizeLabel: '79.5 MB (KDens3 공유)',
+    sizeBytes: 79_694_054,
+    friendlyDesc: 'IJCAI 2위 KDens3 앙상블에 원작 Coherent-Fold 수비 전략을 결합한 철벽 방어형 최상급 AI예요. KDens3가 이미 설치되어 있으면 추가 다운로드(0 MB) 없이 바로 쓸 수 있어요.',
+    techSpec: 'KDens3 3모델 앙상블 + Coherent-Fold 수비 래치(10순+ 2후로 위협/2샹텐↑ 시 현물·자패 안전하차) · 방총 15.6%',
+    detailedGuide: {
+      strengths: [
+        'KDens3 앙상블 파일 3개를 그대로 공유해 추가 저장 공간 0 MB로 즉시 실행 가능',
+        '10순 이후 상대 2후로 이상 위협 시 손패가 멀면(2샹텐 이상) 무리한 추격을 접고 현물·안전패로 완벽 하차(방총률 15.6%)',
+        '화료 가능할 때는 즉시 화료하고, 중반 이전에는 KDens3 본체의 최상급 공격력을 그대로 유지',
+      ],
+      playstyle: '초·중반에는 KDens3 특유의 매끄러운 공방 밸런스로 싸우다가, 후반 불리한 국면에서는 단호하게 수비(오리)로 전환하는 실전형 철벽 수비 기풍입니다.',
+      architecture: 'KDens3 3-Model Softmax Ensemble + Dannibal 공식 배포 전략 `bot_KDENS_fold32` (`fold_policy.py`) 1:1 포팅.',
+      bestFor: '극단적으로 방총을 억제하는 수비형 고수 상대 연습, 후반 오리(하차) 타이밍 학습',
+      sourceUrl: 'https://huggingface.co/Dannibal/ijcai-mahjong-ckpts-2026',
+      deepSpecs: [
+        { label: '원본 전략', value: 'deploy/bot_KDENS_fold32.zip (fold_policy.py + KDens3)' },
+        { label: '하차 조건', value: '자신 버림패 10순 이상 & (상대 2후로↑ & 2샹텐↑ OR 3샹텐↑)' },
+        { label: '안전패 우선순위', value: '전 위협 현물 > 일부 위협 현물 > 3장 이상 보인 자패 > 노출 다수 > 자패/노두패' },
+        { label: '복식 검증', value: '방총률 15.6% 최저권 · 추가 다운로드 0 MB (KDens3 공유)' },
+      ],
+      repoNotes: [
+        'Dannibal의 공식 배포 패키지 `bot_KDENS_fold32.zip`의 Coherent-Fold 수비 알고리즘을 TypeScript로 1:1 포팅해 KDens3 위에 결합했습니다.',
+      ],
+    },
+    description: 'KDens3 앙상블에 후반 Coherent-Fold 하차 전략을 결합한 철벽 수비형 최상급 AI예요 (KDens3 설치 시 추가 0 MB).',
+    sourceRepo: 'Dannibal/ijcai-mahjong-ckpts-2026',
+    license: 'MIT',
+    localFiles: ['kdens_s0.fp16.onnx', 'kdens_s1.fp16.onnx', 'kdens_s2.fp16.onnx'],
+    remoteUrls: [
+      '/api/model-proxy?file=kdens_s0.fp16.onnx',
+      '/api/model-proxy?file=kdens_s1.fp16.onnx',
+      '/api/model-proxy?file=kdens_s2.fp16.onnx',
+    ],
+    accentColor: '#0284c7', // KDens-Fold: 오션 사파이어
   },
   {
     id: 'aug-bc-s0',
@@ -564,6 +724,10 @@ export function isCoachAndReviewAllowedModelId(modelId: string | null | undefine
 export const DEFAULT_COACH_MODEL_ID = 'aug-bc-s0';
 
 const MODEL_ABBR_MAP: Readonly<Record<string, string>> = {
+  'hzl-rlv6-m250': 'HZL',
+  'kd10-s8': 'K10',
+  'rl-league-l7b': 'RLL',
+  'kdens3-fold': 'KDF',
   'kdens3-master': 'KD3',
   'kdens-s0': 'KS0',
   'aug-bc-s0': 'Aug',
@@ -676,5 +840,14 @@ export const TABLE_PRESETS: readonly TablePreset[] = [
     desc: '9,240국 복식 리그 최상위 3강(Aug-BC · KDens-S0 · KDens3)과 진검승부해요',
     techDesc: 'Aug-BC · KDens-S0 · KDens3 앙상블',
     seats: ['aug-bc-s0', 'kdens-s0', 'kdens3-master'],
+  },
+  {
+    id: 'new-champions',
+    name: '신규 최강 RL·증류 도전 탁',
+    tierLabel: '최상급',
+    tierColor: '#e11d48',
+    desc: 'Botzone 1위 HZL-RLV6 · 10교사 증류 KD10 · 6,100만 스텝 RL-League 3대 신규 강자와 겨뤄요',
+    techDesc: 'HZL-RLV6 · KD10 · RL-League',
+    seats: ['hzl-rlv6-m250', 'kd10-s8', 'rl-league-l7b'],
   },
 ];

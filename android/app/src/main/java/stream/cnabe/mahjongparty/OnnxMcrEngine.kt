@@ -207,6 +207,32 @@ object OnnxMcrEngine {
         }
     }
 
+    fun inferHzl96(modelKey: String, obs: FloatArray, vec: FloatArray, mask: FloatArray): FloatArray {
+        require(obs.size == 96 * 4 * 9 && vec.size == 196 && mask.size == 235) { "hzl96 입력 텐서 크기 오류" }
+        val slot = models[modelKey]?.firstOrNull() ?: error("로드되지 않은 모델: $modelKey")
+        val t0 = OnnxTensor.createTensor(env, FloatBuffer.wrap(obs), longArrayOf(1, 96, 4, 9))
+        val t1 = OnnxTensor.createTensor(env, FloatBuffer.wrap(vec), longArrayOf(1, 196))
+        val t2 = if (slot.inputNames.size >= 3) {
+            OnnxTensor.createTensor(env, FloatBuffer.wrap(mask), longArrayOf(1, 235))
+        } else {
+            null
+        }
+        try {
+            val feeds = LinkedHashMap<String, OnnxTensor>(3)
+            feeds[slot.inputNames[0]] = t0
+            feeds[slot.inputNames[1]] = t1
+            if (t2 != null) feeds[slot.inputNames[2]] = t2
+            slot.session.run(feeds).use { res ->
+                val raw = extractFloatArray(res[0] as OnnxTensor)
+                return FloatArray(235) { i -> if (mask[i] > 0f) raw[i] else -1e9f }
+            }
+        } finally {
+            t0.close()
+            t1.close()
+            t2?.close()
+        }
+    }
+
     fun inferMarsToken(
         modelKey: String,
         features: FloatArray,

@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url';
 import { logitsToRankedCandidates } from '../../../src/ai/features/action235.ts';
 import { encodeArthals60 } from '../../../src/ai/features/arthals60.ts';
 import { encodeCaiest38 } from '../../../src/ai/features/caiest38.ts';
+import { encodeHzl96 } from '../../../src/ai/features/hzl96.ts';
+import { evaluateKdensFoldPolicy } from '../../../src/ai/features/kdensFold.ts';
 import { encodeMarsTokenV2 } from '../../../src/ai/features/marsTokenV2.ts';
 import type { McrLegalAction } from '../../../src/mcr/mcrGame.ts';
 import type { AiDecisionContext } from '../../../src/session/types.ts';
@@ -110,6 +112,7 @@ export class NodeOnnxPool {
   private readonly ort: OrtModuleLike;
   private readonly sessionsByFile = new Map<string, Promise<OrtSessionLike>>();
   private readonly marsPlannedDiscard = new Map<string, { tile: number; eventsLen: number }>();
+  private readonly kdensFoldLatch = new Map<string, { folded: boolean; lastEventsLen: number }>();
 
   constructor(modelsDir: string, intraThreads = 1) {
     this.modelsDir = modelsDir;
@@ -217,6 +220,29 @@ export class NodeOnnxPool {
     return candidates[0]?.action ?? ctx.legalActions[0];
   }
 
+  private async runHzl96(
+    spec: ArenaModelSpec,
+    ctx: AiDecisionContext,
+  ): Promise<McrLegalAction> {
+    const enc = encodeHzl96(ctx);
+    const session = await this.getSessionForFile(spec.localFiles[0]);
+    const feeds: Record<string, OrtTensorLike> = {};
+    const inNames = session.inputNames;
+    feeds[inNames[0]] = new this.ort.Tensor('float32', enc.obs, [1, 96, 4, 9]);
+    feeds[inNames[1]] = new this.ort.Tensor('float32', enc.vec, [1, 196]);
+    if (inNames.length >= 3) {
+      feeds[inNames[2]] = new this.ort.Tensor('float32', enc.mask, [1, 235]);
+    }
+    const res = await session.run(feeds);
+    const raw = res[session.outputNames[0]].data;
+    const logits = new Float32Array(235);
+    for (let i = 0; i < 235; i++) {
+      logits[i] = enc.mask[i] > 0 ? Number(raw[i]) : -1e9;
+    }
+    const candidates = logitsToRankedCandidates(logits, enc.idxToAction);
+    return candidates[0]?.action ?? ctx.legalActions[0];
+  }
+
   private async runMarsToken(
     spec: ArenaModelSpec,
     ctx: AiDecisionContext,
@@ -297,10 +323,23 @@ export class NodeOnnxPool {
 
     const t0 = performance.now();
     let chosen: McrLegalAction;
-    if (spec.engine === 'resfused38') {
+    if (spec.engine === 'resfused38' || spec.engine === 'resfused38_fold') {
+      if (spec.engine === 'resfused38_fold') {
+        const foldKey = `${spec.id}::${ctx.seat}`;
+        const prev = this.kdensFoldLatch.get(foldKey);
+        const curEvents = ctx.roundEvents.length;
+        const wasFolded = prev && curEvents >= prev.lastEventsLen ? prev.folded : false;
+        const foldRes = evaluateKdensFoldPolicy(ctx, wasFolded);
+        this.kdensFoldLatch.set(foldKey, { folded: foldRes.folded, lastEventsLen: curEvents });
+        if (foldRes.action) {
+          return { chosen: foldRes.action, inferMs: performance.now() - t0, usedModel: false };
+        }
+      }
       chosen = await this.runResfused38(spec, ctx);
     } else if (spec.engine === 'arthals60') {
       chosen = await this.runArthals60(spec, ctx);
+    } else if (spec.engine === 'hzl96') {
+      chosen = await this.runHzl96(spec, ctx);
     } else {
       chosen = await this.runMarsToken(spec, ctx);
     }
