@@ -572,4 +572,45 @@ describe('Phase 1: OnlineMatchRoom (Zero-Leak Masking, Idempotency, 5+20s Bank, 
     expect(friendDefaultRoom.buildWireSnapshotForSeat(0).allowAiAssist).toBe(false);
     friendDefaultRoom.dispose();
   });
+
+  it('excludes disconnected (⚡ 번개맨) players from Friend Room early-end vote consensus', async () => {
+    const players = makeRoomPlayers(4);
+    let abortedReason: string | null = null;
+    const room = new OnlineMatchRoom({
+      matchId: 'TEST-END-VOTE-NO-BOLT',
+      mode: 'friend',
+      matchLength: 'east',
+      spectateDelaySec: 420,
+      players,
+      seed: 5555,
+      timing: {
+        reconnectGraceMs: 25,
+        disconnectTurnHuMs: 500,
+        disconnectClaimHuMs: 500,
+        disconnectTsumogiriMs: 500,
+        disconnectSkipMs: 500,
+      },
+      callbacks: {
+        sendToUser: () => {},
+        onMatchAborted: (_mid, reason) => {
+          abortedReason = reason;
+        },
+      },
+    });
+    room.start();
+    // Player 3 disconnects and enters ⚡ 번개맨 state
+    await room.handlePlayerConnectionChange(players[3].userId!, false);
+    await sleep(60);
+    expect(room.getConnectionStateByPlayerIdx(3)).toBe('disconnected');
+
+    // Remaining 3 online players vote -> consensus passes 3/3 without needing the disconnected player!
+    await room.handleEndVote(players[0].userId!, 'propose');
+    expect(abortedReason).toBeNull();
+    await room.handleEndVote(players[1].userId!, 'accept');
+    expect(abortedReason).toBeNull();
+    await room.handleEndVote(players[2].userId!, 'accept');
+    expect(abortedReason).toBeTruthy();
+    expect(room.isFinished()).toBe(true);
+    room.dispose();
+  });
 });

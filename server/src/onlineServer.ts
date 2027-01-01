@@ -969,6 +969,9 @@ export class OnlinePartyServer {
         if (activeMid) {
           const room = this.activeMatches.get(activeMid);
           if (room) void room.handlePlayerConnectionChange(res.user.id, true);
+        } else {
+          // If user is seated in a waiting Friend Room, cancel disconnect grace & push fresh room state
+          this.friendRooms.syncUserRoom(res.user.id);
         }
         this.notifyFriendsPresence(res.user.id);
         this.broadcastLobbyStats();
@@ -1004,6 +1007,7 @@ export class OnlinePartyServer {
       }
       this.matchmaker.dequeue(state.userId);
       this.spectators.unsubscribe(state.userId);
+      this.friendRooms.scheduleDisconnectLeave(state.userId, 15_000);
 
       // Trigger ⚡ 번개맨 grace -> disconnect transition if in active match!
       const activeMid = this.userToActiveMatch.get(state.userId);
@@ -2273,6 +2277,7 @@ export class OnlinePartyServer {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     if (this.statsTimer) clearInterval(this.statsTimer);
     this.matchmaker.dispose();
+    this.friendRooms.dispose();
     this.spectators.dispose();
     this.aiRouter.dispose();
     for (const room of this.activeMatches.values()) {

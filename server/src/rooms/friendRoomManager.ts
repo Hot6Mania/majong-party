@@ -43,6 +43,7 @@ interface InternalFriendRoom {
 export class FriendRoomManager {
   private rooms = new Map<string, InternalFriendRoom>();
   private userToRoom = new Map<string, string>();
+  private disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly sendToUser: (userId: string, msg: ServerWsMessage) => void;
   private readonly onStartRoomMatch: (req: FriendRoomStartRequest) => string;
 
@@ -85,6 +86,7 @@ export class FriendRoomManager {
   }
 
   createRoom(host: OnlineUserProfile, input: CreateFriendRoomInput): { ok: true; room: FriendRoomView } | { ok: false; error: string } {
+    this.cancelDisconnectLeave(host.id);
     const existing = this.userToRoom.get(host.id);
     if (existing) this.leaveRoom(host.id);
 
@@ -186,6 +188,7 @@ export class FriendRoomManager {
 
     const prevCode = this.userToRoom.get(user.id);
     if (prevCode && prevCode !== code) this.leaveRoom(user.id);
+    this.cancelDisconnectLeave(user.id);
 
     internal.view.seats[emptyIdx] = {
       slot: emptyIdx,
@@ -205,6 +208,7 @@ export class FriendRoomManager {
   }
 
   leaveRoom(userId: string): void {
+    this.cancelDisconnectLeave(userId);
     const code = this.userToRoom.get(userId);
     if (!code) return;
     this.userToRoom.delete(userId);
@@ -300,7 +304,13 @@ export class FriendRoomManager {
     if (!target || target.kind !== 'human' || !target.userId || target.userId === hostUserId) {
       return { ok: false, error: '내보낼 수 없는 자리예요.' };
     }
-    this.leaveRoom(target.userId);
+    const kickedUid = target.userId;
+    this.leaveRoom(kickedUid);
+    // Explicitly notify the kicked client so their UI leaves the waiting room instead of freezing
+    this.sendToUser(kickedUid, {
+      type: 'friend_room_update',
+      room: { ...this.cloneView(internal.view), status: 'closed' },
+    });
     return { ok: true, room: this.cloneView(internal.view) };
   }
 
@@ -334,10 +344,49 @@ export class FriendRoomManager {
 
     // Clear user-to-room mapping once match is live (players are now tracked by activeMatch)
     for (const u of internal.usersBySlot.values()) {
+      this.cancelDisconnectLeave(u.id);
       this.userToRoom.delete(u.id);
     }
     if (code) this.rooms.delete(code);
     return { ok: true, matchId };
+  }
+
+  /** Schedule automatic leave if a waiting-room user disconnects and does not reconnect within `graceMs` */
+  scheduleDisconnectLeave(userId: string, graceMs = 15_000): void {
+    if (!this.userToRoom.has(userId)) return;
+    this.cancelDisconnectLeave(userId);
+    const t = setTimeout(() => {
+      this.disconnectTimers.delete(userId);
+      this.leaveRoom(userId);
+    }, graceMs);
+    this.disconnectTimers.set(userId, t);
+  }
+
+  cancelDisconnectLeave(userId: string): void {
+    const prev = this.disconnectTimers.get(userId);
+    if (prev) {
+      clearTimeout(prev);
+      this.disconnectTimers.delete(userId);
+    }
+  }
+
+  /** Re-sync a reconnecting user with their current waiting room so stale client UIs never freeze */
+  syncUserRoom(userId: string): void {
+    this.cancelDisconnectLeave(userId);
+    const code = this.userToRoom.get(userId);
+    if (!code) return;
+    const internal = this.rooms.get(code);
+    if (!internal || internal.view.status !== 'waiting') {
+      this.userToRoom.delete(userId);
+      return;
+    }
+    internal.subscribers.add(userId);
+    this.sendToUser(userId, { type: 'friend_room_update', room: this.cloneView(internal.view) });
+  }
+
+  dispose(): void {
+    for (const t of this.disconnectTimers.values()) clearTimeout(t);
+    this.disconnectTimers.clear();
   }
 
   subscribe(userId: string, roomCode: string): void {

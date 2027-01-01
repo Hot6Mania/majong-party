@@ -344,10 +344,7 @@ export class OnlineMatchRoom {
           void this.enqueue(() => {
             if (this.disposed || this.finished) return;
             if (this.connStates[p.playerIdx] !== 'reconnecting') return;
-            this.connStates[p.playerIdx] = 'disconnected';
-            const seat = this.engine.playerToSeat[p.playerIdx];
-            this.broadcastConnState(seat, 'disconnected');
-            this.schedulePendingDecisions();
+            this.enterDisconnectedState(p.playerIdx);
           });
         }, reconnectGraceMs);
         this.reconnectGraceTimers.set(p.playerIdx, graceTimer);
@@ -476,6 +473,11 @@ export class OnlineMatchRoom {
     } else if (this.engine.pendingActions.has(absSeat) && !this.engine.claimResponses.has(absSeat)) {
       this.scheduleSingleSeatDecision(absSeat);
       this.broadcastTimerSync();
+    }
+
+    // Re-evaluate any active Friend Room end vote so disconnected (⚡ 번개맨) players never block consensus!
+    if (this.endVote) {
+      this.reconcileEndVoteState();
     }
   }
 
@@ -1387,7 +1389,43 @@ export class OnlineMatchRoom {
     };
   }
 
-  /** Friend Room (`우인전`) early-end vote among real human players */
+  /** Active (non-disconnected / non-⚡번개맨) human voters eligible for Friend Room end-vote consensus */
+  private getActiveEndVoters(): OnlineRoomPlayerMeta[] {
+    return this.players.filter(
+      (p) => p.isHuman && p.userId && this.connStates[p.playerIdx] !== 'disconnected',
+    );
+  }
+
+  private reconcileEndVoteState(): void {
+    if (!this.endVote || this.finished || this.disposed) return;
+    const realHumans = this.players.filter((p) => p.isHuman && p.userId);
+    const activeVoters = this.getActiveEndVoters();
+    const requiredHumans = Math.max(1, activeVoters.length);
+    const acceptedActive = activeVoters
+      .map((p) => p.userId!)
+      .filter((uid) => this.endVote!.acceptedUserIds.has(uid));
+
+    if (acceptedActive.length >= requiredHumans) {
+      clearTimeout(this.endVote.timer);
+      this.endVote = null;
+      this.abortByVote('접속 중인 모든 플레이어의 동의로 우인전 대국이 종료되었어요.');
+      return;
+    }
+
+    for (const h of realHumans) {
+      this.cb.sendToUser(h.userId!, {
+        type: 'match_end_vote_state',
+        matchId: this.matchId,
+        proposerUserId: this.endVote.proposerUserId,
+        proposerName: this.endVote.proposerName,
+        acceptedUserIds: acceptedActive,
+        requiredHumans,
+        expiresAt: this.endVote.expiresAt,
+      });
+    }
+  }
+
+  /** Friend Room (`우인전`) early-end vote among currently connected human players (excludes ⚡ 번개맨) */
   handleEndVote(userId: string, vote: 'propose' | 'accept' | 'decline'): Promise<void> {
     return this.enqueue(async () => {
       if (this.finished || this.disposed) return;
@@ -1403,7 +1441,8 @@ export class OnlineMatchRoom {
       if (pIdx < 0) return;
       const actor = this.players[pIdx];
       const realHumans = this.players.filter((p) => p.isHuman && p.userId);
-      const requiredHumans = realHumans.length;
+      const activeVoters = this.getActiveEndVoters();
+      const requiredHumans = Math.max(1, activeVoters.length);
 
       if (vote === 'decline') {
         if (!this.endVote) return;
@@ -1420,8 +1459,12 @@ export class OnlineMatchRoom {
         return;
       }
 
-      // Single real player vs AI in friend room -> abort immediately!
+      // Single currently connected real player (others are AI or ⚡ 번개맨 disconnected) -> abort immediately!
       if (requiredHumans <= 1) {
+        if (this.endVote) {
+          clearTimeout(this.endVote.timer);
+          this.endVote = null;
+        }
         this.abortByVote(`${actor.name}님이 우인전 대국을 종료했어요.`);
         return;
       }
@@ -1451,25 +1494,7 @@ export class OnlineMatchRoom {
         this.endVote.acceptedUserIds.add(userId);
       }
 
-      const acceptedArr = Array.from(this.endVote.acceptedUserIds);
-      if (acceptedArr.length >= requiredHumans) {
-        clearTimeout(this.endVote.timer);
-        this.endVote = null;
-        this.abortByVote('모든 플레이어의 동의로 우인전 대국이 종료되었어요.');
-        return;
-      }
-
-      for (const h of realHumans) {
-        this.cb.sendToUser(h.userId!, {
-          type: 'match_end_vote_state',
-          matchId: this.matchId,
-          proposerUserId: this.endVote.proposerUserId,
-          proposerName: this.endVote.proposerName,
-          acceptedUserIds: acceptedArr,
-          requiredHumans,
-          expiresAt: this.endVote.expiresAt,
-        });
-      }
+      this.reconcileEndVoteState();
     });
   }
 

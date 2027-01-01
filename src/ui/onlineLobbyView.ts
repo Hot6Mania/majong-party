@@ -585,11 +585,28 @@ export class OnlineLobbyController {
     }
 
     if (msg.type === 'friend_room_update') {
+      const meId = onlineClient.getState().user?.id;
+      const stillSeated = Boolean(
+        meId &&
+          msg.room.status !== 'closed' &&
+          msg.room.seats.some((s) => s.kind === 'human' && s.userId === meId),
+      );
+      if (!stillSeated) {
+        this.currentFriendRoom = null;
+        document.getElementById('ol-fr-invite-modal')?.remove();
+        if (this.scene === 'friend_room') {
+          this.scene = 'home';
+          this.render();
+        }
+        return;
+      }
       const sameSceneAndRoom =
         this.scene === 'friend_room' &&
         JSON.stringify(this.currentFriendRoom) === JSON.stringify(msg.room);
       this.currentFriendRoom = msg.room;
-      this.scene = 'friend_room';
+      if (this.scene === 'friend_room' || this.scene === 'friend_hub' || this.scene === 'home') {
+        this.scene = 'friend_room';
+      }
       if (!sameSceneAndRoom) this.render();
       return;
     }
@@ -1689,7 +1706,7 @@ export class OnlineLobbyController {
                     : `<button type="button" class="mp-btn mp-btn-primary mp-btn-xl ofr-start-btn" id="ol-fr-ready">${mySeat?.ready ? '준비 취소' : '준비 완료'}</button>`
                 }
                 <div class="ofr-sub-actions">
-                  <button type="button" class="mp-btn" data-go-scene="friends">${renderRippleIcon('friends', 15)} 친구 초대</button>
+                  <button type="button" class="mp-btn" id="ol-fr-open-invite">${renderRippleIcon('friends', 15)} 친구 초대</button>
                   <button type="button" class="mp-btn" id="ol-fr-leave">방 나가기</button>
                 </div>
               </div>
@@ -1717,7 +1734,10 @@ export class OnlineLobbyController {
       return `
         <div class="ol-scene-card">
           <div class="ol-scene-title-row">
-            <h3>${renderRippleIcon('friends', 18)} 친구 목록</h3>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h3>${renderRippleIcon('friends', 18)} 친구 목록</h3>
+              ${this.currentFriendRoom ? `<button type="button" class="mp-btn mp-btn-primary mp-btn-xs" data-go-scene="friend_room">← 우인전 방으로</button>` : ''}
+            </div>
             <span class="mp-sub of-my-code-row">내 친구 코드 <button type="button" class="mp-friend-code-chip" data-copy-friend-code="${esc(user.friendCode)}" title="클릭해 친구 코드 복사"><span>${esc(user.friendCode)}</span>${renderRippleIcon('copy', 12)}</button></span>
           </div>
           <div class="of-add-row" style="margin-bottom:12px">
@@ -2867,6 +2887,9 @@ export class OnlineLobbyController {
         this.showToast(`방 코드: ${this.currentFriendRoom.roomCode}`);
       }
     });
+    this.container.querySelector('#ol-fr-open-invite')?.addEventListener('click', () => {
+      void this.openFriendRoomInviteModal();
+    });
     this.container.querySelector('#ol-fr-leave')?.addEventListener('click', async () => {
       if (this.currentFriendRoom) {
         onlineClient.sendWs({ type: 'friend_room_unsubscribe', roomCode: this.currentFriendRoom.roomCode });
@@ -3288,7 +3311,134 @@ export class OnlineLobbyController {
     });
   }
 
+  /** Quick overlay invite modal right over the Friend Room so inviting & closing takes 1 click */
+  private async openFriendRoomInviteModal(): Promise<void> {
+    const rm = this.currentFriendRoom;
+    if (!rm) return;
+    await this.refreshFriendsData();
+    const latestRoom = this.currentFriendRoom;
+    if (!latestRoom) return;
+
+    document.getElementById('ol-fr-invite-modal')?.remove();
+    const seatedIds = new Set(
+      latestRoom.seats.filter((s) => s.kind === 'human' && s.userId).map((s) => s.userId!),
+    );
+    const accepted = this.friendsList
+      .filter((f) => f.status === 'accepted' && !seatedIds.has(f.userId))
+      .sort((a, b) => Number(a.presence === 'offline') - Number(b.presence === 'offline'));
+
+    const overlay = document.createElement('div');
+    overlay.id = 'ol-fr-invite-modal';
+    overlay.className = 'mp-modal-overlay';
+    overlay.style.zIndex = '1300';
+
+    const close = () => {
+      window.removeEventListener('keydown', onEsc);
+      overlay.remove();
+    };
+    const onEsc = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') close();
+    };
+    window.addEventListener('keydown', onEsc);
+
+    const presLabel = (p: string) =>
+      p === 'in_match'
+        ? '대국 중'
+        : p === 'queue'
+          ? '매칭 중'
+          : p === 'friend_room'
+            ? '우인전 대기'
+            : p === 'lobby'
+              ? '온라인'
+              : '오프라인';
+
+    overlay.innerHTML = `
+      <div class="mp-modal mui-modal ol-fr-inv-modal is-modern-ui" role="dialog" aria-modal="true" aria-label="우인전 친구 초대">
+        <div class="mui-modal-head">
+          <h2>${renderRippleIcon('friends', 17)} 우인전 친구 초대</h2>
+          <button type="button" class="mui-close-btn" data-close-inv="1" aria-label="닫기"><span>✕</span></button>
+        </div>
+        <div class="mp-modal-body">
+          <div class="ofim-sub-bar">
+            <span>방 코드 <code>${esc(latestRoom.roomCode)}</code></span>
+            <small>초대 후 배경·✕·닫기를 눌러 바로 방으로 돌아가요</small>
+          </div>
+          ${
+            accepted.length === 0
+              ? '<div class="mp-empty-box">초대할 수 있는 등록 친구가 없어요.<br/><small>아래 코드 복사나 초대 링크로 바로 초대해 보세요.</small></div>'
+              : `<div class="ofim-list">${accepted
+                  .map((f) => {
+                    const isOff = f.presence === 'offline';
+                    return `<div class="ofim-row ${isOff ? 'is-offline' : ''}">
+                      <div class="ofim-row-left">
+                        <img src="${esc(resolveProfileIconUrl(f.avatarIconId, f.avatarVoiceId))}" alt="" draggable="false" />
+                        <div class="ofim-row-info">
+                          <strong>${esc(f.nickname)}</strong>
+                          <small>${esc(presLabel(f.presence))} · ${getTierByCode(f.tierCode).shortKo} ${f.rating}R</small>
+                        </div>
+                      </div>
+                      <button type="button" class="mp-btn mp-btn-primary mp-btn-xs" data-inv-peer="${esc(f.userId)}" ${isOff ? 'disabled' : ''}>${isOff ? '오프라인' : '초대'}</button>
+                    </div>`;
+                  })
+                  .join('')}</div>`
+          }
+          <div class="ofim-foot">
+            <div class="ofim-foot-left">
+              <button type="button" class="mp-btn mp-btn-xs" id="ofim-copy-code">${renderRippleIcon('copy', 12)} 코드 복사</button>
+              <button type="button" class="mp-btn mp-btn-xs" id="ofim-copy-link">${renderRippleIcon('copy', 12)} 링크 복사</button>
+            </div>
+            <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-close-inv="1">닫기 (방으로 돌아가기)</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    overlay.addEventListener('click', (ev) => {
+      if (ev.target === overlay) close();
+    });
+    overlay.querySelectorAll<HTMLButtonElement>('[data-close-inv]').forEach((b) => {
+      b.addEventListener('click', close);
+    });
+    overlay.querySelectorAll<HTMLButtonElement>('[data-inv-peer]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const peerId = b.dataset.invPeer!;
+        b.disabled = true;
+        b.textContent = '전송 중…';
+        const r = await onlineClient.inviteFriendToRoom(peerId, latestRoom.roomCode);
+        if (r.ok) {
+          b.textContent = '초대됨 ✓';
+          b.classList.remove('mp-btn-primary');
+          this.showToast('우인전 초대를 보냈어요.');
+        } else {
+          b.disabled = false;
+          b.textContent = '초대';
+          this.showToast(r.error || '초대 실패');
+        }
+      });
+    });
+    overlay.querySelector('#ofim-copy-code')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(latestRoom.roomCode);
+        this.showToast(`방 코드 복사됨: ${latestRoom.roomCode}`);
+      } catch {
+        this.showToast(`방 코드: ${latestRoom.roomCode}`);
+      }
+    });
+    overlay.querySelector('#ofim-copy-link')?.addEventListener('click', async () => {
+      const url = `${window.location.origin}/online/room/${latestRoom.roomCode}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        this.showToast(`초대 링크 복사됨 · 코드 ${latestRoom.roomCode}`);
+      } catch {
+        this.showToast(`방 코드: ${latestRoom.roomCode}`);
+      }
+    });
+
+    document.body.appendChild(overlay);
+  }
+
   dispose(): void {
+    document.getElementById('ol-fr-invite-modal')?.remove();
     this.unsubState?.();
     this.unsubMsg?.();
     if (this.onNativeDiscordAuth) {
