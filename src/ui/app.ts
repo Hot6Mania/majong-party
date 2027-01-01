@@ -124,6 +124,38 @@ export class MahjongPartyApp {
     this.root = root;
     onlineClient.ensureNativeAuthBridge();
     this.aiComputeBridge.start();
+    window.addEventListener('mp-session-kicked', (ev: Event) => {
+      const detail = (ev as CustomEvent<{ reason?: string }>).detail;
+      const reason =
+        detail?.reason || '다른 기기 또는 새 창에서 로그인되어 온라인 접속이 종료되었습니다.';
+      const inOnlineMatch = this.activeSession?.kind === 'remote_ws';
+      const inOnlineArea =
+        this.activeTab === 'online' ||
+        inOnlineMatch ||
+        (this.activeTab === 'paipu' && this.paipuReturnTab === 'online');
+
+      // Remove any open online popups/modals so nothing lingers over the AI lobby
+      document.querySelectorAll('.mp-modal-overlay').forEach((el) => el.remove());
+
+      if (inOnlineMatch) {
+        this.closeActiveMatch({ keepCheckpoint: false });
+      }
+      if (this.activeOnlineLobbyCtrl) {
+        this.activeOnlineLobbyCtrl.dispose();
+        this.activeOnlineLobbyCtrl = null;
+      }
+      if (this.activeTab === 'paipu' && this.paipuReturnTab === 'online' && this.activePaipuCtrl) {
+        this.activePaipuCtrl.dispose();
+        this.activePaipuCtrl = null;
+      }
+
+      if (inOnlineArea) {
+        this.switchTab('play', { historyMode: 'replace' });
+        showNativeToast(`${reason} AI 대국 화면으로 이동했어요.`, 5200);
+      } else {
+        showNativeToast(reason, 4200);
+      }
+    });
     installAutoCloudSyncListeners();
     initPwaPullToRefresh();
     this.darkTheme = applyThemePref(getThemePref(), true) === 'dark';

@@ -341,6 +341,7 @@ export class OnlineLobbyController {
     this.discordEnabled = providers.discordEnabled;
     this.rankedReadiness = readiness;
 
+    onlineClient.reloadTokenFromStorage();
     if (onlineClient.getToken()) {
       const me = await onlineClient.refreshMe();
       if (me) {

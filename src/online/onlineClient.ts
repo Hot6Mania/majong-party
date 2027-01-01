@@ -124,6 +124,18 @@ export class OnlineClient {
     return this.token;
   }
 
+  /** Re-sync in-memory token from localStorage when explicitly re-entering Online Lobby. */
+  reloadTokenFromStorage(): string | null {
+    if (this.token) return this.token;
+    try {
+      const stored = localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (stored) this.token = stored;
+    } catch {
+      // ignore
+    }
+    return this.token;
+  }
+
   setToken(token: string | null): void {
     this.token = token;
     try {
@@ -176,9 +188,55 @@ export class OnlineClient {
         : Math.round(this.state.clockOffsetMs * 0.7 + sample * 0.3);
   }
 
+  private kickedBySessionReplace = false;
+
+  private handleSessionKicked(reason: string, revokeLocalToken: boolean): void {
+    if (this.kickedBySessionReplace) return;
+    this.kickedBySessionReplace = true;
+    this.shouldMaintainConnection = false;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+    const oldWs = this.ws;
+    this.ws = null;
+    if (oldWs) {
+      try {
+        oldWs.close(1000, 'Session kicked');
+      } catch {
+        // ignore
+      }
+    }
+    if (revokeLocalToken) {
+      this.setToken(null);
+    } else {
+      // Same-browser second tab took over: keep localStorage token intact for the new tab,
+      // while disconnecting & logging out THIS tab in-memory!
+      this.token = null;
+    }
+    this.state.user = null;
+    this.state.connected = false;
+    this.state.pingMs = null;
+    this.state.wsState = 'disconnected';
+    this.emitState();
+    diagLog.warn('online:session_kicked', `revokeLocal=${revokeLocalToken} reason=${reason}`);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('mp-session-kicked', {
+          detail: { reason, revokeLocalToken },
+        }),
+      );
+    }
+  }
+
   /** Establish persistent auto-reconnecting WebSocket connection */
   connect(): void {
     if (!this.token) return;
+    this.kickedBySessionReplace = false;
     this.shouldMaintainConnection = true;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
@@ -265,13 +323,30 @@ export class OnlineClient {
           this.sendWs({ type: 'ping', clientTs: Date.now() });
           diagLog.info('online:ws_auth', `user=${msg.user.nickname}#${msg.user.nicknameTag} rating=${msg.user.rating}R`);
           this.emitState();
+        } else if (msg.type === 'session_kicked') {
+          this.handleSessionKicked(
+            msg.reason || '다른 기기 또는 새 창에서 로그인되어 온라인 접속이 종료되었습니다.',
+            msg.revokeLocalToken !== false,
+          );
+          return;
         } else if (msg.type === 'auth_error') {
+          const hadLiveSession = Boolean(this.state.user || this.state.connected);
           this.shouldMaintainConnection = false;
           this.setToken(null);
           this.state.user = null;
           this.state.connected = false;
           this.state.wsState = 'disconnected';
           this.emitState();
+          if (hadLiveSession && typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('mp-session-kicked', {
+                detail: {
+                  reason: msg.error || '다른 기기에서 로그인되었거나 세션이 만료되어 접속이 종료되었습니다.',
+                  revokeLocalToken: true,
+                },
+              }),
+            );
+          }
         } else if (msg.type === 'lobby_stats') {
           this.state.onlineCount = msg.onlineCount;
           this.state.playingCount = msg.playingCount;
@@ -301,6 +376,14 @@ export class OnlineClient {
           clearInterval(this.pingTimer);
           this.pingTimer = null;
         }
+        if (ev.code === 4009) {
+          this.handleSessionKicked(
+            '다른 기기 또는 새 창에서 로그인되어 온라인 접속이 종료되었습니다.',
+            false,
+          );
+          return;
+        }
+        if (this.kickedBySessionReplace) return;
         diagLog.warn('online:ws_close', `code=${ev.code} reconnect=${this.shouldMaintainConnection}`);
         this.state.connected = false;
         this.state.pingMs = null;
@@ -356,7 +439,21 @@ export class OnlineClient {
 
   async checkServerHealth(): Promise<{ ok: boolean; onlineCount?: number; activeMatchCount?: number; season?: { id: string; fullLabelKo: string } }> {
     try {
-      return await this.apiRequest('/api/health', { auth: false });
+      const res = await this.apiRequest<{
+        ok: boolean;
+        onlineCount?: number;
+        activeMatchCount?: number;
+        season?: { id: string; fullLabelKo: string };
+      }>('/api/health', { auth: false });
+      if (res.ok && !this.state.connected) {
+        let changed = false;
+        if (typeof res.onlineCount === 'number' && res.onlineCount !== this.state.onlineCount) {
+          this.state.onlineCount = res.onlineCount;
+          changed = true;
+        }
+        if (changed) this.emitState();
+      }
+      return res;
     } catch {
       return { ok: false };
     }

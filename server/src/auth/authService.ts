@@ -139,10 +139,13 @@ export class AuthService {
     return String(Date.now() % 10000).padStart(4, '0');
   }
 
-  private issueSessionToken(userId: string, deviceLabel = 'web'): string {
+  private issueSessionToken(userId: string, deviceLabel = 'web', replaceExisting = false): string {
     const rawToken = `mp_${randomBytes(32).toString('base64url')}`;
     const tokenHash = sha256Hex(rawToken);
     const now = Date.now();
+    if (replaceExisting) {
+      this.store.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    }
     this.store.db
       .prepare('INSERT INTO sessions (token_hash, user_id, device_label, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(tokenHash, userId, deviceLabel.slice(0, 64), now + SESSION_TTL_MS, now);
@@ -325,7 +328,7 @@ export class AuthService {
     if (row.account_status === 'banned') {
       return { ok: false, error: '운영 정책 위반으로 이용이 제한된 계정입니다.' };
     }
-    const token = this.issueSessionToken(row.id, params.deviceLabel);
+    const token = this.issueSessionToken(row.id, params.deviceLabel, true);
     return { ok: true, token, user: this.rowToProfile(row) };
   }
 
@@ -347,7 +350,7 @@ export class AuthService {
       }
       const user = this.getProfileById(existing.user_id);
       if (!user) return { ok: false, error: '계정을 찾을 수 없습니다.' };
-      const token = this.issueSessionToken(existing.user_id, params.deviceLabel);
+      const token = this.issueSessionToken(existing.user_id, params.deviceLabel, !params.linkToUserId);
       return { ok: true, token, user };
     }
 

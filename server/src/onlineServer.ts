@@ -106,6 +106,7 @@ interface AuthedSocketState {
   ws: ManagedWsSocket;
   userId: string | null;
   authTimer: ReturnType<typeof setTimeout> | null;
+  kicked?: boolean;
 }
 
 export class OnlinePartyServer {
@@ -150,7 +151,7 @@ export class OnlinePartyServer {
   >();
 
   private socketsById = new Map<string, AuthedSocketState>();
-  /** Multi-tab safe socket registry: opening a 2nd tab (e.g. spectate/lobby) never kicks the active game tab! */
+  /** Single-session socket registry: new login or second tab cleanly replaces the previous connection. */
   private userToSockets = new Map<string, Set<ManagedWsSocket>>();
   private readonly aiRouter: AiComputeRouter;
   private activeMatches = new Map<string, OnlineMatchRoom>();
@@ -392,6 +393,57 @@ export class OnlinePartyServer {
     const serialized = JSON.stringify(msg);
     for (const ws of sockets) {
       ws.send(serialized);
+    }
+  }
+
+  /**
+   * Enforce strict single-session policy: kick all existing live WebSocket connections
+   * for `userId` (optionally excluding the newly authenticated socket) so older tabs/devices
+   * are immediately notified and exited from Online Lobby / Online Match cleanly.
+   */
+  private kickUserSockets(
+    userId: string,
+    reason: string,
+    opts?: { excludeSocketId?: string; revokeLocalToken?: boolean },
+  ): void {
+    const sockSet = this.userToSockets.get(userId);
+    if (!sockSet || sockSet.size === 0) return;
+    const toKick: ManagedWsSocket[] = [];
+    for (const s of sockSet) {
+      if (opts?.excludeSocketId && s.id === opts.excludeSocketId) continue;
+      toKick.push(s);
+    }
+    if (toKick.length === 0) return;
+
+    const payload = JSON.stringify({
+      type: 'session_kicked',
+      reason,
+      revokeLocalToken: opts?.revokeLocalToken,
+    } satisfies ServerWsMessage);
+
+    for (const oldWs of toKick) {
+      const oldSt = this.socketsById.get(oldWs.id);
+      if (oldSt) oldSt.kicked = true;
+      sockSet.delete(oldWs);
+      this.aiRouter.unregisterSocket(oldWs.id);
+      try {
+        oldWs.send(payload);
+      } catch {
+        // ignore
+      }
+      try {
+        oldWs.close(4009, 'SESSION_REPLACED');
+      } catch {
+        // ignore
+      }
+    }
+
+    if (sockSet.size === 0) {
+      this.userToSockets.delete(userId);
+      this.matchmaker.dequeue(userId);
+      this.spectators.unsubscribe(userId);
+      this.notifyFriendsPresence(userId);
+      this.broadcastLobbyStats();
     }
   }
 
@@ -777,15 +829,14 @@ export class OnlinePartyServer {
           sockSet = new Set();
           this.userToSockets.set(res.user.id, sockSet);
         }
-        // Cap per-user concurrent sockets (max 5 tabs) by trimming oldest only if exceeded
-        if (sockSet.size >= 5) {
-          const oldest = sockSet.values().next().value;
-          if (oldest && oldest.id !== ws.id) {
-            sockSet.delete(oldest);
-            oldest.close(4009, 'Too many concurrent tabs');
-          }
-        }
+        // Add new socket FIRST, then kick any older duplicate socket(s) of the same account
+        // so active online matches seamlessly hand over control without triggering a false disconnect.
         sockSet.add(ws);
+        this.kickUserSockets(
+          res.user.id,
+          '다른 기기 또는 새 창에서 접속하여 기존 온라인 접속이 종료되었습니다.',
+          { excludeSocketId: ws.id, revokeLocalToken: false },
+        );
         ws.send(
           JSON.stringify({
             type: 'auth_ok',
@@ -804,6 +855,7 @@ export class OnlinePartyServer {
           if (room) void room.handlePlayerConnectionChange(res.user.id, true);
         }
         this.notifyFriendsPresence(res.user.id);
+        this.broadcastLobbyStats();
         return;
       }
 
@@ -819,14 +871,17 @@ export class OnlinePartyServer {
       if (state.authTimer) clearTimeout(state.authTimer);
       this.socketsById.delete(ws.id);
       // Always unregister THIS specific socket's AI worker & immediately fail over its in-flight jobs
-      // (even when the user still has another live browser tab open!)
       this.aiRouter.unregisterSocket(ws.id);
       if (!state.userId) return;
+      if (state.kicked) {
+        // Socket was already cleanly detached by `kickUserSockets` (replaced by another tab/login)
+        return;
+      }
       const sockSet = this.userToSockets.get(state.userId);
       if (sockSet) {
         sockSet.delete(ws);
         if (sockSet.size > 0) {
-          // User still has another live tab/session open — do NOT trigger disconnect!
+          // User still has another live session open — do NOT trigger disconnect!
           return;
         }
         this.userToSockets.delete(state.userId);
@@ -841,6 +896,7 @@ export class OnlinePartyServer {
         if (room) void room.handlePlayerConnectionChange(state.userId, false);
       }
       this.notifyFriendsPresence(state.userId);
+      this.broadcastLobbyStats();
     });
   }
 
@@ -1296,6 +1352,14 @@ export class OnlinePartyServer {
             redirectErr(upsert.error);
             return;
           }
+          if (!st.linkUserId) {
+            // New login on another device/session -> immediately kick any previously open online session!
+            this.kickUserSockets(
+              upsert.user.id,
+              '다른 기기에서 로그인되어 기존 온라인 접속이 종료되었습니다.',
+              { revokeLocalToken: true },
+            );
+          }
           finishOAuth({ token: upsert.token, linked: Boolean(st.linkUserId) });
         } catch {
           redirectErr('Discord 인증 처리 중 오류가 발생했어요.');
@@ -1445,6 +1509,11 @@ export class OnlinePartyServer {
 
       if (method === 'POST' && url.pathname === '/api/auth/logout-all') {
         this.auth.logoutAllSessions(user.id);
+        this.kickUserSockets(
+          user.id,
+          '모든 기기에서 로그아웃되어 온라인 접속이 종료되었습니다.',
+          { revokeLocalToken: true },
+        );
         this.sendJson(req, res, 200, { ok: true });
         return;
       }

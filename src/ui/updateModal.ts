@@ -25,7 +25,7 @@ function esc(s: unknown): string {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-export function showNativeToast(msg: string): void {
+export function showNativeToast(msg: string, durationMs = 2800): void {
   const existing = document.getElementById('mp-quick-toast');
   existing?.remove();
   const el = document.createElement('div');
@@ -33,7 +33,7 @@ export function showNativeToast(msg: string): void {
   el.className = 'mp-quick-toast';
   el.textContent = msg;
   document.body.appendChild(el);
-  window.setTimeout(() => el.remove(), 2800);
+  window.setTimeout(() => el.remove(), durationMs);
 }
 
 export function renderBackgroundUpdateBanner(

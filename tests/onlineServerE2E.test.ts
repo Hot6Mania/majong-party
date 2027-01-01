@@ -181,8 +181,21 @@ describe('Phase 2 E2E: Live HTTP + WebSocket OnlinePartyServer (Season 0)', () =
       const reloadSnap = await waitForMsg(reconn0.msgs, 'match_snapshot');
       expect(reloadSnap.matchId).toBe(mf0.matchId);
 
+      // 7b. Duplicate-login prevention while in an active online match:
+      // Opening a 2nd session for client 0 immediately kicks the older socket (`session_kicked`)
+      // while seamlessly handing over active match control to the new socket!
+      const dup0 = await openWs(wsUrl);
+      dup0.ws.send(JSON.stringify({ type: 'auth', token: accounts[0].token }));
+      const kickedMsg = await waitForMsg(reconn0.msgs, 'session_kicked');
+      expect(kickedMsg.reason).toBeTruthy();
+      const dupAuth = await waitForMsg(dup0.msgs, 'auth_ok');
+      expect(dupAuth.user.activeMatchId).toBe(mf0.matchId);
+      const dupSnap = await waitForMsg(dup0.msgs, 'match_snapshot');
+      expect(dupSnap.matchId).toBe(mf0.matchId);
+
       // Clean up sockets
       reconn0.ws.close();
+      dup0.ws.close();
       for (let i = 1; i < 4; i++) clients[i].ws.close();
 
       // 8. Verify Email login is removed (404 even when authenticated) & Discord providers endpoint works

@@ -354,6 +354,7 @@ export type ServerWsMessage =
       envelope: SealedCryptoEnvelope;
     }
   | { type: 'auth_error'; error: string }
+  | { type: 'session_kicked'; reason: string; revokeLocalToken?: boolean }
   | { type: 'pong'; clientTs: number; serverNow: number }
   | { type: 'error'; code: string; message: string }
   | {

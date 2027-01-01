@@ -36,9 +36,11 @@ interface FloatingLantern {
   y: number;
   vx: number;
   vy: number;
-  /** Base ambient pond stream velocity */
+  /** Base ambient pond stream velocity (updated each frame from divergence-free curl field) */
   flowVx: number;
   flowVy: number;
+  /** Individual phase seed so nearby lanterns drift organically rather than in lockstep */
+  driftSeed: number;
   yaw: number;
   yawVel: number;
   tiltX: number;
@@ -112,6 +114,10 @@ export class PondRippleCanvas {
   private lastTrailX = -999;
   private lastTrailY = -999;
   private lastTrailAt = 0;
+
+  /** Cached center-crest water-plane anchor (refreshed periodically to avoid per-frame DOM layout) */
+  private cachedCrestWater: { x: number; y: number; r: number } | null = null;
+  private cachedCrestAt = 0;
 
   private boundResize: () => void;
   private boundMove: (e: PointerEvent) => void;
@@ -188,18 +194,18 @@ export class PondRippleCanvas {
       return;
     }
 
-    // Perimeter & open-sky spawn slots balanced around the left crest area (matching the Modern UI preview)
+    // Balanced full-pond spawn slots so lanterns start harmoniously distributed across the entire screen
     const slots: Array<{ rx: number; ry: number; scale: number; fvx: number; fvy: number }> = [
-      { rx: 0.08, ry: 0.27, scale: 0.88, fvx: 4.0, fvy: 1.0 },
-      { rx: 0.36, ry: 0.18, scale: 0.82, fvx: 3.4, fvy: 1.2 },
-      { rx: 0.10, ry: 0.71, scale: 0.86, fvx: 3.8, fvy: -1.1 },
-      { rx: 0.41, ry: 0.74, scale: 0.9, fvx: -3.2, fvy: -1.0 },
-      { rx: 0.21, ry: 0.77, scale: 0.82, fvx: 3.6, fvy: -1.2 },
-      { rx: 0.24, ry: 0.16, scale: 0.8, fvx: 3.8, fvy: 1.1 },
-      { rx: 0.49, ry: 0.19, scale: 0.82, fvx: -3.2, fvy: 1.2 },
-      { rx: 0.48, ry: 0.84, scale: 0.84, fvx: 3.4, fvy: -1.0 },
-      { rx: 0.05, ry: 0.51, scale: 0.84, fvx: 3.8, fvy: 0.7 },
-      { rx: 0.93, ry: 0.54, scale: 0.86, fvx: -3.6, fvy: -0.7 },
+      { rx: 0.11, ry: 0.24, scale: 0.88, fvx: 3.6, fvy: 1.4 },
+      { rx: 0.42, ry: 0.17, scale: 0.82, fvx: 3.2, fvy: 1.2 },
+      { rx: 0.13, ry: 0.76, scale: 0.86, fvx: 3.4, fvy: -1.3 },
+      { rx: 0.56, ry: 0.80, scale: 0.88, fvx: -3.0, fvy: -1.2 },
+      { rx: 0.86, ry: 0.22, scale: 0.82, fvx: -3.4, fvy: 1.5 },
+      { rx: 0.26, ry: 0.15, scale: 0.80, fvx: 3.4, fvy: 1.1 },
+      { rx: 0.87, ry: 0.78, scale: 0.84, fvx: -3.2, fvy: -1.4 },
+      { rx: 0.36, ry: 0.82, scale: 0.84, fvx: 3.0, fvy: -1.1 },
+      { rx: 0.09, ry: 0.51, scale: 0.84, fvx: 3.2, fvy: 0.9 },
+      { rx: 0.89, ry: 0.50, scale: 0.86, fvx: -3.2, fvy: -0.9 },
     ];
 
     while (this.lanterns.length < clamped) {
@@ -212,6 +218,7 @@ export class PondRippleCanvas {
         vy: p.fvy,
         flowVx: p.fvx,
         flowVy: p.fvy,
+        driftSeed: idx * 1.73 + Math.random() * 1.4,
         yaw: (idx * 0.52 - 0.35) * 0.65,
         yawVel: 0,
         tiltX: 0,
@@ -267,6 +274,16 @@ export class PondRippleCanvas {
       cv.style.height = `${h}px`;
       if (c) c.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
+
+    // Keep all existing lanterns safely inside the resized viewport
+    const padX = Math.max(44, Math.min(76, w * 0.055));
+    const padTop = Math.max(64, Math.min(92, h * 0.095));
+    const padBot = Math.max(74, Math.min(104, h * 0.115));
+    for (const L of this.lanterns) {
+      L.x = Math.max(padX, Math.min(w - padX, L.x));
+      L.y = Math.max(padTop, Math.min(h - padBot, L.y));
+    }
+    this.cachedCrestAt = 0;
   }
 
   /** Spawn default 4 Japanese Toro Nagashi lanterns (dynamically scaled 4..10 by player tier via setLanternCount) */
@@ -541,15 +558,95 @@ export class PondRippleCanvas {
   }
 
   /**
+   * Divergence-free 2D curl-noise pond current:
+   * Layering a gentle basin-wide gyre with two slowly drifting eddies guarantees
+   * incompressible flow (never converges to a single clumping sink) and smooth,
+   * organic curving trajectories with zero conveyor-belt linearity.
+   */
+  private samplePondCurrent(
+    x: number,
+    y: number,
+    nowSec: number,
+    w: number,
+    h: number,
+    seed: number,
+  ): { vx: number; vy: number } {
+    const u = x / Math.max(1, w);
+    const v = y / Math.max(1, h);
+    const t = nowSec;
+    const streamFn = (uu: number, vv: number): number => {
+      // 1. Slow pond-wide gentle basin circulation (period ~94s)
+      const g1 = Math.sin(uu * Math.PI) * Math.sin(vv * Math.PI) * Math.cos(t * 0.067 + 0.4);
+      // 2. Drifting mid-scale eddy A
+      const g2 =
+        0.58 *
+        Math.sin((uu * 2.05 + t * 0.039) * Math.PI) *
+        Math.cos((vv * 1.85 - t * 0.031) * Math.PI);
+      // 3. Secondary subtle cross-eddy B
+      const g3 = 0.34 * Math.cos((uu * 2.7 - vv * 2.2 + t * 0.051) * Math.PI);
+      return g1 + g2 + g3;
+    };
+    const eps = 0.012;
+    const dPsiDv = (streamFn(u, v + eps) - streamFn(u, v - eps)) / (2 * eps);
+    const dPsiDu = (streamFn(u + eps, v) - streamFn(u - eps, v)) / (2 * eps);
+    const gain = 2.65;
+    // Tiny per-lantern breeze wander so nearby lanterns move naturally with subtle independence
+    const breezeX = Math.cos(t * 0.19 + seed) * 1.7;
+    const breezeY = Math.sin(t * 0.16 + seed * 1.37) * 1.5;
+    return {
+      vx: dPsiDv * gain + breezeX,
+      vy: -dPsiDu * gain + breezeY,
+    };
+  }
+
+  /**
    * Physically grounded shallow-water rigid-body & wavefront-collision physics:
    *  - Expanding wave crests strike lantern hulls ONCE at exact wavefront arrival
-   *  - 2D cylindrical energy falloff (`1 / sqrt(dist)`) -> realistic push, rotational torque, buoyant tilt
-   *  - Exact impact-edge reflected/scattered secondary ripples (`isReflected = true`)
-   *  - Soft elastic lantern-to-lantern buoyancy separation + velocity-driven wake ripples
+   *  - Divergence-free curving pond currents + soft shore-eddy containment (stays inside viewport!)
+   *  - 2-tier natural spacing: long-range gentle dispersion (anti-clumping) + close raft buoyancy
+   *  - Gentle flow deflection around the center emblem so lanterns stay visible around the scene
    */
   private stepLanternPhysics(dt: number, now: number, w: number, h: number, light: boolean): void {
     const activeWaveIds = new Set<number>();
     for (const wave of this.waves) activeWaveIds.add(wave.id);
+    const nowSec = now * 0.001;
+
+    // Refresh cached center crest anchor at most twice per second
+    if (now - this.cachedCrestAt > 500) {
+      this.cachedCrestAt = now;
+      const el = this.host.querySelector<HTMLElement>('#ol-center-crest');
+      if (el) {
+        const hostRect = this.host.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        if (r.width > 20 && r.height > 20) {
+          this.cachedCrestWater = {
+            x: r.left - hostRect.left + r.width * 0.5,
+            y: this.screenToWaterY(r.top - hostRect.top + r.height * 0.5),
+            r: Math.max(r.width, r.height) * 0.48,
+          };
+        } else {
+          this.cachedCrestWater = null;
+        }
+      } else {
+        this.cachedCrestWater = null;
+      }
+    }
+
+    // Safe visible pond interior (guaranteed inside viewport in both 90° top-down and 52° tilted views)
+    const padX = Math.max(46, Math.min(80, w * 0.055));
+    const padTop = Math.max(66, Math.min(96, h * 0.095));
+    const padBot = Math.max(76, Math.min(108, h * 0.115));
+    const minX = padX;
+    const maxX = Math.max(minX + 40, w - padX);
+    const minY = padTop;
+    const maxY = Math.max(minY + 40, h - padBot);
+    const shoreX = Math.max(82, Math.min(165, w * 0.12));
+    const shoreY = Math.max(72, Math.min(135, h * 0.14));
+    // Hard-invisible safety cushion so even rapid user click waves never eject a lantern off-screen
+    const hardMinX = Math.max(26, padX * 0.55);
+    const hardMaxX = Math.max(hardMinX + 40, w - hardMinX);
+    const hardMinY = Math.max(42, padTop * 0.58);
+    const hardMaxY = Math.max(hardMinY + 40, h - Math.max(48, padBot * 0.58));
 
     for (const L of this.lanterns) {
       // Prune expired wave IDs so Set stays tiny
@@ -612,17 +709,68 @@ export class PondRippleCanvas {
         }
       }
 
-      // 2. Natural water viscosity drag & gentle ambient pond stream current
+      // 2. Organic divergence-free pond current + gentle viscosity coupling
+      const cur = this.samplePondCurrent(L.x, L.y, nowSec, w, h, L.driftSeed);
+      L.flowVx = cur.vx;
+      L.flowVy = cur.vy;
+
       const drag = Math.exp(-1.55 * dt);
       const excessVx = (L.vx - L.flowVx) * drag;
       const excessVy = (L.vy - L.flowVy) * drag;
       L.vx = L.flowVx + excessVx;
       L.vy = L.flowVy + excessVy;
 
+      // 2b. Soft Pond-Shore Eddy Containment (smoothly curves lanterns back along the bank — no hard bounce!)
+      let steerAx = 0;
+      let steerAy = 0;
+      const dLeft = L.x - minX;
+      if (dLeft < shoreX) {
+        const t = Math.max(0, Math.min(1.6, (shoreX - dLeft) / shoreX));
+        steerAx += t * t * 18.0;
+        steerAy += t * 5.2; // Gentle clockwise shore swirl
+      }
+      const dRight = maxX - L.x;
+      if (dRight < shoreX) {
+        const t = Math.max(0, Math.min(1.6, (shoreX - dRight) / shoreX));
+        steerAx -= t * t * 18.0;
+        steerAy -= t * 5.2;
+      }
+      const dTop = L.y - minY;
+      if (dTop < shoreY) {
+        const t = Math.max(0, Math.min(1.6, (shoreY - dTop) / shoreY));
+        steerAy += t * t * 18.0;
+        steerAx -= t * 5.2;
+      }
+      const dBot = maxY - L.y;
+      if (dBot < shoreY) {
+        const t = Math.max(0, Math.min(1.6, (shoreY - dBot) / shoreY));
+        steerAy -= t * t * 18.0;
+        steerAx += t * 5.2;
+      }
+
+      // 2c. Gentle hydrodynamic deflection around the center crest halo so lanterns flow gracefully around it
+      if (this.cachedCrestWater) {
+        const cdx = L.x - this.cachedCrestWater.x;
+        const cdy = L.y - this.cachedCrestWater.y;
+        const cDist = Math.hypot(cdx, cdy);
+        const clearR = this.cachedCrestWater.r + L.radius * 1.15;
+        if (cDist > 1 && cDist < clearR) {
+          const ct = 1 - cDist / clearR;
+          const nx = cdx / cDist;
+          const ny = cdy / cDist;
+          // Outward radial nudge + subtle tangential glide around the emblem
+          steerAx += (nx * ct * ct * 15.0) + (-ny * ct * 4.5);
+          steerAy += (ny * ct * ct * 15.0) + (nx * ct * 4.5);
+        }
+      }
+
+      L.vx += steerAx * dt;
+      L.vy += steerAy * dt;
+
       // Clamp max drift speed so lanterns always glide serenely like real wood on water
       const speed = Math.hypot(L.vx, L.vy);
-      if (speed > 92) {
-        const s = 92 / speed;
+      if (speed > 84) {
+        const s = 84 / speed;
         L.vx *= s;
         L.vy *= s;
       }
@@ -643,8 +791,8 @@ export class PondRippleCanvas {
       L.flickerPhase += dt * 4.2;
       L.waveExcite = Math.max(0.08, L.waveExcite * Math.exp(-1.15 * dt));
 
-      L.x += (L.vx + Math.sin(L.bobPhase * 0.7) * 2.2) * dt;
-      L.y += (L.vy + Math.cos(L.bobPhase * 0.6) * 1.8) * dt;
+      L.x += (L.vx + Math.sin(L.bobPhase * 0.7) * 1.8) * dt;
+      L.y += (L.vy + Math.cos(L.bobPhase * 0.6) * 1.5) * dt;
 
       // 4. Micro wake ripples when a pushed lantern glides swiftly across the water
       const excessSpeed = Math.hypot(excessVx, excessVy);
@@ -690,33 +838,33 @@ export class PondRippleCanvas {
         }
       }
 
-      // 5. Graceful pond boundary wrap with smooth edge fade
-      const pad = 76;
-      let wrapped = false;
-      if (L.x < -pad) {
-        L.x = w + pad - 4;
-        wrapped = true;
-      } else if (L.x > w + pad) {
-        L.x = -pad + 4;
-        wrapped = true;
+      // 5. Soft outer safety cushion (guarantees lanterns stay inside screen even after strong wave pushes)
+      if (L.x < hardMinX) {
+        L.x = hardMinX;
+        if (L.vx < 0) L.vx *= -0.25;
+      } else if (L.x > hardMaxX) {
+        L.x = hardMaxX;
+        if (L.vx > 0) L.vx *= -0.25;
       }
-      if (L.y < -pad) {
-        L.y = h + pad - 4;
-        wrapped = true;
-      } else if (L.y > h + pad) {
-        L.y = -pad + 4;
-        wrapped = true;
+      if (L.y < hardMinY) {
+        L.y = hardMinY;
+        if (L.vy < 0) L.vy *= -0.25;
+      } else if (L.y > hardMaxY) {
+        L.y = hardMaxY;
+        if (L.vy > 0) L.vy *= -0.25;
       }
-      if (wrapped) {
-        L.opacity = 0;
-        L.vx = L.flowVx;
-        L.vy = L.flowVy;
-      } else if (L.opacity < 1) {
+
+      if (L.opacity < 1) {
         L.opacity = Math.min(1, L.opacity + dt * 0.9);
       }
     }
 
-    // 6. Soft elastic lantern-to-lantern hydrodynamic separation (never overlap!)
+    // 6. 2-Tier Hydrodynamic Lantern Dispersion & Raft Separation (prevents clumping & overlapping!)
+    const pondArea = Math.max(120_000, (maxX - minX) * (maxY - minY));
+    const idealSpacing = Math.max(
+      145,
+      Math.min(280, Math.sqrt(pondArea / Math.max(4, this.lanterns.length)) * 0.68),
+    );
     for (let i = 0; i < this.lanterns.length; i++) {
       for (let j = i + 1; j < this.lanterns.length; j++) {
         const a = this.lanterns[i];
@@ -724,22 +872,36 @@ export class PondRippleCanvas {
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy);
-        const minDist = (a.radius + b.radius) * 1.45;
-        if (dist > 0.01 && dist < minDist) {
-          const nx = dx / dist;
-          const ny = dy / dist;
+        if (dist <= 0.01) continue;
+        const nx = dx / dist;
+        const ny = dy / dist;
+
+        // Tier A: Long-range gentle mutual dispersion + subtle swirl so lanterns stay harmoniously spread out
+        if (dist < idealSpacing) {
+          const t = 1 - dist / idealSpacing;
+          const pushAcc = t * t * 14.5 * dt;
+          const swirlAcc = t * 2.2 * dt;
+          a.vx -= nx * pushAcc - ny * swirlAcc;
+          a.vy -= ny * pushAcc + nx * swirlAcc;
+          b.vx += nx * pushAcc - ny * swirlAcc;
+          b.vy += ny * pushAcc + nx * swirlAcc;
+        }
+
+        // Tier B: Close buoyant raft collision (never overlap)
+        const minDist = (a.radius + b.radius) * 1.65;
+        if (dist < minDist) {
           const overlap = (minDist - dist) * 0.5;
-          a.x -= nx * overlap * 0.4;
-          a.y -= ny * overlap * 0.4;
-          b.x += nx * overlap * 0.4;
-          b.y += ny * overlap * 0.4;
-          const repulse = Math.min(16, overlap * 1.4);
-          a.vx -= nx * repulse * dt * 8;
-          a.vy -= ny * repulse * dt * 8;
-          b.vx += nx * repulse * dt * 8;
-          b.vy += ny * repulse * dt * 8;
-          a.waveExcite = Math.min(1, a.waveExcite + 0.12);
-          b.waveExcite = Math.min(1, b.waveExcite + 0.12);
+          a.x -= nx * overlap * 0.35;
+          a.y -= ny * overlap * 0.35;
+          b.x += nx * overlap * 0.35;
+          b.y += ny * overlap * 0.35;
+          const repulse = Math.min(16, overlap * 1.3);
+          a.vx -= nx * repulse * dt * 7;
+          a.vy -= ny * repulse * dt * 7;
+          b.vx += nx * repulse * dt * 7;
+          b.vy += ny * repulse * dt * 7;
+          a.waveExcite = Math.min(1, a.waveExcite + 0.1);
+          b.waveExcite = Math.min(1, b.waveExcite + 0.1);
         }
       }
     }
