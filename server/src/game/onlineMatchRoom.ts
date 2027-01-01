@@ -159,6 +159,16 @@ export interface OnlineMatchFinalizedPayload {
   botzoneJsonl: string;
 }
 
+export interface SerializedOnlineRoomCheckpoint {
+  v: 2;
+  engine: SerializedMcrGameState;
+  currentActionSeq: number;
+  bankRemainingMs: [number, number, number, number];
+  allowAiAssist?: boolean;
+  startedAt?: number;
+  roundReadySeats?: number[];
+}
+
 export interface OnlineMatchRoomInit {
   matchId: string;
   mode: OnlineMatchMode;
@@ -178,6 +188,7 @@ export interface OnlineMatchRoomInit {
   aiProvider?: ServerAiChooser;
   callbacks: OnlineMatchRoomCallbacks;
   restoredEngineState?: SerializedMcrGameState;
+  restoredCheckpoint?: SerializedOnlineRoomCheckpoint;
 }
 
 export class OnlineMatchRoom {
@@ -255,21 +266,30 @@ export class OnlineMatchRoom {
   private serialQueue: Promise<void> = Promise.resolve();
 
   constructor(init: OnlineMatchRoomInit) {
+    const cp = init.restoredCheckpoint;
     this.matchId = init.matchId;
     this.mode = init.mode;
     this.tournamentId = init.tournamentId ?? null;
     this.matchLength = init.matchLength;
     this.spectateDelaySec = init.spectateDelaySec;
     // Strict fair-play invariant: AI assist can NEVER be enabled in Ranked or Tournament rooms.
-    this.allowAiAssist = init.mode === 'friend' && Boolean(init.allowAiAssist);
-    this.startedAt = Date.now();
+    this.allowAiAssist = init.mode === 'friend' && Boolean(cp?.allowAiAssist ?? init.allowAiAssist);
+    this.startedAt = cp?.startedAt ?? Date.now();
     this.players = init.players;
     this.timing = { ...DEFAULT_RANKED_TIMING, ...init.timing };
     this.aiProvider = init.aiProvider ?? new DefaultServerAiProvider();
     this.cb = init.callbacks;
 
     const bankInit = this.timing.timeBankSec * 1000;
-    this.bankRemainingMs = [bankInit, bankInit, bankInit, bankInit];
+    this.bankRemainingMs = cp?.bankRemainingMs
+      ? [...cp.bankRemainingMs] as [number, number, number, number]
+      : [bankInit, bankInit, bankInit, bankInit];
+    if (cp && typeof cp.currentActionSeq === 'number') {
+      this.currentActionSeq = cp.currentActionSeq;
+    }
+    if (cp?.roundReadySeats) {
+      for (const s of cp.roundReadySeats) this.roundReadySeats.add(s);
+    }
 
     const enginePlayers: McrPlayerConfig[] = this.players.map((p) => ({
       playerIdx: p.playerIdx,
@@ -279,8 +299,9 @@ export class OnlineMatchRoom {
       voiceId: p.voiceId,
     }));
 
-    this.engine = init.restoredEngineState
-      ? McrGameEngine.fromSerialized(init.restoredEngineState)
+    const engineState = cp?.engine ?? init.restoredEngineState;
+    this.engine = engineState
+      ? McrGameEngine.fromSerialized(engineState)
       : new McrGameEngine({
           matchLength: this.matchLength,
           players: enginePlayers,
@@ -302,9 +323,46 @@ export class OnlineMatchRoom {
   start(): void {
     this.enqueue(async () => {
       if (this.disposed) return;
+      this.persistCheckpoint();
       this.broadcastSnapshots();
       this.schedulePendingDecisions();
     });
+  }
+
+  /**
+   * Resume a match restored from SQLite checkpoint after a server restart.
+   * Gives all human players a generous reconnect grace window (default 20s) so their
+   * clients reconnect seamlessly without triggering premature ⚡ 번개맨 auto-discards.
+   */
+  startRestored(reconnectGraceMs = 20_000): void {
+    this.enqueue(async () => {
+      if (this.disposed) return;
+      for (const p of this.players) {
+        if (!p.isHuman) continue;
+        this.connStates[p.playerIdx] = 'reconnecting';
+        const graceTimer = setTimeout(() => {
+          void this.enqueue(() => {
+            if (this.disposed || this.finished) return;
+            if (this.connStates[p.playerIdx] !== 'reconnecting') return;
+            this.connStates[p.playerIdx] = 'disconnected';
+            const seat = this.engine.playerToSeat[p.playerIdx];
+            this.broadcastConnState(seat, 'disconnected');
+            this.schedulePendingDecisions();
+          });
+        }, reconnectGraceMs);
+        this.reconnectGraceTimers.set(p.playerIdx, graceTimer);
+      }
+      if (this.engine.phase === 'round_end') {
+        this.scheduleRoundEndAutoAdvance();
+      } else {
+        this.schedulePendingDecisions();
+      }
+    });
+  }
+
+  /** Immediately flush full room state to SQLite checkpoint (used on graceful server shutdown) */
+  saveCheckpointNow(): void {
+    this.persistCheckpoint();
   }
 
   /** Serialized task runner for all room state mutations */
@@ -634,6 +692,7 @@ export class OnlineMatchRoom {
     }
 
     if (resolvedTurnOrClaim) {
+      this.persistCheckpoint();
       this.broadcastSnapshots();
       this.schedulePendingDecisions();
     } else {
@@ -1054,7 +1113,16 @@ export class OnlineMatchRoom {
   private persistCheckpoint(): void {
     if (!this.cb.onCheckpoint || this.finished) return;
     try {
-      this.cb.onCheckpoint(this.matchId, JSON.stringify(this.engine.serializeState()));
+      const payload: SerializedOnlineRoomCheckpoint = {
+        v: 2,
+        engine: this.engine.serializeState(),
+        currentActionSeq: this.currentActionSeq,
+        bankRemainingMs: [...this.bankRemainingMs] as [number, number, number, number],
+        allowAiAssist: this.allowAiAssist,
+        startedAt: this.startedAt,
+        roundReadySeats: Array.from(this.roundReadySeats),
+      };
+      this.cb.onCheckpoint(this.matchId, JSON.stringify(payload));
     } catch {
       // ignore checkpoint failure gracefully
     }

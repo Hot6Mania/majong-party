@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { ServerAiCryptoBox } from '../server/src/crypto/aiEnvelope.ts';
 import { OnlinePartyServer } from '../server/src/onlineServer.ts';
 import type { ServerWsMessage } from '../src/online/protocol.ts';
@@ -312,4 +315,95 @@ describe('Phase 2 E2E: Live HTTP + WebSocket OnlinePartyServer (Season 0)', () =
       await server.close();
     }
   });
+
+  it('restores active online matches seamlessly from SQLite checkpoints across server restarts (no MATCH_NOT_FOUND)', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-restart-e2e-'));
+    const dbFile = path.join(tmpDir, 'online.sqlite');
+    let server1: OnlinePartyServer | null = null;
+    let server2: OnlinePartyServer | null = null;
+    const sockets: WebSocket[] = [];
+
+    try {
+      server1 = new OnlinePartyServer({ dbPath: dbFile, heartbeatIntervalMs: 60_000 });
+      const port1 = await server1.listen(0, '127.0.0.1');
+      const base1 = `http://127.0.0.1:${port1}`;
+
+      // Authenticate a human host and start a Friend Room (1 human + 3 AI, allowAiAssist: true)
+      const g = await fetch(`${base1}/api/auth/guest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nickname: '재시작테스터' }),
+      }).then((r) => r.json() as Promise<any>);
+      expect(g.ok).toBe(true);
+      const token = g.token as string;
+      const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+
+      const c1 = await openWs(`ws://127.0.0.1:${port1}/ws`);
+      sockets.push(c1.ws);
+      c1.ws.send(JSON.stringify({ type: 'auth', token }));
+      await waitForMsg(c1.msgs, 'auth_ok');
+
+      const created = await fetch(`${base1}/api/friend-rooms`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ title: '재시작 테스트방', matchLength: 'east', allowAiAssist: true }),
+      }).then((r) => r.json() as Promise<any>);
+      expect(created.ok).toBe(true);
+      expect(created.room.allowAiAssist).toBe(true);
+
+      for (const slot of [1, 2, 3]) {
+        const aiRes = await fetch(`${base1}/api/friend-rooms/ai`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ slot, aiModelId: 'builtin-tactical' }),
+        }).then((r) => r.json() as Promise<any>);
+        expect(aiRes.ok).toBe(true);
+      }
+
+      const started = await fetch(`${base1}/api/friend-rooms/start`, {
+        method: 'POST',
+        headers: authHeaders,
+      }).then((r) => r.json() as Promise<any>);
+      expect(started.ok).toBe(true);
+      const matchId = started.matchId as string;
+
+      const snap1 = await waitForMsg(c1.msgs, 'match_snapshot');
+      expect(snap1.matchId).toBe(matchId);
+      expect(snap1.snapshot.allowAiAssist).toBe(true);
+
+      // Simulate clean server restart (close() flushes checkpoints -> fresh server2 boots on same SQLite DB)
+      c1.ws.close();
+      await server1.close();
+      server1 = null;
+
+      server2 = new OnlinePartyServer({ dbPath: dbFile, heartbeatIntervalMs: 60_000 });
+      const port2 = await server2.listen(0, '127.0.0.1');
+
+      const c2 = await openWs(`ws://127.0.0.1:${port2}/ws`);
+      sockets.push(c2.ws);
+      c2.ws.send(JSON.stringify({ type: 'auth', token }));
+      const auth2 = await waitForMsg(c2.msgs, 'auth_ok');
+      expect(auth2.user.activeMatchId).toBe(matchId);
+
+      // Send match_resume -> MUST return restored match_snapshot (isReload: true), NEVER MATCH_NOT_FOUND!
+      c2.ws.send(JSON.stringify({ type: 'match_resume', matchId }));
+      const resumed = await waitForMsg(c2.msgs, 'match_snapshot');
+      expect(c2.msgs.some((m) => m.type === 'error' && m.code === 'MATCH_NOT_FOUND')).toBe(false);
+      expect(resumed.isReload).toBe(true);
+      expect(resumed.snapshot.matchId).toBe(matchId);
+      expect(resumed.snapshot.allowAiAssist).toBe(true);
+      expect(resumed.snapshot.roundIndex).toBe(snap1.snapshot.roundIndex);
+    } finally {
+      for (const s of sockets) {
+        try {
+          s.close();
+        } catch {
+          // ignore
+        }
+      }
+      if (server1) await server1.close();
+      if (server2) await server2.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 15000);
 });

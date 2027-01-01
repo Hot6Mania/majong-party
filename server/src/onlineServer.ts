@@ -39,6 +39,7 @@ import {
   type OnlineMatchFinalizedPayload,
   type OnlineRoomPlayerMeta,
   type OnlineRoomTimingConfig,
+  type SerializedOnlineRoomCheckpoint,
   computeAbandonCooldownMs,
 } from './game/onlineMatchRoom.ts';
 import { SpectatorRelay } from './game/spectatorRelay.ts';
@@ -333,6 +334,104 @@ export class OnlinePartyServer {
 
     // Lobby live stats broadcast every 5s
     this.statsTimer = setInterval(() => this.broadcastLobbyStats(), 5_000);
+
+    // Automatically restore any in-progress matches from SQLite checkpoints so server restarts never drop live games!
+    this.restoreActiveMatchesFromDb();
+  }
+
+  private restoreActiveMatchesFromDb(): void {
+    const MAX_RESTORE_AGE_MS = 2 * 60 * 60 * 1000; // 2 hours
+    const now = Date.now();
+    const rows = this.db.listActiveCheckpoints();
+    let restored = 0;
+
+    for (const row of rows) {
+      if (now - row.updatedAt > MAX_RESTORE_AGE_MS) {
+        this.db.deleteActiveCheckpoint(row.matchId);
+        continue;
+      }
+      const meta = this.db.getPlayingMatchMeta(row.matchId);
+      if (!meta) {
+        this.db.deleteActiveCheckpoint(row.matchId);
+        continue;
+      }
+
+      try {
+        const parsed = JSON.parse(row.stateJson) as
+          | SerializedOnlineRoomCheckpoint
+          | import('../../src/mcr/mcrGame.ts').SerializedMcrGameState;
+        const isV2 =
+          typeof parsed === 'object' &&
+          parsed !== null &&
+          'v' in parsed &&
+          parsed.v === 2 &&
+          'engine' in parsed;
+
+        const players = meta.players.map((p) => ({
+          playerIdx: p.playerIdx,
+          userId: p.userId,
+          friendCode: p.friendCode,
+          name: p.displayName,
+          voiceId: p.voiceId,
+          avatarIconId: p.avatarIconId,
+          isHuman: !p.isAi,
+          aiModelId: p.aiModelId,
+          rating: p.rating,
+          tierCode: p.tierCode,
+          rankedGames: p.rankedGames,
+        })) as [
+          OnlineRoomPlayerMeta,
+          OnlineRoomPlayerMeta,
+          OnlineRoomPlayerMeta,
+          OnlineRoomPlayerMeta,
+        ];
+
+        const room = new OnlineMatchRoom({
+          matchId: meta.matchId,
+          mode: meta.mode,
+          tournamentId: meta.tournamentId,
+          matchLength: meta.matchLength,
+          spectateDelaySec: meta.spectateDelaySec,
+          players,
+          timing: {
+            timeBaseSec: meta.timeBaseSec,
+            timeBankSec: meta.timeBankSec,
+            ...this.roomTimingOverride,
+          },
+          restoredCheckpoint: isV2 ? (parsed as SerializedOnlineRoomCheckpoint) : undefined,
+          restoredEngineState: isV2
+            ? undefined
+            : (parsed as import('../../src/mcr/mcrGame.ts').SerializedMcrGameState),
+          callbacks: {
+            sendToUser: (uid, msg) => this.sendToUser(uid, msg),
+            onCheckpoint: (mid, stateJson) => this.db.saveActiveCheckpoint(mid, stateJson),
+            getSpectatorCount: (mid) => this.spectators.getSpectatorCount(mid),
+            onMatchFinished: (payload) => this.handleMatchFinalized(payload),
+            onMatchAborted: (mid) => this.handleMatchAborted(mid),
+            requestDelegatedNeuralMove: (req) => this.delegateNeuralAiCompute(req),
+          },
+        });
+
+        this.activeMatches.set(meta.matchId, room);
+        if (meta.spectateDelaySec >= 0) {
+          this.spectators.registerMatch(room);
+        }
+        for (const p of players) {
+          if (p.isHuman && p.userId) {
+            this.userToActiveMatch.set(p.userId, meta.matchId);
+          }
+        }
+        room.startRestored(20_000);
+        restored++;
+      } catch (err) {
+        console.warn(`[mahjong-party-online] failed to restore checkpoint ${row.matchId}:`, err);
+        this.db.deleteActiveCheckpoint(row.matchId);
+      }
+    }
+
+    if (restored > 0) {
+      console.log(`[mahjong-party-online] restored ${restored} active match(es) from SQLite checkpoints`);
+    }
   }
 
   private isOriginAllowed(origin: string): boolean {
@@ -2176,7 +2275,10 @@ export class OnlinePartyServer {
     this.matchmaker.dispose();
     this.spectators.dispose();
     this.aiRouter.dispose();
-    for (const room of this.activeMatches.values()) room.dispose();
+    for (const room of this.activeMatches.values()) {
+      room.saveCheckpointNow();
+      room.dispose();
+    }
     this.activeMatches.clear();
     for (const st of this.socketsById.values()) {
       if (st.authTimer) clearTimeout(st.authTimer);

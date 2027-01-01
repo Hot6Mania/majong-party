@@ -26,7 +26,7 @@ import {
   type StatsMatchLength,
   type UserModeStatsBucket,
 } from '../../../src/online/statsTypes.ts';
-import { CURRENT_SEASON } from '../../../src/online/tierMeta.ts';
+import { CURRENT_SEASON, INITIAL_RATING, type TierCode, tierForRatingRaw } from '../../../src/online/tierMeta.ts';
 import type { OnlineMatchMode, OnlineSeatRatingChange } from '../../../src/session/types.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -539,6 +539,105 @@ export class OnlineDatabase {
       .prepare('SELECT match_id, state_json, updated_at FROM active_match_checkpoints ORDER BY updated_at DESC')
       .all() as Array<{ match_id: string; state_json: string; updated_at: number }>;
     return rows.map((r) => ({ matchId: r.match_id, stateJson: r.state_json, updatedAt: r.updated_at }));
+  }
+
+  getPlayingMatchMeta(matchId: string): {
+    matchId: string;
+    mode: OnlineMatchMode;
+    tournamentId: string | null;
+    matchLength: MatchLength;
+    timeBaseSec: number;
+    timeBankSec: number;
+    spectateDelaySec: number;
+    startedAt: number;
+    players: Array<{
+      playerIdx: number;
+      userId?: string;
+      friendCode?: string;
+      displayName: string;
+      voiceId: string;
+      avatarIconId?: string;
+      isAi: boolean;
+      aiModelId?: string;
+      rating: number;
+      tierCode: TierCode;
+      rankedGames: number;
+    }>;
+  } | null {
+    const m = this.db
+      .prepare(`
+        SELECT id, mode, tournament_id, match_length, time_base_sec, time_bank_sec,
+               spectate_delay_sec, started_at, status
+        FROM matches
+        WHERE id = ?
+      `)
+      .get(matchId) as
+      | {
+          id: string;
+          mode: OnlineMatchMode;
+          tournament_id: string | null;
+          match_length: MatchLength;
+          time_base_sec: number;
+          time_bank_sec: number;
+          spectate_delay_sec: number;
+          started_at: number;
+          status: string;
+        }
+      | undefined;
+    if (!m || m.status !== 'playing') return null;
+
+    const pRows = this.db
+      .prepare(`
+        SELECT mp.player_idx, mp.user_id, mp.display_name, mp.voice_id, mp.is_ai, mp.ai_model_id,
+               mp.rating_before, u.friend_code, u.tier_code, u.rating AS user_rating,
+               u.ranked_games, u.avatar_icon_id
+        FROM match_players mp
+        LEFT JOIN users u ON u.id = mp.user_id
+        WHERE mp.match_id = ?
+        ORDER BY mp.player_idx ASC
+      `)
+      .all(matchId) as Array<{
+      player_idx: number;
+      user_id: string | null;
+      display_name: string;
+      voice_id: string;
+      is_ai: number;
+      ai_model_id: string | null;
+      rating_before: number | null;
+      friend_code: string | null;
+      tier_code: string | null;
+      user_rating: number | null;
+      ranked_games: number | null;
+      avatar_icon_id: string | null;
+    }>;
+    if (pRows.length !== 4) return null;
+
+    return {
+      matchId: m.id,
+      mode: m.mode,
+      tournamentId: m.tournament_id,
+      matchLength: m.match_length,
+      timeBaseSec: Number(m.time_base_sec ?? 5),
+      timeBankSec: Number(m.time_bank_sec ?? 20),
+      spectateDelaySec: Number(m.spectate_delay_sec ?? 420),
+      startedAt: Number(m.started_at ?? Date.now()),
+      players: pRows.map((p) => {
+        const rating = Number(p.user_rating ?? p.rating_before ?? INITIAL_RATING);
+        return {
+          playerIdx: p.player_idx,
+          userId: p.user_id ?? undefined,
+          friendCode: p.friend_code ?? undefined,
+          displayName: p.display_name,
+          voiceId: p.voice_id || 'zundamon',
+          avatarIconId: p.avatar_icon_id ?? undefined,
+          isAi: Boolean(p.is_ai),
+          aiModelId: p.ai_model_id ?? undefined,
+          rating,
+          tierCode: (p.tier_code as TierCode) || tierForRatingRaw(rating).code,
+          rankedGames: Number(p.ranked_games ?? 0),
+        };
+      }),
+    };
   }
 
   createMatchRecord(params: {
