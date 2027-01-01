@@ -3556,14 +3556,21 @@ export class McrTableViewController {
       });
     });
     this.container.querySelector('#tb-feedback')?.addEventListener('click', () => {
+      const isOnlineSnap = snap.sessionKind === 'remote_ws';
       openFeedbackModal({
-        currentView: 'live_match',
-        extraMeta: {
-          국면: `${WIND_CHARS[snap.roundWind]}${snap.roundNumber}국 (${snap.roundIndex + 1}/${snap.totalRounds})`,
-          시점: this.appearancePrefs.mode.toUpperCase(),
-          AI코치: this.lobbyPrefs.aiCoachMode,
-          상대: snap.seats.filter((s) => !s.isHuman).map((s) => s.name).join(', '),
-        },
+        currentView: isOnlineSnap ? 'online_table' : 'ai_table',
+        extraMeta: isOnlineSnap
+          ? {
+              국면: `${WIND_CHARS[snap.roundWind]}${snap.roundNumber}국 (${snap.roundIndex + 1}/${snap.totalRounds})`,
+              시점: this.appearancePrefs.mode.toUpperCase(),
+              모드: snap.onlineMode ?? 'ranked',
+            }
+          : {
+              국면: `${WIND_CHARS[snap.roundWind]}${snap.roundNumber}국 (${snap.roundIndex + 1}/${snap.totalRounds})`,
+              시점: this.appearancePrefs.mode.toUpperCase(),
+              AI코치: this.lobbyPrefs.aiCoachMode,
+              상대: snap.seats.filter((s) => !s.isHuman).map((s) => s.name).join(', '),
+            },
       });
     });
 

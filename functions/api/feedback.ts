@@ -81,7 +81,14 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     if (message.length < 5) return json({ ok: false, error: '내용을 5자 이상 적어 주세요.' }, 400, context.request);
 
     const meta = raw.meta && typeof raw.meta === 'object' ? raw.meta : {};
-    const diagReport = typeof raw.diagReport === 'string' ? raw.diagReport.trim().slice(0, 64000) : '';
+    const rawDiagReport = typeof raw.diagReport === 'string' ? raw.diagReport.trim().slice(0, 64000) : '';
+    // Server-side defense-in-depth redaction (tokens & serialized hand/crypto blobs)
+    const diagReport = rawDiagReport
+      .replace(/\bmp_[A-Za-z0-9_-]{8,}\b/g, 'mp_[REDACTED]')
+      .replace(
+        /"?(hand|drawnTile|wall|deadWall|revealedHands|concealed|envelope|ciphertext|encKey|privateKey|publicKeySpki|token|authorization)"?\s*:\s*(\[[^\]]*\]|\{[^}]*\}|"[^"]*"|[0-9-]+)/gi,
+        '$1:[REDACTED]',
+      );
 
     // Option A: Direct Discord Webhook (if configured in Cloudflare Pages env secrets)
     const webhookUrl = context.env?.DISCORD_WEBHOOK_URL?.trim();

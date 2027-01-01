@@ -151,6 +151,7 @@ export class RemoteWsMcrSession implements McrGameSession {
     });
 
     // Request fresh masked state immediately on attach and retry until first real snapshot arrives
+    diagLog.setOnlineMatchActive(this.snapshot.phase !== 'match_end');
     diagLog.setSession({
       sessionId: `online_${this.matchId}`,
       kind: 'online',
@@ -212,6 +213,11 @@ export class RemoteWsMcrSession implements McrGameSession {
         this.resumeRetryTimer = null;
       }
       this.snapshot = wireToTableSnapshot(msg.snapshot, this.client.getState().wsState);
+      if (this.snapshot.phase === 'match_end') {
+        diagLog.setOnlineMatchActive(false);
+      } else if (!this.snapshot.isSpectator) {
+        diagLog.setOnlineMatchActive(true);
+      }
       if (msg.isReload || this.snapshot.version <= 2) {
         const seatsLine = this.snapshot.seats
           .map((s) => `s${s.seat}:${s.name}(${s.isHuman ? 'H' : s.aiModelId ?? 'AI'})`)
@@ -263,6 +269,7 @@ export class RemoteWsMcrSession implements McrGameSession {
     }
 
     if (msg.type === 'match_ended') {
+      diagLog.setOnlineMatchActive(false);
       this.snapshot = {
         ...this.snapshot,
         onlineEndVote: null,
@@ -303,6 +310,7 @@ export class RemoteWsMcrSession implements McrGameSession {
     }
 
     if (msg.type === 'match_aborted') {
+      diagLog.setOnlineMatchActive(false);
       this.snapshot = {
         ...this.snapshot,
         onlineEndVote: null,
@@ -343,8 +351,8 @@ export class RemoteWsMcrSession implements McrGameSession {
     if (intent.type === 'action') {
       const roundIndex = this.snapshot.roundIndex;
       const actionSeq = this.snapshot.actionSeq ?? 0;
-      const tileTag = intent.action.tile !== undefined ? `:${tileIdToCode(intent.action.tile)}` : '';
-      diagLog.info('online:dispatch', `${intent.action.type}${tileTag} r=${roundIndex + 1} seq=${actionSeq}`);
+      // Anti-cheat hygiene: omit tile codes from online action dispatch logs
+      diagLog.info('online:dispatch', `${intent.action.type} r=${roundIndex + 1} seq=${actionSeq}`);
       this.client.sendWs({
         type: 'match_action',
         matchId: this.matchId,
@@ -423,6 +431,7 @@ export class RemoteWsMcrSession implements McrGameSession {
 
   dispose(): void {
     this.disposed = true;
+    diagLog.setOnlineMatchActive(false);
     if (this.resumeRetryTimer) {
       clearInterval(this.resumeRetryTimer);
       this.resumeRetryTimer = null;

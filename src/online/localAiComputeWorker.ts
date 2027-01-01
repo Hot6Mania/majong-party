@@ -294,16 +294,23 @@ export class LocalEncryptedAiComputeBridge {
           jobId: msg.jobId,
           envelope,
         });
-        diagLog.info('online:ai_compute', `model=${modelId} seat=${msg.aiSeat} latency=${Math.round(out.latencyMs)}ms`);
+        // Anti-cheat: record ONLY aggregate worker health (NEVER seat ID or per-turn timestamp!)
+        diagLog.recordAiComputeHealth(true, out.latencyMs);
       } catch (err) {
-        const reason = err instanceof Error ? err.message : 'failed';
+        const rawReason = err instanceof Error ? err.message : 'failed';
+        const safeErrCode = /decrypt|unseal|OperationError/i.test(rawReason)
+          ? 'crypto_error'
+          : /model|onnx|session|wasm/i.test(rawReason)
+            ? 'model_error'
+            : 'compute_failed';
         this.client.sendWs({
           type: 'ai_compute_err',
           matchId: msg.matchId,
           jobId: msg.jobId,
-          reason: reason.slice(0, 80),
+          reason: safeErrCode,
         });
-        diagLog.warn('online:ai_compute_err', reason);
+        diagLog.recordAiComputeHealth(false);
+        diagLog.warn('online:ai_worker_err', safeErrCode);
       }
     }
   }

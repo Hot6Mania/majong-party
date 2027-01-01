@@ -77,7 +77,11 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
     : '';
 
   const diagCounts = diagLog.getCounts();
-  const diagText = diagLog.formatReport();
+  const isLiveOnlineRestricted =
+    opts.currentView === 'online_table' || diagLog.isOnlineMatchRestricted();
+  const diagText = isLiveOnlineRestricted
+    ? ''
+    : diagLog.formatReport(undefined, { onlineSafeMode: false });
   let diagExpanded = false;
 
   const escHtml = (s: string) =>
@@ -158,20 +162,28 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
           <div class="mp-fb-diag-head">
             <div>
               <strong>AI · 온라인 대국 진단 로그</strong>
-              <span class="mp-pill">최근 기록 ${diagCounts.total}건${diagCounts.err > 0 ? ` · 오류 ${diagCounts.err}` : ''}</span>
+              <span class="mp-pill">${
+                isLiveOnlineRestricted
+                  ? '공정 대국 보호 모드'
+                  : `최근 기록 ${diagCounts.total}건${diagCounts.err > 0 ? ` · 오류 ${diagCounts.err}` : ''}`
+              }</span>
             </div>
             <label class="mp-toggle" style="font-size:11.5px">
               <input type="checkbox" id="mp-fb-include-diag" checked />
               <span>함께 첨부</span>
             </label>
           </div>
-          <p class="mp-sub" style="margin:2px 0 8px">피드백 전송 시 전체 진단 로그 파일(<code>.txt</code>)이 디폴트로 함께 첨부돼요.</p>
-          <div class="mp-fb-diag-actions">
-            <button type="button" class="mp-btn mp-btn-xs" id="mp-fb-diag-toggle">로그 펼치기</button>
-            <button type="button" class="mp-btn mp-btn-xs" id="mp-fb-diag-copy">로그 복사</button>
-            <button type="button" class="mp-btn mp-btn-xs" id="mp-fb-diag-save">로그 파일 저장</button>
-          </div>
-          <pre class="mp-fb-diag-pre" id="mp-fb-diag-pre" hidden>${escHtml(diagText)}</pre>
+          ${
+            isLiveOnlineRestricted
+              ? `<p class="mp-sub" style="margin:2px 0 0">온라인 대국 진행 중에는 부정 사용 방지를 위해 로그 열람·복사·저장이 잠겨 있어요. 첨부 시에도 패·국면·AI 좌석 추론 정보가 완전히 제거된 기술 진단 로그만 개발자 디스코드로 안전하게 전송돼요.</p>`
+              : `<p class="mp-sub" style="margin:2px 0 8px">피드백 전송 시 전체 진단 로그 파일(<code>.txt</code>)이 디폴트로 함께 첨부돼요.</p>
+                 <div class="mp-fb-diag-actions">
+                   <button type="button" class="mp-btn mp-btn-xs" id="mp-fb-diag-toggle">로그 펼치기</button>
+                   <button type="button" class="mp-btn mp-btn-xs" id="mp-fb-diag-copy">로그 복사</button>
+                   <button type="button" class="mp-btn mp-btn-xs" id="mp-fb-diag-save">로그 파일 저장</button>
+                 </div>
+                 <pre class="mp-fb-diag-pre" id="mp-fb-diag-pre" hidden>${escHtml(diagText)}</pre>`
+          }
         </div>
 
         <div id="mp-fb-err" class="mp-fb-err" hidden role="alert"></div>
@@ -296,7 +308,11 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
     submitBtn.textContent = '보내는 중…';
 
     const includeDiag = diagEl ? diagEl.checked : true;
-    const fullDiagReport = includeDiag ? diagLog.formatReport(200).slice(-48000) : '';
+    const fullDiagReport = includeDiag
+      ? diagLog
+          .formatReport(200, { onlineSafeMode: isLiveOnlineRestricted })
+          .slice(-48000)
+      : '';
     const baseMeta = metaEl?.checked
       ? collectDeviceMeta(opts.currentView, opts.extraMeta)
       : { app: '작연 (mahjong-party)' };
