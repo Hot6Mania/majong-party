@@ -71,6 +71,7 @@ import {
   isStandalonePwa,
   onPwaStateChange,
   openAppInstallModal,
+  setOnlineForcedLandscapeEligible,
   setPreferredScreenOrientation,
   syncLiveViewportHeight,
   toggleAppFullscreen,
@@ -534,9 +535,10 @@ export class MahjongPartyApp {
       (this.activeTab === 'play' && this.activeSession !== null) ||
       this.activeTab === 'online' ||
       this.activeTab === 'paipu';
+    const inOnlineLobby = this.activeTab === 'online' && this.activeSession === null;
     document.documentElement.classList.toggle('is-in-table', inFullStage);
     document.body.classList.toggle('is-in-table', inFullStage);
-    syncLiveViewportHeight();
+    setOnlineForcedLandscapeEligible(inOnlineLobby);
     if (inFullStage) {
       triggerMobileAddressBarHide();
     }

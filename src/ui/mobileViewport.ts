@@ -21,6 +21,57 @@ interface BeforeInstallPromptEvent extends Event {
 let initialized = false;
 let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
 const pwaListeners = new Set<() => void>();
+let onlineForcedLandscapeEligible = false;
+
+function isEditableElementFocused(): boolean {
+  if (typeof document === 'undefined') return false;
+  const el = document.activeElement as HTMLElement | null;
+  if (!el) return false;
+  return (
+    el.tagName === 'INPUT' ||
+    el.tagName === 'TEXTAREA' ||
+    el.tagName === 'SELECT' ||
+    el.isContentEditable
+  );
+}
+
+/**
+ * Detect whether the current mobile web viewport is in portrait orientation.
+ * Guards against false landscape flips when an on-screen soft keyboard shrinks
+ * visualViewport height below width while the device stays physically portrait.
+ */
+export function isPortraitMobileWebViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isNativeApp() || !isMobileOrientationControlDevice()) return false;
+  const vv = window.visualViewport;
+  const vw = Math.round(vv?.width ?? window.innerWidth);
+  const vh = Math.round(vv?.height ?? window.innerHeight);
+  const iw = Math.round(window.innerWidth);
+  const ih = Math.round(window.innerHeight);
+  const orientType = window.screen?.orientation?.type || '';
+  if (isEditableElementFocused()) {
+    if (orientType.startsWith('portrait')) return true;
+    if (orientType.startsWith('landscape')) return false;
+    if (window.screen?.width && window.screen?.height) {
+      return window.screen.width < window.screen.height;
+    }
+  }
+  return iw < ih || (iw === ih ? false : vw < vh && iw <= ih);
+}
+
+export function isOnlineForcedLandscapeActive(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.documentElement.classList.contains('is-online-forced-landscape');
+}
+
+/**
+ * Enable or disable the CSS 90° forced-landscape viewport trick for `/online`
+ * on mobile web browsers when the device is held in portrait orientation.
+ */
+export function setOnlineForcedLandscapeEligible(eligible: boolean): void {
+  onlineForcedLandscapeEligible = eligible;
+  syncLiveViewportHeight();
+}
 
 function notifyPwaListeners(): void {
   for (const fn of pwaListeners) fn();
@@ -89,6 +140,22 @@ export function syncLiveViewportHeight(): void {
   document.body.classList.toggle('is-standalone-pwa', isStandalone);
   document.body.classList.toggle('is-mobile-browser', isMobBrowser);
   document.documentElement.classList.toggle('is-fullscreen', isFullscreenActive());
+
+  const forceLandscape = onlineForcedLandscapeEligible && isPortraitMobileWebViewport();
+  const forceCompact = forceLandscape && w <= 500;
+  if (forceLandscape) {
+    const landW = Math.max(h, w);
+    const landH = w;
+    document.documentElement.style.setProperty('--ol-land-w', `${landW}px`);
+    document.documentElement.style.setProperty('--ol-land-h', `${landH}px`);
+  } else {
+    document.documentElement.style.removeProperty('--ol-land-w');
+    document.documentElement.style.removeProperty('--ol-land-h');
+  }
+  document.documentElement.classList.toggle('is-online-forced-landscape', forceLandscape);
+  document.body.classList.toggle('is-online-forced-landscape', forceLandscape);
+  document.documentElement.classList.toggle('is-online-forced-landscape-compact', forceCompact);
+  document.body.classList.toggle('is-online-forced-landscape-compact', forceCompact);
 }
 
 /**
@@ -102,6 +169,7 @@ export function triggerMobileAddressBarHide(): void {
   syncLiveViewportHeight();
   if (!isMobileTouchBrowser()) return;
   if (!document.body.classList.contains('is-in-table')) return;
+  if (document.documentElement.classList.contains('is-online-forced-landscape')) return;
   try {
     window.scrollTo(0, 1);
     setTimeout(() => {
@@ -499,6 +567,7 @@ export function initMobileViewportAndPwa(): void {
 
   window.addEventListener('resize', syncLiveViewportHeight, { passive: true });
   window.visualViewport?.addEventListener('resize', syncLiveViewportHeight, { passive: true });
+  window.screen?.orientation?.addEventListener?.('change', syncLiveViewportHeight);
   window.addEventListener(
     'orientationchange',
     () => {

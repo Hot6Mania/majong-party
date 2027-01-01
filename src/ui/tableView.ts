@@ -2104,7 +2104,7 @@ export class McrTableViewController {
           ? `<div class="settle-yaku-row ${flowerCls}" data-yidx="${flowerIdx}" data-pts="${s.flowerCount}"${flowerDurMs !== undefined ? ` style="--sy-dur:${flowerDurMs}ms"` : ''}>
               <span class="sy-name">
                 <span class="sy-ripple-node" aria-hidden="true"><span class="sy-ring"></span><span class="sy-dot"></span></span>
-                <strong>화패</strong> <small>花牌</small> <img class="mcr-flower-ico" src="/brand/flower-icon-red.png" alt="화패" /> ×${s.flowerCount}
+                <strong>화패</strong> <small>花牌</small> <span class="sy-flower-cnt"><img class="mcr-flower-ico" src="/brand/flower-icon-red.png" alt="화패" />×${s.flowerCount}</span>
               </span>
               <span class="sy-leader" aria-hidden="true">
                 <span class="sy-leader-track"></span>

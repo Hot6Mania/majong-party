@@ -403,8 +403,11 @@ export function bindDateTimeRangePicker(
       const rect = faceEl.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
-      const dx = ev.clientX - cx;
-      const dy = ev.clientY - cy;
+      const rawDx = ev.clientX - cx;
+      const rawDy = ev.clientY - cy;
+      const isRotated = document.documentElement.classList.contains('is-online-forced-landscape');
+      const dx = isRotated ? rawDy : rawDx;
+      const dy = isRotated ? -rawDx : rawDy;
       const dist = Math.hypot(dx, dy);
       if (dist < 10) return false;
       let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
@@ -518,6 +521,11 @@ export function bindDateTimeRangePicker(
     const btn = getTimeBtn(timeState.openRole);
     if (!btn.isConnected) {
       closeClock();
+      return;
+    }
+    if (document.documentElement.classList.contains('is-online-forced-landscape')) {
+      clockOverlay.style.left = '';
+      clockOverlay.style.top = '';
       return;
     }
     const pad = 10;

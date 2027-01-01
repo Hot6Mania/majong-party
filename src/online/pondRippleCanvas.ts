@@ -122,6 +122,7 @@ export class PondRippleCanvas {
   private boundResize: () => void;
   private boundMove: (e: PointerEvent) => void;
   private boundDown: (e: PointerEvent) => void;
+  private resizeObserver: ResizeObserver | null = null;
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -148,6 +149,10 @@ export class PondRippleCanvas {
     this.initLanterns();
 
     window.addEventListener('resize', this.boundResize, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.host);
+    }
     this.host.addEventListener('pointermove', this.boundMove, { passive: true });
     this.host.addEventListener('pointerdown', this.boundDown, { passive: true });
 
@@ -322,16 +327,27 @@ export class PondRippleCanvas {
     });
   }
 
+  /** Convert viewport client coordinates into local canvas coordinates (handling 90° CW forced landscape) */
+  private clientToLocal(clientX: number, clientY: number): { x: number; y: number } {
+    const hostRect = this.host.getBoundingClientRect();
+    if (document.documentElement.classList.contains('is-online-forced-landscape')) {
+      return {
+        x: clientY - hostRect.top,
+        y: hostRect.right - clientX,
+      };
+    }
+    return {
+      x: clientX - hostRect.left,
+      y: clientY - hostRect.top,
+    };
+  }
+
   private getElementCenter(selector: string): { x: number; y: number } | null {
     const el = this.host.querySelector<HTMLElement>(selector);
     if (!el) return null;
-    const hostRect = this.host.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     if (r.width < 4 || r.height < 4) return null;
-    return {
-      x: r.left - hostRect.left + r.width / 2,
-      y: r.top - hostRect.top + r.height / 2,
-    };
+    return this.clientToLocal(r.left + r.width / 2, r.top + r.height / 2);
   }
 
   private addWave(w: Omit<FluidWavePacket, 'id' | 'bornAt'> & { delayMs?: number }): void {
@@ -360,10 +376,9 @@ export class PondRippleCanvas {
 
   /** Crisp graphic ripple burst when clicking the Jakyeon center crest */
   emitCrestBurst(clientX?: number, clientY?: number): void {
-    const hostRect = this.host.getBoundingClientRect();
     const base =
       clientX !== undefined && clientY !== undefined
-        ? { x: clientX - hostRect.left, y: clientY - hostRect.top }
+        ? this.clientToLocal(clientX, clientY)
         : this.getElementCenter('#ol-center-crest') ?? {
             x: (this.host.clientWidth || window.innerWidth) * 0.28,
             y: (this.host.clientHeight || window.innerHeight) * 0.48,
@@ -391,10 +406,10 @@ export class PondRippleCanvas {
   }
 
   emitFromElement(el: Element, _colorRgb = '18, 138, 250'): void {
-    const hostRect = this.host.getBoundingClientRect();
     const r = el.getBoundingClientRect();
-    const x = r.left - hostRect.left + r.width / 2;
-    const y = this.screenToWaterY(r.top - hostRect.top + r.height / 2);
+    const pt = this.clientToLocal(r.left + r.width / 2, r.top + r.height / 2);
+    const x = pt.x;
+    const y = this.screenToWaterY(pt.y);
     this.addWave({
       x,
       y,
@@ -474,9 +489,9 @@ export class PondRippleCanvas {
     const minIntervalMs = isPressed ? 42 : 420;
     if (now - this.lastTrailAt < minIntervalMs) return;
 
-    const hostRect = this.host.getBoundingClientRect();
-    const x = e.clientX - hostRect.left;
-    const screenY = e.clientY - hostRect.top;
+    const pt = this.clientToLocal(e.clientX, e.clientY);
+    const x = pt.x;
+    const screenY = pt.y;
     const y = this.screenToWaterY(screenY);
     const dist = Math.hypot(x - this.lastTrailX, screenY - this.lastTrailY);
     const minDistPx = isPressed ? 16 : 110;
@@ -523,9 +538,9 @@ export class PondRippleCanvas {
     if (orbHost) {
       this.emitFromElement(orbHost);
     }
-    const hostRect = this.host.getBoundingClientRect();
-    const x = e.clientX - hostRect.left;
-    const y = this.screenToWaterY(e.clientY - hostRect.top);
+    const pt = this.clientToLocal(e.clientX, e.clientY);
+    const x = pt.x;
+    const y = this.screenToWaterY(pt.y);
     const light = this.isLightTheme();
 
     // Direct touch/click right on or next to a lantern: gentle buoyant bob & golden splash!
@@ -616,12 +631,12 @@ export class PondRippleCanvas {
       this.cachedCrestAt = now;
       const el = this.host.querySelector<HTMLElement>('#ol-center-crest');
       if (el) {
-        const hostRect = this.host.getBoundingClientRect();
         const r = el.getBoundingClientRect();
         if (r.width > 20 && r.height > 20) {
+          const pt = this.clientToLocal(r.left + r.width * 0.5, r.top + r.height * 0.5);
           this.cachedCrestWater = {
-            x: r.left - hostRect.left + r.width * 0.5,
-            y: this.screenToWaterY(r.top - hostRect.top + r.height * 0.5),
+            x: pt.x,
+            y: this.screenToWaterY(pt.y),
             r: Math.max(r.width, r.height) * 0.48,
           };
         } else {
@@ -1692,6 +1707,8 @@ export class PondRippleCanvas {
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];
     window.removeEventListener('resize', this.boundResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.host.removeEventListener('pointermove', this.boundMove);
     this.host.removeEventListener('pointerdown', this.boundDown);
     this.lanternCanvas.remove();
