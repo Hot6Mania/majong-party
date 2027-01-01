@@ -61,7 +61,7 @@ function buildPreviewHtml(url: URL): string {
   const key = norm.startsWith('/paipu/') ? '/paipu' : norm;
   const meta = TAB_META[key] || TAB_META['/'];
   const canonicalUrl = `${url.origin}${norm === '/' ? '/' : norm}`;
-  const imageUrl = `${url.origin}/brand/og-preview.png?v=2`;
+  const imageUrl = `${url.origin}/brand/og-preview.png?v=3`;
 
   return `<!doctype html>
 <html lang="ko">
