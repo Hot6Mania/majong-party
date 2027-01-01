@@ -71,13 +71,12 @@ import {
   toggleAppFullscreen,
   triggerMobileAddressBarHide,
 } from './mobileViewport.ts';
-import { renderModelsView } from './modelsView.ts';
 import { OnlineLobbyController } from './onlineLobbyView.ts';
 import { openOnlineReportModal } from './onlineSocialModals.ts';
 import { PaipuViewerController } from './paipuViewerView.ts';
 import { initPwaPullToRefresh } from './pullToRefresh.ts';
 import { openScenarioStudioModal } from './scenarioStudioModal.ts';
-import { renderSettingsView } from './settingsView.ts';
+import { renderSettingsView, setActiveSettingsSubTab } from './settingsView.ts';
 import { McrTableViewController } from './tableView.ts';
 import { openYakuGuideModal } from './yakuGuideModal.ts';
 
@@ -87,6 +86,12 @@ const SVG_MOON = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" st
 const SVG_SUN = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`;
 const SVG_FS_ENTER = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>`;
 const SVG_FS_EXIT = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>`;
+const SVG_NAV_PLAY = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2.5"/><circle cx="12" cy="9" r="2.2"/><circle cx="9.2" cy="15.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="14.8" cy="15.5" r="1.4" fill="currentColor" stroke="none"/></svg>`;
+const SVG_NAV_ONLINE = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/></svg>`;
+const SVG_NAV_HISTORY = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>`;
+const SVG_NAV_STUDIO = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><line x1="17.5" y1="14" x2="17.5" y2="21"/><line x1="14" y1="17.5" x2="21" y2="17.5"/></svg>`;
+const SVG_NAV_YAKU = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>`;
+const SVG_NAV_SETTINGS = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
 
 export class MahjongPartyApp {
   private root: HTMLElement;
@@ -111,6 +116,7 @@ export class MahjongPartyApp {
 
   constructor(root: HTMLElement) {
     this.root = root;
+    onlineClient.ensureNativeAuthBridge();
     this.aiComputeBridge.start();
     installAutoCloudSyncListeners();
     initPwaPullToRefresh();
@@ -136,7 +142,12 @@ export class MahjongPartyApp {
     }
     // Resolve initial tab from clean URL path (`/play`, `/models`, `/history`, `/paipu/<id>`, `/yaku`)
     const initRoute = resolveRouteFromPath(window.location.pathname, window.location.search);
-    this.activeTab = initRoute.tab === 'paipu' ? 'history' : initRoute.tab;
+    if (initRoute.tab === 'models') {
+      setActiveSettingsSubTab('models');
+      this.activeTab = 'settings';
+    } else {
+      this.activeTab = initRoute.tab === 'paipu' ? 'history' : initRoute.tab;
+    }
     this.pendingOnlineRoomCode = initRoute.onlineRoomCode;
 
     // Auto-resume an in-progress match ONLY when landing on `/` or `/play`
@@ -475,13 +486,36 @@ export class MahjongPartyApp {
               </div>
             </div>
             <nav class="mp-nav" role="tablist">
-              <button class="mp-nav-btn ${this.activeTab === 'play' ? 'is-active' : ''}" data-tab="play">AI 대국</button>
-              <button class="mp-nav-btn ${this.activeTab === 'online' ? 'is-active' : ''}" data-tab="online">온라인 대전</button>
-              <button class="mp-nav-btn ${this.activeTab === 'models' ? 'is-active' : ''}" data-tab="models">모델 보관함</button>
-              <button class="mp-nav-btn ${this.activeTab === 'history' ? 'is-active' : ''}" data-tab="history">대국 기록</button>
-              <button class="mp-nav-btn" id="nav-studio-btn">국면 생성</button>
-              <button class="mp-nav-btn" id="nav-yaku-btn">역 도감</button>
-              <button class="mp-nav-btn ${this.activeTab === 'settings' ? 'is-active' : ''}" data-tab="settings">설정</button>
+              <button class="mp-nav-btn ${this.activeTab === 'play' ? 'is-active' : ''}" data-tab="play" title="AI 대국">
+                <span class="mp-nav-ico">${SVG_NAV_PLAY}</span>
+                <span class="mp-nav-lbl-full">AI 대국</span>
+                <span class="mp-nav-lbl-short">AI 대국</span>
+              </button>
+              <button class="mp-nav-btn ${this.activeTab === 'online' ? 'is-active' : ''}" data-tab="online" title="온라인 대전">
+                <span class="mp-nav-ico">${SVG_NAV_ONLINE}</span>
+                <span class="mp-nav-lbl-full">온라인 대전</span>
+                <span class="mp-nav-lbl-short">온라인</span>
+              </button>
+              <button class="mp-nav-btn ${this.activeTab === 'history' ? 'is-active' : ''}" data-tab="history" title="대국 기록">
+                <span class="mp-nav-ico">${SVG_NAV_HISTORY}</span>
+                <span class="mp-nav-lbl-full">대국 기록</span>
+                <span class="mp-nav-lbl-short">기록</span>
+              </button>
+              <button class="mp-nav-btn" id="nav-studio-btn" title="국면 생성">
+                <span class="mp-nav-ico">${SVG_NAV_STUDIO}</span>
+                <span class="mp-nav-lbl-full">국면 생성</span>
+                <span class="mp-nav-lbl-short">국면</span>
+              </button>
+              <button class="mp-nav-btn" id="nav-yaku-btn" title="역 도감">
+                <span class="mp-nav-ico">${SVG_NAV_YAKU}</span>
+                <span class="mp-nav-lbl-full">역 도감</span>
+                <span class="mp-nav-lbl-short">역 도감</span>
+              </button>
+              <button class="mp-nav-btn ${this.activeTab === 'settings' || this.activeTab === 'models' ? 'is-active' : ''}" data-tab="settings" title="설정 · 모델 보관함">
+                <span class="mp-nav-ico">${SVG_NAV_SETTINGS}</span>
+                <span class="mp-nav-lbl-full">설정</span>
+                <span class="mp-nav-lbl-short">설정</span>
+              </button>
             </nav>
             <div class="mp-topbar-right">
               ${
@@ -568,23 +602,27 @@ export class MahjongPartyApp {
   }
 
   private switchTab(tab: AppTab, opts?: { historyMode?: 'push' | 'replace' | 'none' }): void {
-    this.activeTab = tab;
-    if (tab !== 'play' && tab !== 'online' && this.activeTableCtrl) {
+    const resolvedTab: AppTab = tab === 'models' ? 'settings' : tab;
+    if (tab === 'models') {
+      setActiveSettingsSubTab('models');
+    }
+    this.activeTab = resolvedTab;
+    if (resolvedTab !== 'play' && resolvedTab !== 'online' && this.activeTableCtrl) {
       this.closeActiveMatch({ keepCheckpoint: true });
     }
-    if (tab !== 'online' && this.activeOnlineLobbyCtrl) {
+    if (resolvedTab !== 'online' && this.activeOnlineLobbyCtrl) {
       this.activeOnlineLobbyCtrl.dispose();
       this.activeOnlineLobbyCtrl = null;
     }
-    if (tab !== 'paipu' && this.activePaipuCtrl) {
+    if (resolvedTab !== 'paipu' && this.activePaipuCtrl) {
       this.activePaipuCtrl.dispose();
       this.activePaipuCtrl = null;
     }
     const mode = opts?.historyMode ?? 'push';
     if (mode !== 'none') {
-      syncBrowserUrl(pathForRoute(tab), mode);
+      syncBrowserUrl(pathForRoute(tab === 'models' ? 'models' : resolvedTab), mode);
     }
-    syncDocumentTitle(tab);
+    syncDocumentTitle(tab === 'models' ? 'models' : resolvedTab);
     this.renderShell();
     void this.renderActiveTab();
   }
@@ -909,8 +947,8 @@ export class MahjongPartyApp {
     }
 
     if (this.activeTab === 'models') {
-      await renderModelsView(main);
-      return;
+      setActiveSettingsSubTab('models');
+      this.activeTab = 'settings';
     }
 
     if (this.activeTab === 'history') {
@@ -924,6 +962,9 @@ export class MahjongPartyApp {
           this.darkTheme = resolveEffectiveTheme(getThemePref()) === 'dark';
           this.renderShell();
           void this.renderActiveTab();
+        },
+        onModelsCleared: () => {
+          this.aiPool.dispose();
         },
         onCheckUpdate: () => void this.triggerManualUpdateCheck(),
         hasAvailableUpdate: Boolean(this.availableUpdate?.hasUpdate),

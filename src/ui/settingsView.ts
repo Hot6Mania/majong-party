@@ -41,7 +41,8 @@ import {
   setAutoCloudSyncEnabled,
   syncAllWithCloud,
 } from '../storage/cloudSync.ts';
-import { getSavedMatchReviews, listMatchRecords } from '../storage/matchHistory.ts';
+import { clearAllMatchRecords, getSavedMatchReviews, listMatchRecords } from '../storage/matchHistory.ts';
+import { clearAllVaultModels, listVaultModels } from '../storage/mcrModelVault.ts';
 import {
   bindAppearanceControls,
   loadTableAppearance,
@@ -59,10 +60,19 @@ import {
   openAppInstallModal,
   requestFullscreenSafe,
 } from './mobileViewport.ts';
+import { renderModelsView } from './modelsView.ts';
 import { isPullToRefreshEnabledPref, setPullToRefreshEnabledPref } from './pullToRefresh.ts';
 import { showNativeToast } from './updateModal.ts';
 
-export type SettingsSubTab = 'general' | 'account' | 'gameplay' | 'data';
+export type SettingsSubTab = 'general' | 'account' | 'gameplay' | 'models' | 'data';
+
+const SET_TAB_ICONS: Record<SettingsSubTab, string> = {
+  general: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`,
+  account: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+  gameplay: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>`,
+  models: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>`,
+  data: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>`,
+};
 
 let activeSettingsSubTab: SettingsSubTab = 'general';
 
@@ -95,6 +105,7 @@ function fmtDateTime(ts: number): string {
 export interface SettingsViewOptions {
   onThemeChanged: () => void;
   onCheckUpdate?: () => void;
+  onModelsCleared?: () => void;
   hasAvailableUpdate?: boolean;
   latestUpdateVersion?: string;
   /** When mounted inside Online Lobby's own `settings` scene (never navigates to Play shell) */
@@ -106,6 +117,7 @@ export async function renderSettingsView(
   opts: SettingsViewOptions,
 ): Promise<void> {
   // Handle Discord OAuth2 callback returning directly to `/settings`
+  onlineClient.ensureNativeAuthBridge();
   const cb = onlineClient.consumeDiscordAuthCallbackFromHash();
   let statusNotice = '';
   let statusIsError = false;
@@ -126,14 +138,16 @@ export async function renderSettingsView(
   let editingNick = false;
   let cachedStats: CloudSyncStats | null = getCachedCloudSyncStats();
 
-  const [providers, userInitial, localMatchesInitial] = await Promise.all([
+  const [providers, userInitial, localMatchesInitial, vaultModelsInitial] = await Promise.all([
     onlineClient.getAuthProviders(),
     onlineClient.getToken() ? onlineClient.refreshMe() : Promise.resolve(null),
     listMatchRecords(),
+    listVaultModels(),
   ]);
   discordEnabled = providers.discordEnabled;
   let currentUser = userInitial ?? onlineClient.getState().user;
   let localMatches = localMatchesInitial;
+  let vaultModels = vaultModelsInitial;
 
   const isDesktop = isDesktopNativeApp();
   const webFsSupported = !isDesktop && canUseFullscreenApi();
@@ -602,7 +616,24 @@ export async function renderSettingsView(
       </section>
     `;
 
+    const vaultTotalBytes = vaultModels.reduce((sum, m) => sum + (m.sizeBytes || 0), 0);
     const dataHtml = `
+      <section class="mp-set-card">
+        <div class="mp-set-card-head">
+          <div>
+            <h2>다운로드된 AI 모델 · 저장 공간 관리</h2>
+            <p class="mp-sub">기기에 다운로드하거나 직접 등록한 AI 모델 파일(.onnx · .npz)을 한 번에 삭제해 저장 공간을 비울 수 있어요.</p>
+          </div>
+          <span class="mp-pill">모델 ${vaultModels.length}파일 · ${fmtBytes(vaultTotalBytes)}</span>
+        </div>
+        <div class="mp-set-acct-actions">
+          <button type="button" class="mp-btn mp-btn-danger" id="set-clear-models" ${vaultModels.length === 0 ? 'disabled' : ''}>
+            다운받은 모델 전부 삭제 (${vaultModels.length}파일 · ${fmtBytes(vaultTotalBytes)})
+          </button>
+          <button type="button" class="mp-btn" id="set-goto-models">모델 보관함 열기</button>
+        </div>
+      </section>
+
       <section class="mp-set-card">
         <div class="mp-set-card-head">
           <div>
@@ -614,6 +645,7 @@ export async function renderSettingsView(
         <div class="mp-set-acct-actions">
           <button type="button" class="mp-btn mp-btn-primary" id="set-backup-export">백업 파일 내보내기 (.json)</button>
           <button type="button" class="mp-btn" id="set-backup-import">백업 파일 가져오기</button>
+          <button type="button" class="mp-btn mp-btn-danger" id="set-clear-matches" ${localMatches.length === 0 ? 'disabled' : ''}>로컬 대국 기록 전부 삭제</button>
           <input type="file" id="set-backup-file" accept=".json,application/json" hidden />
         </div>
       </section>
@@ -639,7 +671,9 @@ export async function renderSettingsView(
           ? accountHtml
           : activeSettingsSubTab === 'gameplay'
             ? gameplayHtml
-            : dataHtml;
+            : activeSettingsSubTab === 'models'
+              ? `<div id="set-models-host"></div>`
+              : dataHtml;
 
     container.innerHTML = `
       <div class="mp-settings-shell ${opts.embeddedInOnline ? 'is-online-embedded' : ''}">
@@ -649,28 +683,53 @@ export async function renderSettingsView(
             : `<div class="mp-settings-head">
           <div>
             <h1>설정</h1>
-            <p class="mp-sub">화면 · 해상도 · 계정 연동 · 극한 압축 클라우드 동기화 · 탁자 조작을 한곳에서 관리해요.</p>
+            <p class="mp-sub">화면 · 계정 동기화 · 탁자 조작 · AI 모델 보관함 · 데이터를 한곳에서 관리해요.</p>
           </div>
         </div>`
         }
         <div class="mp-settings-tabs" role="tablist">
           ${(
             [
-              ['general', '일반 · 화면'],
-              ['account', '계정 · 동기화'],
-              ['gameplay', '탁자 · 조작'],
-              ['data', '데이터 · 정보'],
-            ] as Array<[SettingsSubTab, string]>
+              ['general', '일반 · 화면', '일반'],
+              ['account', '계정 · 동기화', '계정'],
+              ['gameplay', '탁자 · 조작', '탁자'],
+              ['models', '모델 보관함', '모델'],
+              ['data', '데이터 · 정보', '데이터'],
+            ] as Array<[SettingsSubTab, string, string]>
           )
             .map(
-              ([id, label]) =>
-                `<button type="button" role="tab" class="mp-settings-tab ${activeSettingsSubTab === id ? 'is-active' : ''}" data-set-tab="${id}">${label}</button>`,
+              ([id, fullLabel, shortLabel]) =>
+                `<button type="button" role="tab" class="mp-settings-tab ${activeSettingsSubTab === id ? 'is-active' : ''}" data-set-tab="${id}" title="${fullLabel}">
+                  <span class="mp-set-tab-ico">${SET_TAB_ICONS[id]}</span>
+                  <span class="mp-set-tab-full">${fullLabel}</span>
+                  <span class="mp-set-tab-short">${shortLabel}</span>
+                </button>`,
             )
             .join('')}
         </div>
         <div class="mp-settings-body">${bodyHtml}</div>
       </div>
     `;
+
+    if (activeSettingsSubTab === 'models') {
+      const modelsHost = container.querySelector<HTMLElement>('#set-models-host');
+      if (modelsHost) {
+        void renderModelsView(modelsHost, {
+          embeddedInSettings: true,
+          onModelsCleared: () => {
+            opts.onModelsCleared?.();
+            void listVaultModels().then((list) => {
+              vaultModels = list;
+            });
+          },
+          onChanged: () => {
+            void listVaultModels().then((list) => {
+              vaultModels = list;
+            });
+          },
+        });
+      }
+    }
 
     // Bind sub-tabs
     container.querySelectorAll<HTMLButtonElement>('[data-set-tab]').forEach((btn) => {
@@ -892,6 +951,40 @@ export async function renderSettingsView(
     if (audioHost) bindAudioMixerEvents(audioHost, { previewVoiceId: loadLobbyPrefs().humanVoiceId });
 
     // Data tab bindings
+    container.querySelector('#set-clear-models')?.addEventListener('click', async () => {
+      const curBytes = vaultModels.reduce((sum, m) => sum + (m.sizeBytes || 0), 0);
+      if (
+        !window.confirm(
+          `다운받은 AI 모델 ${vaultModels.length}개 파일(${fmtBytes(curBytes)})을 기기에서 전부 삭제할까요?\n(대국·복기 시 언제든 다시 다운로드할 수 있어요.)`,
+        )
+      ) {
+        return;
+      }
+      const res = await clearAllVaultModels();
+      opts.onModelsCleared?.();
+      vaultModels = await listVaultModels();
+      showNativeToast(
+        `다운받은 AI 모델 ${res.deletedCount}개(${fmtBytes(res.freedBytes)})를 모두 삭제했어요.`,
+      );
+      render();
+    });
+    container.querySelector('#set-goto-models')?.addEventListener('click', () => {
+      activeSettingsSubTab = 'models';
+      render();
+    });
+    container.querySelector('#set-clear-matches')?.addEventListener('click', async () => {
+      if (
+        !window.confirm(
+          `이 기기에 저장된 대국 기록 ${localMatches.length}건을 전부 삭제할까요?\n(클라우드에 동기화된 기록은 다시 불러올 수 있지만, 로컬 전용 기록은 복구할 수 없어요.)`,
+        )
+      ) {
+        return;
+      }
+      const removed = await clearAllMatchRecords();
+      localMatches = await listMatchRecords();
+      showNativeToast(`로컬 대국 기록 ${removed}건을 모두 삭제했어요.`);
+      render();
+    });
     container.querySelector('#set-backup-export')?.addEventListener('click', async () => {
       const json = await exportLocalBackupPayload();
       const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
@@ -930,4 +1023,27 @@ export async function renderSettingsView(
   };
 
   render();
+
+  const onNativeAuth = (ev: Event) => {
+    if (!container.isConnected) {
+      window.removeEventListener('mp-discord-auth-complete', onNativeAuth);
+      return;
+    }
+    const detail = (ev as CustomEvent<{ tokenApplied?: boolean; linked?: boolean; error?: string }>).detail;
+    if (detail?.error) {
+      statusNotice = detail.error;
+      statusIsError = true;
+      activeSettingsSubTab = 'account';
+      render();
+    } else if (detail?.tokenApplied || detail?.linked) {
+      currentUser = onlineClient.getState().user;
+      statusNotice = detail.linked
+        ? 'Discord 계정이 연동되었어요! 이제 다른 기기에서도 패보와 복기 기록이 동기화돼요.'
+        : 'Discord로 로그인되었어요!';
+      statusIsError = false;
+      activeSettingsSubTab = 'account';
+      render();
+    }
+  };
+  window.addEventListener('mp-discord-auth-complete', onNativeAuth);
 }

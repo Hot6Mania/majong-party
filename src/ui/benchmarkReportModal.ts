@@ -152,6 +152,7 @@ export function openBenchmarkReportModal(initialTab: BenchTab = 'standings'): vo
           <span>일장전(16국) ${d.ffaFullMatches + d.h2hFullMatches}판 · 4·2·1·0 MP 기준 1.75</span>
         </div>
 
+        <div class="bm-scroll-hint">← 좌우로 밀어 전체 지표를 확인하세요 →</div>
         <div class="bm-table-wrap">
           <table class="bm-table">
             <thead>
@@ -216,6 +217,7 @@ export function openBenchmarkReportModal(initialTab: BenchTab = 'standings'): vo
         <div class="bm-meta-strip">
           <span>각 모델별 5,280국 실전 로그 기반 기풍 · 화료·방총·후로·추론 속도 비교</span>
         </div>
+        <div class="bm-scroll-hint">← 좌우로 밀어 전체 지표를 확인하세요 →</div>
         <div class="bm-table-wrap">
           <table class="bm-table">
             <thead>
@@ -265,6 +267,7 @@ export function openBenchmarkReportModal(initialTab: BenchTab = 'standings'): vo
         <div class="bm-meta-strip">
           <span><b>1:3 상성 매트릭스</b> — 행(Row) 모델 1명 vs 열(Column) 모델 3명 복식 120국 국당 순득점</span>
         </div>
+        <div class="bm-scroll-hint">← 좌우로 밀어 전체 지표를 확인하세요 →</div>
         <div class="bm-table-wrap">
           <table class="bm-table bm-h2h-table">
             <thead>
@@ -320,7 +323,7 @@ export function openBenchmarkReportModal(initialTab: BenchTab = 'standings'): vo
   const renderModal = () => {
     overlay.innerHTML = `
       <div class="mp-modal bm-modal" role="dialog" aria-modal="true" aria-label="AI 9,240국 실측 벤치마크 데이터">
-        <div class="mp-modal-head oms-modal-head">
+        <div class="mp-modal-head oms-modal-head bm-modal-head">
           <div>
             <h3>딥러닝 AI 7종 · 9,240국 복식 리그 실측 데이터</h3>
             <small class="mp-sub">동일 패산 4좌석 순환 복식 벤치마크 · 공식 MCR 4·2·1·0 표준점수(MP) & Plackett-Luce Elo</small>

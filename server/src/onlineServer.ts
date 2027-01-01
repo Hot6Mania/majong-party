@@ -128,7 +128,24 @@ export class OnlinePartyServer {
   private readonly roomTimingOverride?: Partial<OnlineRoomTimingConfig>;
   private oauthStates = new Map<
     string,
-    { linkUserId?: string; returnOrigin: string; returnPath: string; expiresAt: number }
+    {
+      linkUserId?: string;
+      returnOrigin: string;
+      returnPath: string;
+      handoffId?: string;
+      clientKind: 'web' | 'android' | 'desktop';
+      expiresAt: number;
+    }
+  >();
+  private oauthHandoffs = new Map<
+    string,
+    {
+      token?: string;
+      linked?: boolean;
+      error?: string;
+      returnPath: string;
+      expiresAt: number;
+    }
   >();
 
   private socketsById = new Map<string, AuthedSocketState>();
@@ -1110,17 +1127,72 @@ export class OnlinePartyServer {
         return;
       }
 
+      if (method === 'GET' && url.pathname === '/api/auth/discord/handoff') {
+        const handoffId = (url.searchParams.get('id') || '').trim();
+        if (!/^[A-Za-z0-9_-]{16,96}$/.test(handoffId)) {
+          this.sendJson(req, res, 400, { ok: false, error: '유효하지 않은 인증 세션입니다.' });
+          return;
+        }
+        const now = Date.now();
+        for (const [k, v] of this.oauthHandoffs.entries()) {
+          if (v.expiresAt < now) this.oauthHandoffs.delete(k);
+        }
+        const entry = this.oauthHandoffs.get(handoffId);
+        if (!entry) {
+          this.sendJson(req, res, 200, { ok: true, status: 'pending' });
+          return;
+        }
+        this.oauthHandoffs.delete(handoffId);
+        this.sendJson(req, res, 200, {
+          ok: true,
+          status: 'done',
+          token: entry.token,
+          linked: entry.linked,
+          error: entry.error,
+          returnPath: entry.returnPath,
+        });
+        return;
+      }
+
       if (method === 'GET' && url.pathname === '/api/auth/discord/start') {
         const rawReturn = (url.searchParams.get('return_origin') || '').trim().replace(/\/+$/, '');
         const safeReturn =
           rawReturn && this.isOriginAllowed(rawReturn) ? rawReturn : this.frontendOrigin;
         const rawPath = (url.searchParams.get('return_path') || '/online').trim();
         const safePath = rawPath === '/settings' ? '/settings' : '/online';
+        const rawClient = (url.searchParams.get('client') || '').trim().toLowerCase();
+        const clientKind: 'web' | 'android' | 'desktop' =
+          rawClient === 'android' || rawReturn === 'https://appassets.androidplatform.net'
+            ? 'android'
+            : rawClient === 'desktop' ||
+                rawReturn.includes('tauri.localhost') ||
+                rawReturn.startsWith('tauri://')
+              ? 'desktop'
+              : 'web';
+        const rawHandoff = (url.searchParams.get('handoff_id') || '').trim();
+        const handoffId = /^[A-Za-z0-9_-]{16,96}$/.test(rawHandoff) ? rawHandoff : undefined;
+
         if (!this.discordClientId || !this.discordClientSecret) {
-          res.writeHead(302, {
-            Location: `${safeReturn}${safePath}#discord_error=${encodeURIComponent('Discord 로그인이 아직 서버에 설정되지 않았어요. (DISCORD_CLIENT_ID 필요)')}`,
-          });
-          res.end();
+          const errMsg = 'Discord 로그인이 아직 서버에 설정되지 않았어요. (DISCORD_CLIENT_ID 필요)';
+          if (handoffId) {
+            this.oauthHandoffs.set(handoffId, {
+              error: errMsg,
+              returnPath: safePath,
+              expiresAt: Date.now() + 5 * 60_000,
+            });
+          }
+          if (clientKind !== 'web') {
+            this.sendOAuthBridgeHtml(res, {
+              clientKind,
+              returnPath: safePath,
+              error: errMsg,
+            });
+          } else {
+            res.writeHead(302, {
+              Location: `${safeReturn}${safePath}#discord_error=${encodeURIComponent(errMsg)}`,
+            });
+            res.end();
+          }
           return;
         }
         let linkUserId: string | undefined;
@@ -1139,6 +1211,8 @@ export class OnlinePartyServer {
           linkUserId,
           returnOrigin: safeReturn,
           returnPath: safePath,
+          handoffId,
+          clientKind,
           expiresAt: now + 10 * 60_000,
         });
         const authUrl = new URL('https://discord.com/api/oauth2/authorize');
@@ -1158,12 +1232,43 @@ export class OnlinePartyServer {
         this.oauthStates.delete(stateKey);
         const returnOrigin = st?.returnOrigin || this.frontendOrigin;
         const returnPath = st?.returnPath || '/online';
-        const redirectErr = (message: string) => {
+        const clientKind: 'web' | 'android' | 'desktop' =
+          st?.clientKind ??
+          (returnOrigin === 'https://appassets.androidplatform.net'
+            ? 'android'
+            : returnOrigin.includes('tauri.localhost') || returnOrigin.startsWith('tauri://')
+              ? 'desktop'
+              : 'web');
+
+        const finishOAuth = (result: { token?: string; linked?: boolean; error?: string }) => {
+          if (st?.handoffId) {
+            this.oauthHandoffs.set(st.handoffId, {
+              ...result,
+              returnPath,
+              expiresAt: Date.now() + 5 * 60_000,
+            });
+          }
+          if (clientKind !== 'web') {
+            this.sendOAuthBridgeHtml(res, {
+              clientKind,
+              returnPath,
+              token: result.token,
+              linked: result.linked,
+              error: result.error,
+            });
+            return;
+          }
+          const hashParams = new URLSearchParams();
+          if (result.token) hashParams.set('discord_token', result.token);
+          if (result.linked) hashParams.set('discord_linked', '1');
+          if (result.error) hashParams.set('discord_error', result.error);
           res.writeHead(302, {
-            Location: `${returnOrigin}${returnPath}#discord_error=${encodeURIComponent(message)}`,
+            Location: `${returnOrigin}${returnPath}#${hashParams.toString()}`,
           });
           res.end();
         };
+
+        const redirectErr = (message: string) => finishOAuth({ error: message });
 
         if (!st || st.expiresAt < Date.now()) {
           redirectErr('Discord 인증 세션이 만료되었어요. 다시 시도해 주세요.');
@@ -1216,16 +1321,13 @@ export class OnlinePartyServer {
             providerSubject: meJson.id,
             linkToUserId: st.linkUserId,
             fallbackNickname: meJson.global_name || meJson.username || '작연유저',
-            deviceLabel: 'discord',
+            deviceLabel: clientKind === 'android' ? 'android_discord' : clientKind === 'desktop' ? 'desktop_discord' : 'discord',
           });
           if (!upsert.ok) {
             redirectErr(upsert.error);
             return;
           }
-          res.writeHead(302, {
-            Location: `${returnOrigin}${returnPath}#discord_token=${encodeURIComponent(upsert.token)}`,
-          });
-          res.end();
+          finishOAuth({ token: upsert.token, linked: Boolean(st.linkUserId) });
         } catch {
           redirectErr('Discord 인증 처리 중 오류가 발생했어요.');
         }
@@ -1611,6 +1713,79 @@ export class OnlinePartyServer {
         error: err instanceof Error ? err.message : 'Internal server error',
       });
     }
+  }
+
+  private sendOAuthBridgeHtml(
+    res: ServerResponse,
+    opts: {
+      clientKind: 'android' | 'desktop';
+      returnPath: string;
+      token?: string;
+      linked?: boolean;
+      error?: string;
+    },
+  ): void {
+    const escHtml = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const isErr = Boolean(opts.error);
+    const params = new URLSearchParams();
+    params.set('path', opts.returnPath === '/settings' ? '/settings' : '/online');
+    if (opts.token) params.set('token', opts.token);
+    if (opts.linked) params.set('linked', '1');
+    if (opts.error) params.set('error', opts.error);
+    const deepLink = `jakyeon://auth/callback?${params.toString()}`;
+    const title = isErr
+      ? 'Discord 로그인 오류'
+      : opts.linked
+        ? 'Discord 계정 연동 완료'
+        : 'Discord 로그인 완료';
+    const desc = isErr
+      ? escHtml(opts.error || '인증 처리 중 오류가 발생했어요.')
+      : opts.clientKind === 'android'
+        ? '아래 버튼을 누르거나 작연 앱으로 돌아가면 자동으로 로그인돼요.'
+        : '이 브라우저 탭을 닫고 작연 PC 앱으로 돌아가면 자동으로 로그인돼요.';
+    const autoScript =
+      opts.clientKind === 'android'
+        ? `<script>setTimeout(function(){try{window.location.href=${JSON.stringify(deepLink)};}catch(e){}},120);</script>`
+        : '';
+    const actionHtml =
+      opts.clientKind === 'android'
+        ? `<a class="btn" href="${escHtml(deepLink)}">작연 앱으로 돌아가기</a>
+           <p class="sub">앱이 자동으로 열리지 않으면 최근 앱 전환으로 작연 앱에 돌아와 주세요.</p>`
+        : `<p class="sub">이 창은 닫으셔도 돼요.</p>`;
+
+    const html = `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>${title} · 작연</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(circle at 50% 20%,#16322b 0%,#0b141c 70%);color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif}
+  .card{width:min(420px,100%);padding:28px 24px;border-radius:20px;background:rgba(15,23,42,.88);border:1px solid rgba(148,163,184,.24);box-shadow:0 20px 50px rgba(0,0,0,.5);text-align:center}
+  .badge{display:inline-flex;align-items:center;justify-content:center;width:54px;height:54px;border-radius:999px;font-size:26px;font-weight:900;margin-bottom:14px;background:${isErr ? 'rgba(239,68,68,.2)' : 'rgba(16,185,129,.2)'};color:${isErr ? '#fca5a5' : '#6ee7b7'};border:1px solid ${isErr ? 'rgba(248,113,113,.45)' : 'rgba(52,211,153,.45)'}}
+  h1{margin:0 0 8px;font-size:20px;font-weight:800}
+  p{margin:0 0 18px;font-size:14px;line-height:1.55;color:#cbd5e1}
+  .btn{display:inline-flex;align-items:center;justify-content:center;width:100%;padding:13px 18px;border-radius:12px;background:#3b82f6;color:#fff;font-size:15px;font-weight:800;text-decoration:none;box-shadow:0 8px 22px rgba(59,130,246,.38)}
+  .sub{margin:14px 0 0;font-size:12px;color:#94a3b8}
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">${isErr ? '!' : '✓'}</div>
+    <h1>${title}</h1>
+    <p>${desc}</p>
+    ${actionHtml}
+  </div>
+  ${autoScript}
+</body>
+</html>`;
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(html);
   }
 
   listen(port = 8780, host = '0.0.0.0'): Promise<number> {

@@ -14,6 +14,7 @@ import {
 import {
   type StoredModelFileMeta,
   checkPublicModelExists,
+  clearAllVaultModels,
   deleteVaultModel,
   downloadRemoteModelToVault,
   listVaultModels,
@@ -21,6 +22,7 @@ import {
 } from '../storage/mcrModelVault.ts';
 import { openBenchmarkReportModal } from './benchmarkReportModal.ts';
 import { openModelDetailModal } from './modelDetailModal.ts';
+import { showNativeToast } from './updateModal.ts';
 
 const SVG_UPLOAD = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
 
@@ -99,9 +101,22 @@ export async function inspectAllModelStatuses(): Promise<ModelStatusInfo[]> {
   return results;
 }
 
-export async function renderModelsView(container: HTMLElement, onChanged?: () => void): Promise<void> {
+export interface ModelsViewOptions {
+  embeddedInSettings?: boolean;
+  onChanged?: () => void;
+  onModelsCleared?: () => void;
+}
+
+export async function renderModelsView(
+  container: HTMLElement,
+  onChangedOrOpts?: (() => void) | ModelsViewOptions,
+): Promise<void> {
+  const opts: ModelsViewOptions =
+    typeof onChangedOrOpts === 'function' ? { onChanged: onChangedOrOpts } : (onChangedOrOpts ?? {});
+  const onChanged = opts.onChanged;
   container.innerHTML = `<div class="mp-loading">내 기기에 준비된 AI 모델을 확인하고 있어요...</div>`;
   const [statuses, vaultFiles] = await Promise.all([inspectAllModelStatuses(), listVaultModels()]);
+  const vaultKeys = new Set(vaultFiles.map((v) => v.key));
 
   const uniquePublicFiles = new Map<string, number>();
   for (const s of statuses) {
@@ -139,7 +154,7 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
     : '브라우저 온디바이스 추론 · WASM SIMD · ONNX 및 OPFS 로컬 보관함';
 
   container.innerHTML = `
-    <div class="mp-page">
+    <div class="mp-page ${opts.embeddedInSettings ? 'is-embedded-settings' : ''}">
       <div class="mp-page-head">
         <div>
           <h2>로컬 AI 모델 보관함</h2>
@@ -148,8 +163,9 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
         </div>
         <div class="mp-stat-group">
           <div class="mp-stat-pill">준비된 딥러닝 AI <b>${readyNeuralCount}/${totalNeuralCount}종</b> · ${fmtBytes(totalPublicBytes + totalVaultBytes)}</div>
-          ${totalVaultBytes > 0 ? `<div class="mp-stat-pill">직접 등록 <b>${fmtBytes(totalVaultBytes)}</b></div>` : ''}
+          ${totalVaultBytes > 0 ? `<div class="mp-stat-pill">다운로드 보관함 <b>${vaultFiles.length}파일 · ${fmtBytes(totalVaultBytes)}</b></div>` : ''}
           <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="models-open-benchmark">9,240국 실측 벤치마크 보기</button>
+          ${vaultFiles.length > 0 ? `<button type="button" class="mp-btn mp-btn-sm mp-btn-danger" id="models-clear-all-vault">다운받은 모델 전부 삭제</button>` : ''}
         </div>
       </div>
 
@@ -187,6 +203,13 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
         ${statuses
           .map(({ entry, ready, sourceLabel }) => {
             const canDownload = !ready && (entry.remoteUrls?.length ?? 0) > 0;
+            const hasVaultFiles =
+              entry.engine !== 'heuristic' &&
+              entry.engine !== 'botzone_bridge' &&
+              entry.localFiles.some((f, idx) => {
+                const rn = entry.remoteUrls?.[idx]?.split('/').pop();
+                return vaultKeys.has(f) || (rn ? vaultKeys.has(rn) : false);
+              });
             return `
             <div class="mp-model-card ${ready ? 'is-ready' : ''}" style="--tier-accent:${entry.accentColor}">
               <div class="mc-top">
@@ -209,6 +232,11 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
                 <span class="mc-repo">${esc(entry.sourceRepo)}</span>
                 <div class="mc-foot-acts">
                   <button type="button" class="mp-btn mp-btn-sm mc-detail-btn" data-detail-id="${esc(entry.id)}">상세 설명</button>
+                  ${
+                    hasVaultFiles
+                      ? `<button type="button" class="mp-btn mp-btn-sm mc-del-model-btn" data-del-id="${esc(entry.id)}" title="이 모델의 다운로드 파일 삭제">삭제</button>`
+                      : ''
+                  }
                   ${
                     canDownload
                       ? `<button class="mp-btn mp-btn-primary mp-btn-sm mc-dl-btn" data-id="${esc(entry.id)}">바로 다운로드</button>`
@@ -309,7 +337,7 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
         }
       });
       onChanged?.();
-      await renderModelsView(container, onChanged);
+      await renderModelsView(container, opts);
     } catch (err) {
       btn.disabled = false;
       btn.textContent = '다시 시도';
@@ -319,6 +347,38 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
 
   container.querySelector('#models-open-benchmark')?.addEventListener('click', () => {
     openBenchmarkReportModal('standings');
+  });
+
+  container.querySelector('#models-clear-all-vault')?.addEventListener('click', async () => {
+    if (
+      !window.confirm(
+        `다운로드된 AI 모델 ${vaultFiles.length}개 파일(${fmtBytes(totalVaultBytes)})을 기기에서 모두 삭제할까요?\n(언제든 다시 내려받을 수 있어요.)`,
+      )
+    ) {
+      return;
+    }
+    const res = await clearAllVaultModels();
+    opts.onModelsCleared?.();
+    onChanged?.();
+    showNativeToast(`다운로드된 AI 모델 ${res.deletedCount}개(${fmtBytes(res.freedBytes)})를 모두 삭제했어요.`);
+    await renderModelsView(container, opts);
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('.mc-del-model-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const entry = MCR_MODEL_CATALOG.find((m) => m.id === btn.dataset.delId);
+      if (!entry) return;
+      if (!window.confirm(`${entry.name} 모델 파일을 기기에서 삭제할까요?`)) return;
+      for (let i = 0; i < entry.localFiles.length; i++) {
+        await deleteVaultModel(entry.localFiles[i]);
+        const rn = entry.remoteUrls?.[i]?.split('/').pop();
+        if (rn && rn !== entry.localFiles[i]) await deleteVaultModel(rn);
+      }
+      opts.onModelsCleared?.();
+      onChanged?.();
+      showNativeToast(`${entry.shortName} 모델 파일을 삭제했어요.`);
+      await renderModelsView(container, opts);
+    });
   });
 
   container.querySelectorAll<HTMLButtonElement>('.mc-detail-btn').forEach((btn) => {
@@ -366,7 +426,7 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
       if (barFill) barFill.style.width = '100%';
       if (barTxt) barTxt.textContent = '모든 딥러닝 AI 모델 다운로드가 완료됐어요!';
       onChanged?.();
-      await renderModelsView(container, onChanged);
+      await renderModelsView(container, opts);
     } catch (err) {
       btn.disabled = false;
       btn.textContent = '전체 다운로드 다시 시도';
@@ -450,14 +510,15 @@ export async function renderModelsView(container: HTMLElement, onChanged?: () =>
       customEngine: (engSel?.value as McrAiEngineKind) || 'resfused38',
     });
     onChanged?.();
-    await renderModelsView(container, onChanged);
+    await renderModelsView(container, opts);
   });
 
   container.querySelectorAll<HTMLButtonElement>('.vault-del-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       await deleteVaultModel(btn.dataset.key!);
+      opts.onModelsCleared?.();
       onChanged?.();
-      await renderModelsView(container, onChanged);
+      await renderModelsView(container, opts);
     });
   });
 

@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var pageLoaded = false
     @Volatile private var isActivityVisible = true
     @Volatile private var activeUpdateCbId: String? = null
+    @Volatile private var pendingAuthCallbackJson: String? = null
     private var lastImeVisible = false
     private var lastBackPressMs = 0L
     private val checkingInstall = AtomicBoolean()
@@ -379,6 +380,31 @@ class MainActivity : AppCompatActivity() {
             if (ready != null) {
                 requestInstall(ready, null)
             }
+            return
+        }
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val uri = intent.data
+            if (uri != null && uri.scheme == "jakyeon" && uri.host == "auth") {
+                val payload = JSONObject()
+                uri.getQueryParameter("token")?.takeIf { it.isNotBlank() }?.let { payload.put("token", it) }
+                if (uri.getQueryParameter("linked") == "1") payload.put("linked", true)
+                uri.getQueryParameter("error")?.takeIf { it.isNotBlank() }?.let { payload.put("error", it) }
+                val rawPath = uri.getQueryParameter("path").orEmpty()
+                payload.put("path", if (rawPath == "/settings") "/settings" else "/online")
+                deliverAuthCallbackToJs(payload.toString())
+            }
+        }
+    }
+
+    private fun deliverAuthCallbackToJs(payloadJson: String) {
+        pendingAuthCallbackJson = payloadJson
+        webView.post {
+            if (!isDestroyed && !isFinishing && pageLoaded && internalOrigin(Uri.parse(webView.url.orEmpty()))) {
+                val pending = pendingAuthCallbackJson ?: return@post
+                pendingAuthCallbackJson = null
+                val js = "window.__jakyeonOnAuthCallback && window.__jakyeonOnAuthCallback(${JSONObject.quote(pending)});"
+                webView.evaluateJavascript(js, null)
+            }
         }
     }
 
@@ -476,6 +502,7 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 pageLoaded = true
                 emitUpdateStateToJs()
+                pendingAuthCallbackJson?.let { deliverAuthCallbackToJs(it) }
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

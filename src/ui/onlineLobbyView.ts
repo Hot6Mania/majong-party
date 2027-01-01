@@ -149,6 +149,7 @@ export class OnlineLobbyController {
   private cb: OnlineLobbyCallbacks;
   private unsubState: (() => void) | null = null;
   private unsubMsg: (() => void) | null = null;
+  private onNativeDiscordAuth: ((ev: Event) => void) | null = null;
   private clockTimer: ReturnType<typeof setInterval> | null = null;
 
   private clientState: OnlineClientState = onlineClient.getState();
@@ -270,6 +271,19 @@ export class OnlineLobbyController {
     });
 
     this.unsubMsg = onlineClient.subscribeMessages((msg) => this.handleServerMsg(msg));
+    onlineClient.ensureNativeAuthBridge();
+    this.onNativeDiscordAuth = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tokenApplied?: boolean; linked?: boolean; error?: string }>).detail;
+      if (detail?.error) {
+        this.authError = detail.error;
+        this.render();
+      } else if (detail?.tokenApplied || detail?.linked) {
+        this.authError = '';
+        this.showToast(detail.linked ? 'Discord 계정이 연동되었어요!' : 'Discord로 로그인되었어요!');
+        void this.refreshFriendsData().finally(() => this.render());
+      }
+    };
+    window.addEventListener('mp-discord-auth-complete', this.onNativeDiscordAuth);
     this.clockTimer = setInterval(() => this.tickDynamicTimers(), 500);
 
     void this.bootstrap(opts?.initialRoomCode);
@@ -2639,6 +2653,10 @@ export class OnlineLobbyController {
   dispose(): void {
     this.unsubState?.();
     this.unsubMsg?.();
+    if (this.onNativeDiscordAuth) {
+      window.removeEventListener('mp-discord-auth-complete', this.onNativeDiscordAuth);
+      this.onNativeDiscordAuth = null;
+    }
     this.tcRangePicker?.dispose();
     this.tcRangePicker = null;
     this.rippleCanvas?.dispose();

@@ -192,6 +192,31 @@ describe('Phase 2 E2E: Live HTTP + WebSocket OnlinePartyServer (Season 0)', () =
       expect(prov.ok).toBe(true);
       expect(typeof prov.discordEnabled).toBe('boolean');
 
+      // 8b. Android Discord OAuth must NEVER redirect external Chrome to appassets.androidplatform.net
+      const handoffId = 'android_test_handoff_0123456789abcdef';
+      const startRes = await fetch(
+        `${baseUrl}/api/auth/discord/start?return_origin=${encodeURIComponent('https://appassets.androidplatform.net')}&return_path=/online&client=android&handoff_id=${handoffId}`,
+        { redirect: 'manual' },
+      );
+      expect(startRes.status).toBe(200);
+      expect(startRes.headers.get('content-type') || '').toContain('text/html');
+      const startHtml = await startRes.text();
+      expect(startHtml).toContain('jakyeon://auth/callback');
+      expect(startHtml).not.toContain('appassets.androidplatform.net');
+
+      const handoffRes = await fetch(`${baseUrl}/api/auth/discord/handoff?id=${handoffId}`).then(
+        (r) => r.json() as Promise<any>,
+      );
+      expect(handoffRes.ok).toBe(true);
+      expect(handoffRes.status).toBe('done');
+      expect(handoffRes.error).toBeTruthy();
+
+      // Second read must return pending (strictly one-time consume!)
+      const handoffAgain = await fetch(`${baseUrl}/api/auth/discord/handoff?id=${handoffId}`).then(
+        (r) => r.json() as Promise<any>,
+      );
+      expect(handoffAgain.status).toBe('pending');
+
       // 9. Verify RSA-OAEP-256 + AES-256-GCM public-key hybrid encryption roundtrip & tamper rejection
       const boxA = new ServerAiCryptoBox();
       const boxB = new ServerAiCryptoBox();

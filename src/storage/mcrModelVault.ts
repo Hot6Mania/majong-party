@@ -227,6 +227,66 @@ export async function deleteVaultModel(key: string): Promise<void> {
   });
 }
 
+/** Delete every downloaded / user-uploaded model from Native disk, OPFS, and IndexedDB. */
+export async function clearAllVaultModels(): Promise<{ deletedCount: number; freedBytes: number }> {
+  const existing = await listVaultModels();
+  const deletedCount = existing.length;
+  const freedBytes = existing.reduce((sum, item) => sum + (item.sizeBytes || 0), 0);
+
+  // 1. Delete native disk files (Android / Desktop Tauri)
+  if (isNativeApp()) {
+    const nativeFiles = await listNativeModelFiles();
+    const names = new Set<string>([
+      ...existing.map((m) => m.key.replace(/[^a-zA-Z0-9._-]/g, '_')),
+      ...existing.map((m) => m.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')),
+      ...nativeFiles.map((nf) => nf.fileName),
+    ]);
+    for (const name of names) {
+      if (name) {
+        try {
+          await deleteNativeModelFile(name);
+        } catch {
+          // continue best-effort
+        }
+      }
+    }
+  }
+
+  // 2. Purge OPFS directory completely (catches any orphaned .onnx/.npz blobs too)
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.getDirectory) {
+      const root = await navigator.storage.getDirectory();
+      await root.removeEntry(OPFS_DIR, { recursive: true });
+    }
+  } catch {
+    // Fallback: remove individual known entries if recursive delete isn't supported
+    const opfsDir = await getOpfsDir();
+    if (opfsDir) {
+      for (const item of existing) {
+        try {
+          await opfsDir.removeEntry(item.key.replace(/[^a-zA-Z0-9._-]/g, '_'));
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  // 3. Clear IndexedDB meta & blob stores
+  if (typeof indexedDB !== 'undefined') {
+    const db = await openVaultDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([META_STORE, BLOB_STORE], 'readwrite');
+      tx.objectStore(META_STORE).clear();
+      tx.objectStore(BLOB_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  return { deletedCount, freedBytes };
+}
+
 /** Check whether a pre-prepared static file exists under `/models/<fileName>` */
 export async function checkPublicModelExists(fileName: string): Promise<{ ok: boolean; sizeBytes: number }> {
   try {

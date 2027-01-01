@@ -9,6 +9,7 @@
  */
 
 import type { MatchLength } from '../mcr/mcrGame.ts';
+import { isDesktopNativeApp, isNativeApp } from '../native/androidBridge.ts';
 import { diagLog } from '../storage/diagLogger.ts';
 import type {
   ClientWsMessage,
@@ -384,6 +385,149 @@ export class OnlineClient {
     }
   }
 
+  private activeHandoffTimer: ReturnType<typeof setInterval> | null = null;
+  private activeHandoffCleanup: (() => void) | null = null;
+
+  private isEmbeddedNativeOrigin(): boolean {
+    if (typeof window === 'undefined') return false;
+    if (isNativeApp() || isDesktopNativeApp()) return true;
+    const orig = window.location.origin || '';
+    return (
+      orig === 'https://appassets.androidplatform.net' ||
+      orig.includes('tauri.localhost') ||
+      window.location.protocol === 'tauri:'
+    );
+  }
+
+  private generateHandoffId(): string {
+    const bytes = new Uint8Array(24);
+    try {
+      crypto.getRandomValues(bytes);
+    } catch {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  private stopHandoffPolling(): void {
+    if (this.activeHandoffTimer) {
+      clearInterval(this.activeHandoffTimer);
+      this.activeHandoffTimer = null;
+    }
+    this.activeHandoffCleanup?.();
+    this.activeHandoffCleanup = null;
+  }
+
+  private async finalizeNativeDiscordAuth(payload: {
+    token?: string;
+    linked?: boolean;
+    error?: string;
+    returnPath?: string;
+  }): Promise<void> {
+    this.stopHandoffPolling();
+    if (payload.token) {
+      this.setToken(payload.token);
+      await this.refreshMe();
+      this.connect();
+    } else if (payload.linked) {
+      await this.refreshMe();
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('mp-discord-auth-complete', {
+          detail: {
+            tokenApplied: Boolean(payload.token),
+            linked: Boolean(payload.linked),
+            error: payload.error,
+            returnPath: payload.returnPath || '/online',
+          },
+        }),
+      );
+    }
+  }
+
+  /** Install global native deep-link receiver (`jakyeon://auth/callback?...`) once. */
+  ensureNativeAuthBridge(): void {
+    if (typeof window === 'undefined') return;
+    const win = window as Window & {
+      __jakyeonOnAuthCallback?: (jsonStr: string) => void;
+    };
+    if (win.__jakyeonOnAuthCallback) return;
+    win.__jakyeonOnAuthCallback = (jsonStr: string) => {
+      try {
+        const parsed = JSON.parse(jsonStr) as {
+          token?: string;
+          linked?: boolean;
+          error?: string;
+          path?: string;
+        };
+        void this.finalizeNativeDiscordAuth({
+          token: parsed.token,
+          linked: parsed.linked,
+          error: parsed.error,
+          returnPath: parsed.path,
+        });
+      } catch {
+        // ignore malformed bridge payload
+      }
+    };
+  }
+
+  private startNativeHandoffPolling(handoffId: string, returnPath: '/online' | '/settings'): void {
+    this.stopHandoffPolling();
+    this.ensureNativeAuthBridge();
+    const startedAt = Date.now();
+    let inFlight = false;
+    let settled = false;
+
+    const checkOnce = async () => {
+      if (settled || inFlight) return;
+      if (Date.now() - startedAt > 5 * 60_000) {
+        this.stopHandoffPolling();
+        return;
+      }
+      inFlight = true;
+      try {
+        const res = await this.apiRequest<{
+          ok?: boolean;
+          status?: 'pending' | 'done';
+          token?: string;
+          linked?: boolean;
+          error?: string;
+          returnPath?: string;
+        }>(`/api/auth/discord/handoff?id=${encodeURIComponent(handoffId)}`, { auth: false });
+        if (!settled && res.ok && res.status === 'done') {
+          settled = true;
+          await this.finalizeNativeDiscordAuth({
+            token: res.token,
+            linked: res.linked,
+            error: res.error,
+            returnPath: res.returnPath || returnPath,
+          });
+        }
+      } catch {
+        // transient network error while app is switching foreground — retry on next tick
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const onWake = () => {
+      if (document.visibilityState === 'visible') {
+        void checkOnce();
+      }
+    };
+    const onFocus = () => void checkOnce();
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onFocus);
+    this.activeHandoffCleanup = () => {
+      settled = true;
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onFocus);
+    };
+    this.activeHandoffTimer = setInterval(() => void checkOnce(), 1500);
+  }
+
   /** Redirect user to OCI Server Discord OAuth2 start endpoint (login or upgrade guest account). */
   startDiscordAuth(mode: 'login' | 'link', returnPath: '/online' | '/settings' = '/online'): void {
     if (typeof window === 'undefined') return;
@@ -394,6 +538,26 @@ export class OnlineClient {
     if (mode === 'link' && this.token) {
       params.set('link_token', this.token);
     }
+
+    if (this.isEmbeddedNativeOrigin()) {
+      const isAndroid =
+        window.location.origin === 'https://appassets.androidplatform.net' ||
+        Boolean((window as any).JakyeonAndroid);
+      const handoffId = this.generateHandoffId();
+      params.set('client', isAndroid ? 'android' : 'desktop');
+      params.set('handoff_id', handoffId);
+      this.startNativeHandoffPolling(handoffId, returnPath);
+      const authUrl = `${base}/api/auth/discord/start?${params.toString()}`;
+      if (isAndroid) {
+        // Triggers MainActivity.shouldOverrideUrlLoading -> opens external Chrome while WebView stays alive!
+        window.location.href = authUrl;
+      } else {
+        const opened = window.open(authUrl, '_blank', 'noopener,noreferrer');
+        if (!opened) window.location.href = authUrl;
+      }
+      return;
+    }
+
     window.location.href = `${base}/api/auth/discord/start?${params.toString()}`;
   }
 

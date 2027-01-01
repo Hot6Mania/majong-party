@@ -1,12 +1,12 @@
 /**
  * Dedicated Full-Viewport 4-Seat 입체 나니키루 Scenario Editor (`fullTableEditorModal.ts`),
- * inspired directly by paipu-review's `/editor` (`scenarioEditorView.ts`).
- *
- * Layout:
- *  - Full-viewport 100vw × 100dvh studio workspace (separate window from 평면 나니키루)
- *  - Slim top editor toolbar: `← 평면으로` · Round/Seat/Turn/Wall · `2D/3D` · `랜덤 입체` · `입체 PNG` · `✕`
- *  - Left column (~62%): Full-size live 2D/3D 4-seat tabletop + Viewer hand with AI probability bars
- *  - Right docked inspector (~38%): 3 tabs (`배치 · 팔레트` / `국면 · 점수 · 화패` / `AI 분석 · 어시스트`)
+ * modeled faithfully on paipu-review's interactive `/editor` (`scenarioEditorView.ts`) UX
+ * and adapted natively for MCR (국표마작):
+ *  - Direct `+` empty slots on all 4 rivers, all 4 meld zones, all 4 flower pockets, and self hand
+ *  - Click center compass core (round/wind/turn/wall) or any of the 4 score bars / seat plates
+ *    to open anchored inline popovers for instant score, nickname, flower, wind, & wall editing
+ *  - Undo / Redo stack (`Ctrl+Z` / `Ctrl+Y`), 2D interactive edit + 3D live preview toggle
+ *  - Docked right tile/flower palette + multi-model deep learning AI evaluation & 8-fan Tenpai assist
  */
 
 import { formatActionLabelKo } from '../ai/features/action235.ts';
@@ -24,6 +24,7 @@ import {
 import { TileId, WIND_CHARS, WIND_NAMES_KO, sortTileIds, tileNameKo } from '../mcr/tiles.ts';
 import { analyzeHandYakuPotential } from '../mcr/yakuPotential.ts';
 import {
+  type Board2DEditorOptions,
   attachBoard2DScaler,
   computeStageAppearanceStyling,
   renderMcrBoard2DHtml,
@@ -51,8 +52,24 @@ import {
 } from './scenarioStudioModal.ts';
 
 function esc(s: unknown): string {
-  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
+
+type EditorAddZone =
+  | 'hand'
+  | 'river'
+  | 'chi'
+  | 'pon'
+  | 'daiminkan'
+  | 'shominkan'
+  | 'ankan'
+  | 'flower';
+
+type ActivePopover = { kind: 'round' } | { kind: 'seat'; seat: number } | null;
 
 interface EditorState {
   roundWind: number;
@@ -70,7 +87,29 @@ interface EditorState {
   roundEvents: BotzoneStepEvent[];
 }
 
-function cloneState(s: ScenarioStudioSeed): EditorState {
+const FLOWER_IDS: readonly number[] = [
+  TileId.F0,
+  TileId.F1,
+  TileId.F2,
+  TileId.F3,
+  TileId.F4,
+  TileId.F5,
+  TileId.F6,
+  TileId.F7,
+];
+
+const ZONE_LABELS: Record<EditorAddZone, string> = {
+  hand: '내 손패',
+  river: '버림패',
+  chi: '치 후로',
+  pon: '퐁 후로',
+  daiminkan: '대명공',
+  shominkan: '가깡',
+  ankan: '암공',
+  flower: '화패',
+};
+
+function cloneState(s: ScenarioStudioSeed | EditorState): EditorState {
   return {
     roundWind: s.roundWind,
     roundNumber: s.roundNumber,
@@ -95,6 +134,24 @@ function cloneState(s: ScenarioStudioSeed): EditorState {
     scores: [...s.scores] as [number, number, number, number],
     seatNames: [...s.seatNames] as [string, string, string, string],
     roundEvents: [...(s.roundEvents ?? [])],
+  };
+}
+
+function createEmptyState(viewerSeat = 0, roundWind = 0): EditorState {
+  return {
+    roundWind,
+    roundNumber: 1,
+    viewerSeat,
+    turnNumber: 1,
+    wallRemaining: 92,
+    hand: [],
+    drawnTile: null,
+    melds: [[], [], [], []],
+    flowers: [[], [], [], []],
+    rivers: [[], [], [], []],
+    scores: [0, 0, 0, 0],
+    seatNames: ['나', '하가 AI', '대면 AI', '상가 AI'],
+    roundEvents: [],
   };
 }
 
@@ -124,6 +181,21 @@ function computePublicVisibleCounts(st: EditorState): number[] {
     }
   }
   return vis;
+}
+
+function computeAutoWallRemaining(st: EditorState): number {
+  let riverCount = 0;
+  let flowerCount = 0;
+  let kongCount = 0;
+  for (let s = 0; s < 4; s++) {
+    riverCount += st.rivers[s].filter((r) => !r.claimed).length;
+    flowerCount += st.flowers[s].length;
+    for (const m of st.melds[s]) {
+      if (m.type === 'ankan' || m.type === 'daiminkan' || m.type === 'shominkan') kongCount++;
+    }
+  }
+  // 144 total - 53 dealt (13*3 + 14) = 91 initial wall; each discard/flower/kong consumes ~1 draw
+  return Math.max(0, Math.min(92, 91 - riverCount - flowerCount - kongCount));
 }
 
 function buildTableSnapshot(st: EditorState): McrTableSnapshot {
@@ -201,6 +273,11 @@ function buildDecisionCtx(st: EditorState): AiDecisionContext {
   };
 }
 
+function relRoleKo(viewerSeat: number, absSeat: number): string {
+  const rel = ((absSeat - viewerSeat) % 4 + 4) % 4;
+  return rel === 0 ? '나' : rel === 1 ? '하가' : rel === 2 ? '대면' : '상가';
+}
+
 export function openFullTableEditorModal(options: {
   aiProvider: McrAiDecisionProvider;
   seed?: ScenarioStudioSeed;
@@ -211,11 +288,17 @@ export function openFullTableEditorModal(options: {
 
   const initialSeed = options.seed ?? createRandomFullTableSeed(0, 0);
   let state: EditorState = cloneState(initialSeed);
-  let dockTab: 'place' | 'round' | 'ai' = 'place';
+  let undoStack: EditorState[] = [];
+  let redoStack: EditorState[] = [];
+
+  let dockTab: 'place' | 'ai' = 'place';
   let editSeatIdx: number = state.viewerSeat;
-  let addMode: 'hand' | 'river' | 'chi' | 'pon' | 'ankan' = 'river';
+  let addMode: EditorAddZone = 'hand';
+  let meldFromRel: 3 | 2 | 1 = 3; // 3=상가, 2=대면, 1=하가
   let riverTsumogiri = false;
   let viewKind: '2d' | '3d' = '2d';
+  let activePopover: ActivePopover = null;
+
   let neuralModels: Array<{ id: string; name: string; shortName: string; color: string }> = [];
   let activeModelId = '';
   let evalResults: Array<{
@@ -245,20 +328,82 @@ export function openFullTableEditorModal(options: {
   root.setAttribute('aria-modal', 'true');
   root.setAttribute('aria-label', '입체 나니키루 국면 제작기');
 
+  const invalidateEval = () => {
+    evalResults = [];
+    evalStatus = '';
+  };
+
+  const pushHistory = () => {
+    undoStack.push(cloneState(state));
+    if (undoStack.length > 60) undoStack.shift();
+    redoStack = [];
+    invalidateEval();
+  };
+
+  const doUndo = () => {
+    const prev = undoStack.pop();
+    if (!prev) return;
+    redoStack.push(cloneState(state));
+    state = prev;
+    invalidateEval();
+    render();
+  };
+
+  const doRedo = () => {
+    const next = redoStack.pop();
+    if (!next) return;
+    undoStack.push(cloneState(state));
+    state = next;
+    invalidateEval();
+    render();
+  };
+
   const close = () => {
     window.removeEventListener('keydown', onKey);
     disposeRenderers();
     root.remove();
     options.onClose?.();
   };
+
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') close();
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if (e.key === 'Escape') {
+      if (activePopover) {
+        activePopover = null;
+        render();
+      } else {
+        close();
+      }
+      return;
+    }
+    if (!isInput && (e.ctrlKey || e.metaKey)) {
+      if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        doUndo();
+      } else if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        doRedo();
+      }
+    }
   };
   window.addEventListener('keydown', onKey);
 
-  const invalidateEval = () => {
-    evalResults = [];
-    evalStatus = '';
+  const toggleFlowerForSeat = (seat: number, flowerId: number) => {
+    pushHistory();
+    const curIdx = state.flowers[seat].indexOf(flowerId);
+    if (curIdx >= 0) {
+      state.flowers[seat].splice(curIdx, 1);
+    } else {
+      // Remove from any other seat first (each of the 8 MCR flowers is unique)
+      for (let s = 0; s < 4; s++) {
+        const oi = state.flowers[s].indexOf(flowerId);
+        if (oi >= 0) state.flowers[s].splice(oi, 1);
+      }
+      state.flowers[seat].push(flowerId);
+      state.flowers[seat].sort((a, b) => a - b);
+    }
+    render();
   };
 
   const runEval = async (allModels: boolean) => {
@@ -274,7 +419,7 @@ export function openFullTableEditorModal(options: {
       ? neuralModels
       : neuralModels.filter((m) => m.id === activeModelId).slice(0, 1);
     if (targets.length === 0) {
-      evalStatus = '설치된 딥러닝 AI 모델이 없어요. 모델 보관함에서 먼저 받아 주세요.';
+      evalStatus = '설치된 딥러닝 AI 모델이 없어요. 설정 → 모델 보관함에서 먼저 받아 주세요.';
       dockTab = 'ai';
       render();
       return;
@@ -282,6 +427,7 @@ export function openFullTableEditorModal(options: {
     evaluating = true;
     evalResults = [];
     dockTab = 'ai';
+    activePopover = null;
     evalStatus = `${targets.length}개 AI 모델 추론 준비 중…`;
     render();
 
@@ -308,6 +454,156 @@ export function openFullTableEditorModal(options: {
       evaluating = false;
       render();
     }
+  };
+
+  const renderPopoverHtml = (): string => {
+    if (!activePopover) return '';
+
+    if (activePopover.kind === 'round') {
+      return `
+        <div class="fte-pop-backdrop" id="fte-pop-backdrop">
+          <div class="fte-pop-card" role="dialog" aria-label="국면 정보 변경">
+            <div class="fte-pop-head">
+              <strong>국면 · 장풍 · 남은 패 설정</strong>
+              <button type="button" class="mp-icon-btn" id="fte-pop-close" aria-label="닫기">✕</button>
+            </div>
+            <div class="fte-pop-body">
+              <div class="fte-pop-field">
+                <span class="fte-pop-lbl">장풍</span>
+                <div class="mp-seg-group">
+                  ${[0, 1, 2, 3]
+                    .map(
+                      (w) =>
+                        `<button type="button" class="mp-seg-btn ${state.roundWind === w ? 'is-active' : ''}" data-pop-rwind="${w}">${WIND_NAMES_KO[w]}장</button>`,
+                    )
+                    .join('')}
+                </div>
+              </div>
+              <div class="fte-pop-field">
+                <span class="fte-pop-lbl">국 번호</span>
+                <div class="mp-seg-group">
+                  ${[1, 2, 3, 4]
+                    .map(
+                      (n) =>
+                        `<button type="button" class="mp-seg-btn ${state.roundNumber === n ? 'is-active' : ''}" data-pop-rnum="${n}">${n}국</button>`,
+                    )
+                    .join('')}
+                </div>
+              </div>
+              <div class="fte-pop-field">
+                <span class="fte-pop-lbl">내 자풍 (시점)</span>
+                <div class="mp-seg-group">
+                  ${[0, 1, 2, 3]
+                    .map(
+                      (w) =>
+                        `<button type="button" class="mp-seg-btn ${state.viewerSeat === w ? 'is-active' : ''}" data-pop-swind="${w}">${WIND_NAMES_KO[w]}가</button>`,
+                    )
+                    .join('')}
+                </div>
+              </div>
+              <div class="fte-pop-grid2">
+                <div class="fte-pop-field">
+                  <span class="fte-pop-lbl">순목</span>
+                  <div class="fte-stepper">
+                    <button type="button" class="mp-btn mp-btn-xs" id="pop-turn-dec">−</button>
+                    <input type="number" class="mp-input fte-step-inp" id="pop-turn-inp" min="1" max="30" value="${state.turnNumber}" />
+                    <button type="button" class="mp-btn mp-btn-xs" id="pop-turn-inc">+</button>
+                  </div>
+                </div>
+                <div class="fte-pop-field">
+                  <span class="fte-pop-lbl">남은 패</span>
+                  <div class="fte-stepper">
+                    <button type="button" class="mp-btn mp-btn-xs" id="pop-wall-dec">−</button>
+                    <input type="number" class="mp-input fte-step-inp" id="pop-wall-inp" min="0" max="92" value="${state.wallRemaining}" />
+                    <button type="button" class="mp-btn mp-btn-xs" id="pop-wall-inc">+</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="fte-pop-foot">
+              <button type="button" class="mp-btn mp-btn-xs" id="pop-wall-auto">남은 패 자동 계산</button>
+              <button type="button" class="mp-btn mp-btn-xs mp-btn-primary" id="fte-pop-done">완료</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const s = activePopover.seat;
+    const role = relRoleKo(state.viewerSeat, s);
+    const isSelf = s === state.viewerSeat;
+    const otherSum = [0, 1, 2, 3].reduce((acc, idx) => (idx === s ? acc : acc + state.scores[idx]), 0);
+    const zeroSumTarget = -otherSum;
+    const flowerOwner = new Map<number, number>();
+    for (let seat = 0; seat < 4; seat++) {
+      for (const fl of state.flowers[seat]) flowerOwner.set(fl, seat);
+    }
+
+    return `
+      <div class="fte-pop-backdrop" id="fte-pop-backdrop">
+        <div class="fte-pop-card" role="dialog" aria-label="좌석 점수 · 화패 변경">
+          <div class="fte-pop-head">
+            <div style="display:flex;align-items:center;gap:6px">
+              <span class="fte-pill">${role} · ${WIND_NAMES_KO[s]}가</span>
+              <strong>좌석 정보 변경</strong>
+            </div>
+            <button type="button" class="mp-icon-btn" id="fte-pop-close" aria-label="닫기">✕</button>
+          </div>
+          <div class="fte-pop-body">
+            <div class="fte-pop-field">
+              <span class="fte-pop-lbl">닉네임</span>
+              <input type="text" class="mp-input" id="pop-seat-name" maxlength="18" value="${esc(state.seatNames[s])}" />
+            </div>
+
+            <div class="fte-pop-field">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                <span class="fte-pop-lbl">점수 (국표 기준점 ±)</span>
+                <button type="button" class="mp-btn mp-btn-xs" id="pop-score-balance" title="4좌석 합계가 0이 되도록 맞춤">합계 0 맞춤 (${zeroSumTarget > 0 ? `+${zeroSumTarget}` : zeroSumTarget})</button>
+              </div>
+              <div class="fte-stepper">
+                <button type="button" class="mp-btn mp-btn-xs" data-pop-score-delta="-8">−8</button>
+                <input type="number" class="mp-input fte-step-inp" id="pop-seat-score" value="${state.scores[s]}" />
+                <button type="button" class="mp-btn mp-btn-xs" data-pop-score-delta="8">+8</button>
+              </div>
+              <div class="fte-quick-chips">
+                ${[-64, -32, -16, 0, 16, 32, 64]
+                  .map((val) =>
+                    val === 0
+                      ? `<button type="button" class="mp-btn mp-btn-xs" id="pop-score-zero">0점</button>`
+                      : `<button type="button" class="mp-btn mp-btn-xs" data-pop-score-delta="${val}">${val > 0 ? `+${val}` : val}</button>`,
+                  )
+                  .join('')}
+              </div>
+            </div>
+
+            <div class="fte-pop-field">
+              <span class="fte-pop-lbl">화패 선택 (${state.flowers[s].length}장 · 클릭하여 추가/제거)</span>
+              <div class="fte-flower-pick-grid">
+                ${FLOWER_IDS.map((fl) => {
+                  const owner = flowerOwner.get(fl);
+                  const ownedHere = owner === s;
+                  const ownedOther = owner !== undefined && owner !== s;
+                  return `
+                    <button type="button" class="fte-fl-pick-btn ${ownedHere ? 'is-owned' : ''} ${ownedOther ? 'is-other' : ''}" data-pop-fl="${fl}" title="${tileNameKo(fl)}${ownedOther ? ` (${WIND_NAMES_KO[owner!]}가 보유 — 클릭 시 이동)` : ''}">
+                      ${renderTileSvg(fl, 'sm')}
+                      <span>${ownedHere ? '보유' : ownedOther ? WIND_NAMES_KO[owner!] : tileNameKo(fl).slice(0, 1)}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="fte-pop-foot">
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              <button type="button" class="mp-btn mp-btn-xs" id="pop-arm-river">버림패 +</button>
+              <button type="button" class="mp-btn mp-btn-xs" id="pop-arm-meld">후로 +</button>
+              ${!isSelf ? `<button type="button" class="mp-btn mp-btn-xs" id="pop-make-self">내 시점으로</button>` : ''}
+            </div>
+            <button type="button" class="mp-btn mp-btn-xs mp-btn-primary" id="fte-pop-done">완료</button>
+          </div>
+        </div>
+      </div>
+    `;
   };
 
   const renderAssistAndAiHtml = (usedCounts: number[]): string => {
@@ -436,7 +732,7 @@ export function openFullTableEditorModal(options: {
                 <button type="button" class="mp-btn mp-btn-sm" id="fte-eval-one" ${evaluating ? 'disabled' : ''}>단일 분석</button>
                 <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="fte-eval-all" ${evaluating ? 'disabled' : ''}>전체 비교 (${neuralModels.length})</button>
               `
-                  : `<span class="mp-sub">설치된 딥러닝 AI가 없어요.</span>`
+                  : `<span class="mp-sub">설치된 딥러닝 AI가 없어요. 설정 → 모델 보관함에서 내려받아 주세요.</span>`
               }
             </div>
           </div>
@@ -478,10 +774,24 @@ export function openFullTableEditorModal(options: {
     const targetMelds = state.melds[targetSeat];
     if (!targetIsSelf && addMode === 'hand') addMode = 'river';
 
+    const totalFlowersCount =
+      state.flowers[0].length +
+      state.flowers[1].length +
+      state.flowers[2].length +
+      state.flowers[3].length;
+
     const tableSnap = buildTableSnapshot(state);
     const prefs = loadTableAppearance();
     const darkTheme = document.documentElement.dataset.theme !== 'light';
     const stageLook = computeStageAppearanceStyling(prefs, viewKind === '3d', darkTheme);
+
+    const editorOpts: Board2DEditorOptions = {
+      activeSeat: targetSeat,
+      activeZone: addMode,
+      totalFlowersCount,
+      activePopoverKind: activePopover?.kind ?? null,
+      activePopoverSeat: activePopover?.kind === 'seat' ? activePopover.seat : null,
+    };
 
     // Active AI probability bars above viewer hand
     const activeEval =
@@ -498,9 +808,12 @@ export function openFullTableEditorModal(options: {
       }
     }
 
-    const handHtml = state.hand
-      .map((tid, idx) => {
-        const isGap = isFull14 && idx === state.hand.length - 1;
+    // Self hand tiles + paipu-review style empty `+` slots filling up to expected14!
+    const handSlotsParts: string[] = [];
+    for (let idx = 0; idx < expected14; idx++) {
+      const isTsumoGap = idx === expected14 - 1 && expected14 > 1;
+      if (idx < state.hand.length) {
+        const tid = state.hand[idx];
         const prob = tileProbMap.get(tid) ?? 0;
         const isBest = bestTile !== undefined && tid === bestTile;
         const barH = prob >= 0.01 ? Math.max(4, Math.round(prob * 40)) : 0;
@@ -510,24 +823,43 @@ export function openFullTableEditorModal(options: {
             : activeEval
               ? `<span class="rv-hand-prob-col is-empty"></span>`
               : '';
-        return `
-          <button type="button" class="st-hand-tile-btn ${isGap ? 'is-drawn-gap' : ''} ${isBest ? 'is-ai-best' : ''}" data-fte-rm-hand="${idx}" title="클릭하면 ${tileNameKo(tid)} 제거">
+        handSlotsParts.push(`
+          <button type="button" class="st-hand-tile-btn ${isTsumoGap ? 'is-drawn-gap' : ''} ${isBest ? 'is-ai-best' : ''}" data-fte-rm-hand="${idx}" title="클릭하면 ${tileNameKo(tid)} 제거">
             ${barHtml}
             ${renderTileSvg(tid, 'hd')}
           </button>
-        `;
-      })
-      .join('');
+        `);
+      } else {
+        const isFirstEmpty = idx === state.hand.length;
+        const isActiveHandSlot = targetIsSelf && addMode === 'hand' && isFirstEmpty;
+        handSlotsParts.push(`
+          <button type="button" class="ed-hand-plus-slot ${isTsumoGap ? 'is-drawn-gap' : ''} ${isActiveHandSlot ? 'is-active-slot' : ''}" data-fte-arm-hand="1" title="클릭 후 우측 팔레트에서 패를 선택해 손패에 추가">
+            <span>+</span>
+          </button>
+        `);
+      }
+    }
 
-    const selfMeldsHtml = selfMelds
-      .map(
+    const isSelfMeldArmed =
+      targetIsSelf &&
+      (addMode === 'chi' ||
+        addMode === 'pon' ||
+        addMode === 'daiminkan' ||
+        addMode === 'shominkan' ||
+        addMode === 'ankan');
+
+    const selfMeldsHtml = [
+      ...selfMelds.map(
         (m, idx) => `
-        <button type="button" class="st-meld-btn" data-fte-rm-self-meld="${idx}" title="클릭하면 후로 블럭 제거">
-          ${renderMeldBlockHtml(m, state.viewerSeat, 'ml', { revealed: true, isOwner: true })}
-        </button>
-      `,
-      )
-      .join('');
+          <button type="button" class="st-meld-btn" data-fte-rm-self-meld="${idx}" title="클릭하면 후로 제거">
+            ${renderMeldBlockHtml(m, state.viewerSeat, 'ml', { revealed: true, isOwner: true })}
+          </button>
+        `,
+      ),
+      selfMelds.length < 4
+        ? `<button type="button" class="ed-hand-meld-plus ${isSelfMeldArmed ? 'is-active-slot' : ''}" data-fte-arm-self-meld="1" title="내 후로(치·퐁·공) 추가">+ 후로</button>`
+        : '',
+    ].join('');
 
     const relSeats = [
       { rel: 0, role: '나' },
@@ -536,78 +868,97 @@ export function openFullTableEditorModal(options: {
       { rel: 3, role: '상가' },
     ];
 
+    const isMeldZone =
+      addMode === 'chi' ||
+      addMode === 'pon' ||
+      addMode === 'daiminkan' ||
+      addMode === 'shominkan' ||
+      addMode === 'ankan';
+
+    const flowerOwnerMap = new Map<number, number>();
+    for (let s = 0; s < 4; s++) {
+      for (const fl of state.flowers[s]) flowerOwnerMap.set(fl, s);
+    }
+
     const paletteGroups = [
       { label: '만수', start: 0, end: 8 },
       { label: '통수', start: 9, end: 17 },
       { label: '삭수', start: 18, end: 26 },
       { label: '자패', start: 27, end: 33 },
     ];
-    const paletteHtml = paletteGroups
-      .map((g) => {
-        const btns: string[] = [];
-        for (let t = g.start; t <= g.end; t++) {
-          const rem = Math.max(0, 4 - usedCounts[t]);
-          const disabled =
-            (addMode === 'hand' && (!targetIsSelf || rem <= 0 || state.hand.length >= expected14)) ||
-            (addMode === 'river' && (rem <= 0 || state.rivers[targetSeat].length >= 24)) ||
-            (addMode === 'pon' &&
-              (rem < 3 ||
-                targetMelds.length >= 4 ||
-                (targetIsSelf && state.hand.length > expected14 - 3))) ||
-            (addMode === 'ankan' &&
-              (rem < 4 ||
-                targetMelds.length >= 4 ||
-                (targetIsSelf && state.hand.length > expected14 - 3))) ||
-            (addMode === 'chi' &&
-              (t >= 27 ||
-                t % 9 > 6 ||
-                targetMelds.length >= 4 ||
-                (targetIsSelf && state.hand.length > expected14 - 3) ||
-                usedCounts[t] >= 4 ||
-                usedCounts[t + 1] >= 4 ||
-                usedCounts[t + 2] >= 4));
-          btns.push(`
-            <button type="button" class="st-pal-btn ${disabled ? 'is-disabled' : ''}" data-fte-pal="${t}" ${disabled ? 'disabled' : ''} title="${tileNameKo(t)} (남은 ${rem}장)">
-              ${renderTileSvg(t, 'sm')}
-              <span class="st-pal-rem">${rem}</span>
-            </button>
-          `);
-        }
-        return `<div class="st-pal-row"><span class="st-pal-lbl">${g.label}</span><div class="st-pal-tiles">${btns.join('')}</div></div>`;
-      })
-      .join('');
 
-    const targetRiverHtml = state.rivers[targetSeat]
-      .filter((r) => !r.claimed)
-      .map(
-        (r, i) => `
-          <button type="button" class="st-river-edit-btn" data-fte-rm-river="${i}" title="클릭하면 ${tileNameKo(r.tile)} 제거">
-            ${renderTileSvg(r.tile, 'sm', r.tsumogiri ? 'is-tsumogiri' : '')}
-          </button>
-        `,
-      )
-      .join('');
-
-    const targetMeldsHtml = targetMelds
-      .map(
-        (m, i) => `
-          <button type="button" class="st-meld-btn" data-fte-rm-meld="${i}" title="클릭하면 후로 제거">
-            ${renderMeldBlockHtml(m, targetSeat, 'ml', { revealed: true, isOwner: targetIsSelf })}
-          </button>
-        `,
-      )
-      .join('');
+    const tilePaletteHtml =
+      addMode === 'flower'
+        ? `
+          <div class="fte-flower-pal-note">화패 8종 중 클릭하면 <b>${relRoleKo(state.viewerSeat, targetSeat)} (${WIND_NAMES_KO[targetSeat]}가)</b>에 추가/제거돼요.</div>
+          <div class="fte-flower-pick-grid is-panel">
+            ${FLOWER_IDS.map((fl) => {
+              const owner = flowerOwnerMap.get(fl);
+              const ownedHere = owner === targetSeat;
+              const ownedOther = owner !== undefined && owner !== targetSeat;
+              return `
+                <button type="button" class="fte-fl-pick-btn ${ownedHere ? 'is-owned' : ''} ${ownedOther ? 'is-other' : ''}" data-fte-pal-fl="${fl}" title="${tileNameKo(fl)}">
+                  ${renderTileSvg(fl, 'sm')}
+                  <span>${ownedHere ? '✓ 보유' : ownedOther ? `${WIND_NAMES_KO[owner!]}가` : tileNameKo(fl)}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        `
+        : paletteGroups
+            .map((g) => {
+              const btns: string[] = [];
+              for (let t = g.start; t <= g.end; t++) {
+                const rem = Math.max(0, 4 - usedCounts[t]);
+                const disabled =
+                  (addMode === 'hand' && (!targetIsSelf || rem <= 0 || state.hand.length >= expected14)) ||
+                  (addMode === 'river' && (rem <= 0 || state.rivers[targetSeat].length >= 24)) ||
+                  (addMode === 'pon' &&
+                    (rem < 3 ||
+                      targetMelds.length >= 4 ||
+                      (targetIsSelf && state.hand.length > expected14 - 3))) ||
+                  ((addMode === 'ankan' || addMode === 'daiminkan' || addMode === 'shominkan') &&
+                    (rem < 4 ||
+                      targetMelds.length >= 4 ||
+                      (targetIsSelf && state.hand.length > expected14 - 3))) ||
+                  (addMode === 'chi' &&
+                    (t >= 27 ||
+                      t % 9 > 6 ||
+                      targetMelds.length >= 4 ||
+                      (targetIsSelf && state.hand.length > expected14 - 3) ||
+                      usedCounts[t] >= 4 ||
+                      usedCounts[t + 1] >= 4 ||
+                      usedCounts[t + 2] >= 4));
+                btns.push(`
+                  <button type="button" class="st-pal-btn ${disabled ? 'is-disabled' : ''}" data-fte-pal="${t}" ${disabled ? 'disabled' : ''} title="${tileNameKo(t)} (남은 ${rem}장)">
+                    ${renderTileSvg(t, 'sm')}
+                    <span class="st-pal-rem">${rem}</span>
+                  </button>
+                `);
+              }
+              return `<div class="st-pal-row"><span class="st-pal-lbl">${g.label}</span><div class="st-pal-tiles">${btns.join('')}</div></div>`;
+            })
+            .join('');
 
     const placeTabHtml = `
       <div class="fte-dock-stack">
+        <div class="fte-target-banner">
+          <div class="fte-tb-copy">
+            <span class="fte-tb-kicker">현재 입력 대상</span>
+            <strong>${relRoleKo(state.viewerSeat, targetSeat)} (${WIND_NAMES_KO[targetSeat]}가) · ${ZONE_LABELS[addMode]}</strong>
+          </div>
+          <button type="button" class="mp-btn mp-btn-xs" id="fte-open-seat-pop">점수·화패 변경 ✎</button>
+        </div>
+
         <div class="st-seat-tabs" role="tablist" aria-label="편집 좌석 선택">
           ${relSeats
             .map(({ rel, role }) => {
               const abs = (state.viewerSeat + rel) % 4;
+              const sc = state.scores[abs];
               return `<button type="button" class="st-seat-tab ${abs === targetSeat ? 'is-active' : ''}" data-fte-seat="${abs}">
-                <b>${role}</b>
-                <span>${WIND_NAMES_KO[abs]}가</span>
-                <small>버림 ${state.rivers[abs].length} · 후로 ${state.melds[abs].length}</small>
+                <b>${role} · ${WIND_NAMES_KO[abs]}</b>
+                <span class="fte-st-score">${sc > 0 ? `+${sc}` : sc}점 · 화${state.flowers[abs].length}</span>
+                <small>강 ${state.rivers[abs].length} · 후로 ${state.melds[abs].length}</small>
               </button>`;
             })
             .join('')}
@@ -615,92 +966,46 @@ export function openFullTableEditorModal(options: {
 
         <div class="st-palette-card">
           <div class="st-pal-head">
-            <div class="mp-seg-group">
-              ${targetIsSelf ? `<button type="button" class="mp-seg-btn ${addMode === 'hand' ? 'is-active' : ''}" data-fte-add="hand">내 손패</button>` : ''}
-              <button type="button" class="mp-seg-btn ${addMode === 'river' ? 'is-active' : ''}" data-fte-add="river">${WIND_NAMES_KO[targetSeat]} 버림패</button>
+            <div class="mp-seg-group fte-zone-seg">
+              ${targetIsSelf ? `<button type="button" class="mp-seg-btn ${addMode === 'hand' ? 'is-active' : ''}" data-fte-add="hand">손패</button>` : ''}
+              <button type="button" class="mp-seg-btn ${addMode === 'river' ? 'is-active' : ''}" data-fte-add="river">버림패</button>
               <button type="button" class="mp-seg-btn ${addMode === 'chi' ? 'is-active' : ''}" data-fte-add="chi">치</button>
               <button type="button" class="mp-seg-btn ${addMode === 'pon' ? 'is-active' : ''}" data-fte-add="pon">퐁</button>
+              <button type="button" class="mp-seg-btn ${addMode === 'daiminkan' ? 'is-active' : ''}" data-fte-add="daiminkan">명공</button>
+              <button type="button" class="mp-seg-btn ${addMode === 'shominkan' ? 'is-active' : ''}" data-fte-add="shominkan">가깡</button>
               <button type="button" class="mp-seg-btn ${addMode === 'ankan' ? 'is-active' : ''}" data-fte-add="ankan">암공</button>
+              <button type="button" class="mp-seg-btn ${addMode === 'flower' ? 'is-active' : ''}" data-fte-add="flower">화패</button>
             </div>
-            ${
-              addMode === 'river'
-                ? `<label class="st-tsumo-chk"><input type="checkbox" id="fte-tsumo" ${riverTsumogiri ? 'checked' : ''} /><span>쯔모기리</span></label>`
-                : ''
-            }
           </div>
-          <div class="st-pal-grid">${paletteHtml}</div>
-          <div style="display:flex;gap:6px;justify-content:flex-end">
-            <button type="button" class="mp-btn mp-btn-xs" id="fte-sort-hand">손패 정렬</button>
-            <button type="button" class="mp-btn mp-btn-xs" id="fte-clear-river">${WIND_NAMES_KO[targetSeat]} 버림패 비우기</button>
-            ${targetIsSelf ? `<button type="button" class="mp-btn mp-btn-xs" id="fte-clear-hand">손패 비우기</button>` : ''}
-          </div>
-        </div>
 
-        <div class="st-si-block">
-          <div class="st-si-lbl"><span>${WIND_NAMES_KO[targetSeat]}가 버림패 (${state.rivers[targetSeat].length}/24) · 클릭 시 삭제</span></div>
-          <div class="st-si-river-tiles">${targetRiverHtml || '<span class="mp-sub">버림패 없음</span>'}</div>
-        </div>
-
-        <div class="st-si-block">
-          <div class="st-si-lbl"><span>${WIND_NAMES_KO[targetSeat]}가 후로 (${targetMelds.length}/4) · 클릭 시 삭제</span></div>
-          <div class="st-si-melds">${targetMeldsHtml || '<span class="mp-sub">후로 없음</span>'}</div>
-        </div>
-      </div>
-    `;
-
-    const roundTabHtml = `
-      <div class="fte-dock-stack">
-        <div class="st-si-block">
-          <div class="st-si-lbl"><span>국면 기본 정보</span></div>
-          <div class="st-si-row">
-            <label class="st-mini-sel">장풍
-              <select id="fte-rwind">
-                ${[0, 1, 2, 3].map((w) => `<option value="${w}" ${w === state.roundWind ? 'selected' : ''}>${WIND_NAMES_KO[w]}장</option>`).join('')}
-              </select>
-            </label>
-            <label class="st-mini-sel">국 번호
-              <input type="number" id="fte-rnum" min="1" max="4" value="${state.roundNumber}" />
-            </label>
-            <label class="st-mini-sel">자풍
-              <select id="fte-swind">
-                ${[0, 1, 2, 3].map((w) => `<option value="${w}" ${w === state.viewerSeat ? 'selected' : ''}>${WIND_NAMES_KO[w]}가</option>`).join('')}
-              </select>
-            </label>
-            <label class="st-mini-sel">순목
-              <input type="number" id="fte-turn" min="1" max="30" value="${state.turnNumber}" />
-            </label>
-            <label class="st-mini-sel">남은 패
-              <input type="number" id="fte-wall" min="0" max="92" value="${state.wallRemaining}" />
-            </label>
-          </div>
-        </div>
-
-        <div class="st-si-block">
-          <div class="st-si-lbl"><span>4좌석 점수 · 화패 · 닉네임</span></div>
-          <div class="fte-seats-form">
-            ${relSeats
-              .map(({ rel, role }) => {
-                const abs = (state.viewerSeat + rel) % 4;
-                return `
-                  <div class="fte-seat-form-row">
-                    <span class="fte-sf-tag">${role} · ${WIND_NAMES_KO[abs]}가</span>
-                    <input type="text" class="mp-input fte-sf-name" data-fte-name="${abs}" value="${esc(state.seatNames[abs])}" />
-                    <input type="number" class="mp-input fte-sf-score" data-fte-score="${abs}" value="${state.scores[abs]}" title="점수" />
-                    <div class="fte-sf-fl">
-                      <button type="button" class="mp-btn mp-btn-xs" data-fte-fl-dec="${abs}">−</button>
-                      <span>화${state.flowers[abs].length}</span>
-                      <button type="button" class="mp-btn mp-btn-xs" data-fte-fl-inc="${abs}">+</button>
+          ${
+            addMode === 'river'
+              ? `<div class="fte-sub-opt-row">
+                  <label class="st-tsumo-chk"><input type="checkbox" id="fte-tsumo" ${riverTsumogiri ? 'checked' : ''} /><span>쯔모기리 음영으로 추가</span></label>
+                  <button type="button" class="mp-btn mp-btn-xs" id="fte-clear-river">${WIND_NAMES_KO[targetSeat]} 버림패 비우기</button>
+                </div>`
+              : isMeldZone && addMode !== 'ankan'
+                ? `<div class="fte-sub-opt-row">
+                    <span class="mp-sub">후로 출처</span>
+                    <div class="mp-seg-group">
+                      <button type="button" class="mp-seg-btn ${meldFromRel === 3 ? 'is-active' : ''}" data-fte-from="3">상가</button>
+                      <button type="button" class="mp-seg-btn ${meldFromRel === 2 ? 'is-active' : ''}" data-fte-from="2">대면</button>
+                      <button type="button" class="mp-seg-btn ${meldFromRel === 1 ? 'is-active' : ''}" data-fte-from="1">하가</button>
                     </div>
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>
+                  </div>`
+                : ''
+          }
+
+          <div class="st-pal-grid">${tilePaletteHtml}</div>
         </div>
 
-        <div class="st-si-row">
-          <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="fte-rand-full-2">랜덤 입체 국면 생성</button>
-          <button type="button" class="mp-btn mp-btn-sm" id="fte-reset-all">초기 국면 복원</button>
+        <div class="fte-tip-card">
+          <b>빠른 편집 팁</b>
+          <ul>
+            <li>탁자 위 빈 <b>+</b> 칸을 누르면 해당 위치로 바로 입력 대상이 전환돼요.</li>
+            <li>중앙 패널의 <b>국(東1局 · 남은 패)</b>이나 각 <b>점수칸·명패</b>를 누르면 점수·닉네임·화패·장풍 변경 옵션이 열려요.</li>
+            <li>배치된 손패·버림패·후로·화패를 클릭하면 즉시 삭제돼요.</li>
+          </ul>
         </div>
       </div>
     `;
@@ -708,57 +1013,70 @@ export function openFullTableEditorModal(options: {
     root.innerHTML = `
       <header class="fte-topbar">
         <div class="fte-tb-left">
-          ${options.onSwitchToFlat ? `<button type="button" class="mp-btn mp-btn-sm" id="fte-to-flat">← 평면 나니키루</button>` : ''}
-          <strong class="fte-title">입체 나니키루 국면 제작기</strong>
-          <span class="fte-pill">${WIND_CHARS[state.roundWind]}${state.roundNumber}국 · ${state.turnNumber}순 · 남은 ${state.wallRemaining}장</span>
+          ${options.onSwitchToFlat ? `<button type="button" class="mp-btn mp-btn-sm" id="fte-to-flat">← 평면으로</button>` : ''}
+          <strong class="fte-title">입체 나니키루</strong>
+          <button type="button" class="fte-pill is-clickable" id="fte-round-pill" title="클릭하면 장풍·국·순목·남은 패를 변경해요">
+            ${WIND_CHARS[state.roundWind]}${state.roundNumber}국 · ${WIND_NAMES_KO[state.viewerSeat]}가 · ${state.turnNumber}순 · 남은 ${state.wallRemaining}장 ✎
+          </button>
+          <div class="fte-undo-grp">
+            <button type="button" class="mp-btn mp-btn-xs" id="fte-undo" ${undoStack.length === 0 ? 'disabled' : ''} title="실행 취소 (Ctrl+Z)">↩</button>
+            <button type="button" class="mp-btn mp-btn-xs" id="fte-redo" ${redoStack.length === 0 ? 'disabled' : ''} title="다시 실행 (Ctrl+Y)">↪</button>
+          </div>
         </div>
         <div class="fte-tb-right">
           <div class="mp-seg-group">
-            <button type="button" class="mp-seg-btn ${viewKind === '2d' ? 'is-active' : ''}" data-fte-view="2d">2D 탁자</button>
-            <button type="button" class="mp-seg-btn ${viewKind === '3d' ? 'is-active' : ''}" data-fte-view="3d">3D 입체</button>
+            <button type="button" class="mp-seg-btn ${viewKind === '2d' ? 'is-active' : ''}" data-fte-view="2d">2D 편집</button>
+            <button type="button" class="mp-seg-btn ${viewKind === '3d' ? 'is-active' : ''}" data-fte-view="3d">3D 미리보기</button>
           </div>
-          <button type="button" class="mp-btn mp-btn-sm" id="fte-rand-full">랜덤 입체</button>
-          <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="fte-png-btn">입체 나니키루 PNG</button>
+          <button type="button" class="mp-btn mp-btn-sm" id="fte-rand-full">랜덤 국면</button>
+          <button type="button" class="mp-btn mp-btn-sm" id="fte-clear-all">전체 비우기</button>
+          <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="fte-png-btn">PNG 저장</button>
           <button type="button" class="mp-btn mp-btn-sm" id="fte-close">닫기</button>
         </div>
       </header>
 
       <div class="fte-body">
         <div class="fte-board-col">
-          <div class="fte-stage pr-play-stage ${viewKind === '3d' ? 'is-3d is-tilt-3d' : 'is-2d'}" id="fte-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
+          <div class="fte-stage pr-play-stage ${viewKind === '3d' ? 'is-3d is-tilt-3d' : 'is-2d'} is-editor-stage" id="fte-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
             ${
               viewKind === '3d'
-                ? `<canvas id="fte-3d-canvas" class="mcr-3d-canvas"></canvas>`
+                ? `<canvas id="fte-3d-canvas" class="mcr-3d-canvas"></canvas>
+                   <div class="fte-3d-hint">3D 미리보기 · 탁자 위 + 칸/점수 직접 편집은 <b>2D 편집</b>에서 가능해요</div>`
                 : renderMcrBoard2DHtml(tableSnap, {
                     showTsumogiri: true,
                     revealAllHands: false,
                     showNicknames: true,
                     clickableSeatPlates: true,
                     outerStyleAttr: stageLook.outerStyleAttr,
+                    editor: editorOpts,
                   })
             }
+            ${renderPopoverHtml()}
           </div>
 
           <div class="fte-hand-dock">
             <div class="fte-hand-meta">
               <span><b>내 손패</b> (${state.hand.length}/${expected14}장) · 자풍 ${WIND_NAMES_KO[state.viewerSeat]}가</span>
-              <span class="mp-sub">손패 클릭 시 제거 · 우측 팔레트에서 추가</span>
+              <div style="display:flex;gap:5px;flex-wrap:wrap">
+                <button type="button" class="mp-btn mp-btn-xs" id="fte-fill-hand" ${state.hand.length >= expected14 ? 'disabled' : ''}>빈칸 채우기</button>
+                <button type="button" class="mp-btn mp-btn-xs" id="fte-sort-hand" ${state.hand.length === 0 ? 'disabled' : ''}>정렬</button>
+                <button type="button" class="mp-btn mp-btn-xs" id="fte-clear-hand" ${state.hand.length === 0 ? 'disabled' : ''}>손패 비우기</button>
+              </div>
             </div>
-            <div class="st-hand-wrap">
-              <div class="st-hand-strip">${handHtml || '<span class="mp-sub">손패가 비어 있어요.</span>'}</div>
-              ${selfMeldsHtml ? `<div class="st-melds-strip">${selfMeldsHtml}</div>` : ''}
+            <div class="st-hand-wrap fte-hand-wrap">
+              <div class="st-hand-strip">${handSlotsParts.join('')}</div>
+              <div class="st-melds-strip">${selfMeldsHtml}</div>
             </div>
           </div>
         </div>
 
         <aside class="fte-side-col" aria-label="입체 나니키루 편집 패널">
-          <div class="fte-dock-tabs" role="tablist">
-            <button type="button" class="fte-dock-tab ${dockTab === 'place' ? 'is-active' : ''}" data-fte-tab="place">배치 · 팔레트</button>
-            <button type="button" class="fte-dock-tab ${dockTab === 'round' ? 'is-active' : ''}" data-fte-tab="round">국면 · 점수 · 화패</button>
-            <button type="button" class="fte-dock-tab ${dockTab === 'ai' ? 'is-active' : ''}" data-fte-tab="ai">AI 분석 · 어시스트</button>
+          <div class="fte-dock-tabs is-2col" role="tablist">
+            <button type="button" class="fte-dock-tab ${dockTab === 'place' ? 'is-active' : ''}" data-fte-tab="place">패 팔레트 · 배치</button>
+            <button type="button" class="fte-dock-tab ${dockTab === 'ai' ? 'is-active' : ''}" data-fte-tab="ai">AI 분석 · 텐파이</button>
           </div>
           <div class="fte-dock-body">
-            ${dockTab === 'place' ? placeTabHtml : dockTab === 'round' ? roundTabHtml : renderAssistAndAiHtml(usedCounts)}
+            ${dockTab === 'place' ? placeTabHtml : renderAssistAndAiHtml(usedCounts)}
           </div>
         </aside>
       </div>
@@ -790,24 +1108,351 @@ export function openFullTableEditorModal(options: {
       if (stEl) cleanup2d = attachBoard2DScaler(stEl);
     }
 
-    // Bind events
+    // Topbar events
     root.querySelector('#fte-close')?.addEventListener('click', close);
     root.querySelector('#fte-to-flat')?.addEventListener('click', () => {
       const cur = cloneState(state);
       close();
       options.onSwitchToFlat?.(cur);
     });
+    root.querySelector('#fte-round-pill')?.addEventListener('click', () => {
+      activePopover = activePopover?.kind === 'round' ? null : { kind: 'round' };
+      render();
+    });
+    root.querySelector('#fte-undo')?.addEventListener('click', doUndo);
+    root.querySelector('#fte-redo')?.addEventListener('click', doRedo);
     root.querySelectorAll<HTMLButtonElement>('[data-fte-view]').forEach((b) => {
       b.addEventListener('click', () => {
         viewKind = b.dataset.fteView === '3d' ? '3d' : '2d';
+        activePopover = null;
         render();
       });
     });
-    root.querySelectorAll<HTMLButtonElement>('[data-fte-tab]').forEach((b) => {
-      b.addEventListener('click', () => {
-        dockTab = b.dataset.fteTab as 'place' | 'round' | 'ai';
+    root.querySelector('#fte-rand-full')?.addEventListener('click', () => {
+      pushHistory();
+      state = cloneState(createRandomFullTableSeed(state.roundWind, state.viewerSeat));
+      editSeatIdx = state.viewerSeat;
+      activePopover = null;
+      render();
+    });
+    root.querySelector('#fte-clear-all')?.addEventListener('click', () => {
+      pushHistory();
+      state = createEmptyState(state.viewerSeat, state.roundWind);
+      editSeatIdx = state.viewerSeat;
+      addMode = 'hand';
+      activePopover = null;
+      render();
+    });
+
+    // Direct 2D board interactive `+` slots & click-to-delete bindings!
+    root.querySelectorAll<HTMLElement>('[data-ed-slot]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const seat = Number(el.dataset.edSeat);
+        const slot = el.dataset.edSlot;
+        if (Number.isNaN(seat)) return;
+        editSeatIdx = seat;
+        if (slot === 'river') {
+          addMode = 'river';
+        } else if (slot === 'meld') {
+          if (
+            addMode !== 'chi' &&
+            addMode !== 'pon' &&
+            addMode !== 'daiminkan' &&
+            addMode !== 'shominkan' &&
+            addMode !== 'ankan'
+          ) {
+            addMode = 'pon';
+          }
+        } else if (slot === 'flower') {
+          addMode = 'flower';
+        }
+        dockTab = 'place';
+        activePopover = null;
         render();
       });
+    });
+
+    root.querySelectorAll<HTMLElement>('[data-ed-rm-river]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const [sStr, iStr] = (el.dataset.edRmRiver || '').split(':');
+        const seat = Number(sStr);
+        const idx = Number(iStr);
+        if (!Number.isNaN(seat) && !Number.isNaN(idx) && state.rivers[seat]?.[idx]) {
+          pushHistory();
+          state.rivers[seat].splice(idx, 1);
+          render();
+        }
+      });
+    });
+
+    root.querySelectorAll<HTMLElement>('[data-ed-rm-meld]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const [sStr, iStr] = (el.dataset.edRmMeld || '').split(':');
+        const seat = Number(sStr);
+        const idx = Number(iStr);
+        if (!Number.isNaN(seat) && !Number.isNaN(idx) && state.melds[seat]?.[idx]) {
+          pushHistory();
+          state.melds[seat].splice(idx, 1);
+          render();
+        }
+      });
+    });
+
+    root.querySelectorAll<HTMLElement>('[data-ed-rm-flower]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const [sStr, iStr] = (el.dataset.edRmFlower || '').split(':');
+        const seat = Number(sStr);
+        const idx = Number(iStr);
+        if (!Number.isNaN(seat) && !Number.isNaN(idx) && state.flowers[seat]?.[idx] !== undefined) {
+          pushHistory();
+          state.flowers[seat].splice(idx, 1);
+          render();
+        }
+      });
+    });
+
+    // Clickable center compass & score bars & seat plates -> inline popovers!
+    root.querySelectorAll<HTMLElement>('[data-ed-pop]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const kind = el.dataset.edPop;
+        if (kind === 'round') {
+          activePopover = activePopover?.kind === 'round' ? null : { kind: 'round' };
+          render();
+        } else if (kind === 'seat') {
+          const seat = Number(el.dataset.edSeat);
+          if (!Number.isNaN(seat)) {
+            editSeatIdx = seat;
+            if (seat !== state.viewerSeat && addMode === 'hand') addMode = 'river';
+            activePopover =
+              activePopover?.kind === 'seat' && activePopover.seat === seat
+                ? null
+                : { kind: 'seat', seat };
+            render();
+          }
+        }
+      });
+    });
+
+    // Popover event bindings
+    const backdrop = root.querySelector<HTMLElement>('#fte-pop-backdrop');
+    backdrop?.addEventListener('click', (e) => {
+      if (e.target === backdrop) {
+        activePopover = null;
+        render();
+      }
+    });
+    root.querySelector('#fte-pop-close')?.addEventListener('click', () => {
+      activePopover = null;
+      render();
+    });
+    root.querySelector('#fte-pop-done')?.addEventListener('click', () => {
+      activePopover = null;
+      render();
+    });
+
+    // Round popover controls
+    root.querySelectorAll<HTMLButtonElement>('[data-pop-rwind]').forEach((b) => {
+      b.addEventListener('click', () => {
+        pushHistory();
+        state.roundWind = Number(b.dataset.popRwind) || 0;
+        render();
+      });
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-pop-rnum]').forEach((b) => {
+      b.addEventListener('click', () => {
+        pushHistory();
+        state.roundNumber = Number(b.dataset.popRnum) || 1;
+        render();
+      });
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-pop-swind]').forEach((b) => {
+      b.addEventListener('click', () => {
+        pushHistory();
+        state.viewerSeat = Number(b.dataset.popSwind) || 0;
+        editSeatIdx = state.viewerSeat;
+        render();
+      });
+    });
+    root.querySelector('#pop-turn-dec')?.addEventListener('click', () => {
+      pushHistory();
+      state.turnNumber = Math.max(1, state.turnNumber - 1);
+      render();
+    });
+    root.querySelector('#pop-turn-inc')?.addEventListener('click', () => {
+      pushHistory();
+      state.turnNumber = Math.min(30, state.turnNumber + 1);
+      render();
+    });
+    root.querySelector<HTMLInputElement>('#pop-turn-inp')?.addEventListener('change', (e) => {
+      pushHistory();
+      state.turnNumber = Math.max(1, Math.min(30, Number((e.target as HTMLInputElement).value) || 1));
+      render();
+    });
+    root.querySelector('#pop-wall-dec')?.addEventListener('click', () => {
+      pushHistory();
+      state.wallRemaining = Math.max(0, state.wallRemaining - 1);
+      render();
+    });
+    root.querySelector('#pop-wall-inc')?.addEventListener('click', () => {
+      pushHistory();
+      state.wallRemaining = Math.min(92, state.wallRemaining + 1);
+      render();
+    });
+    root.querySelector<HTMLInputElement>('#pop-wall-inp')?.addEventListener('change', (e) => {
+      pushHistory();
+      state.wallRemaining = Math.max(0, Math.min(92, Number((e.target as HTMLInputElement).value) || 0));
+      render();
+    });
+    root.querySelector('#pop-wall-auto')?.addEventListener('click', () => {
+      pushHistory();
+      state.wallRemaining = computeAutoWallRemaining(state);
+      render();
+    });
+
+    // Seat popover controls
+    if (activePopover?.kind === 'seat') {
+      const seat = activePopover.seat;
+      root.querySelector<HTMLInputElement>('#pop-seat-name')?.addEventListener('change', (e) => {
+        pushHistory();
+        state.seatNames[seat] = (e.target as HTMLInputElement).value.trim() || `${WIND_NAMES_KO[seat]}가`;
+        render();
+      });
+      root.querySelector<HTMLInputElement>('#pop-seat-score')?.addEventListener('change', (e) => {
+        pushHistory();
+        state.scores[seat] = Number((e.target as HTMLInputElement).value) || 0;
+        render();
+      });
+      root.querySelectorAll<HTMLButtonElement>('[data-pop-score-delta]').forEach((b) => {
+        b.addEventListener('click', () => {
+          pushHistory();
+          state.scores[seat] += Number(b.dataset.popScoreDelta) || 0;
+          render();
+        });
+      });
+      root.querySelector('#pop-score-zero')?.addEventListener('click', () => {
+        pushHistory();
+        state.scores[seat] = 0;
+        render();
+      });
+      root.querySelector('#pop-score-balance')?.addEventListener('click', () => {
+        pushHistory();
+        const otherSum = [0, 1, 2, 3].reduce((acc, idx) => (idx === seat ? acc : acc + state.scores[idx]), 0);
+        state.scores[seat] = -otherSum;
+        render();
+      });
+      root.querySelectorAll<HTMLButtonElement>('[data-pop-fl]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const fl = Number(b.dataset.popFl);
+          if (!Number.isNaN(fl)) toggleFlowerForSeat(seat, fl);
+        });
+      });
+      root.querySelector('#pop-arm-river')?.addEventListener('click', () => {
+        editSeatIdx = seat;
+        addMode = 'river';
+        dockTab = 'place';
+        activePopover = null;
+        render();
+      });
+      root.querySelector('#pop-arm-meld')?.addEventListener('click', () => {
+        editSeatIdx = seat;
+        addMode = 'pon';
+        dockTab = 'place';
+        activePopover = null;
+        render();
+      });
+      root.querySelector('#pop-make-self')?.addEventListener('click', () => {
+        pushHistory();
+        state.viewerSeat = seat;
+        editSeatIdx = seat;
+        activePopover = null;
+        render();
+      });
+    }
+
+    // Hand dock bindings
+    root.querySelectorAll<HTMLButtonElement>('[data-fte-rm-hand]').forEach((b) => {
+      b.addEventListener('click', () => {
+        pushHistory();
+        state.hand.splice(Number(b.dataset.fteRmHand), 1);
+        state.drawnTile = state.hand[state.hand.length - 1] ?? null;
+        render();
+      });
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-fte-arm-hand]').forEach((b) => {
+      b.addEventListener('click', () => {
+        editSeatIdx = state.viewerSeat;
+        addMode = 'hand';
+        dockTab = 'place';
+        activePopover = null;
+        render();
+      });
+    });
+    root.querySelector('#fte-arm-self-meld, [data-fte-arm-self-meld]')?.addEventListener('click', () => {
+      editSeatIdx = state.viewerSeat;
+      if (!isMeldZone) addMode = 'pon';
+      dockTab = 'place';
+      activePopover = null;
+      render();
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-fte-rm-self-meld]').forEach((b) => {
+      b.addEventListener('click', () => {
+        pushHistory();
+        state.melds[state.viewerSeat].splice(Number(b.dataset.fteRmSelfMeld), 1);
+        render();
+      });
+    });
+    root.querySelector('#fte-sort-hand')?.addEventListener('click', () => {
+      pushHistory();
+      state.hand = sortTileIds(state.hand);
+      state.drawnTile = state.hand[state.hand.length - 1] ?? null;
+      render();
+    });
+    root.querySelector('#fte-clear-hand')?.addEventListener('click', () => {
+      pushHistory();
+      state.hand = [];
+      state.drawnTile = null;
+      render();
+    });
+    root.querySelector('#fte-fill-hand')?.addEventListener('click', () => {
+      const need = expected14 - state.hand.length;
+      if (need <= 0) return;
+      const used = computeUsedCounts(state);
+      const pool: number[] = [];
+      for (let t = 0; t < 34; t++) {
+        const rem = Math.max(0, 4 - used[t]);
+        for (let k = 0; k < rem; k++) pool.push(t);
+      }
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      pushHistory();
+      const added = pool.slice(0, need);
+      const combined = [...state.hand, ...added];
+      const last = combined.pop();
+      const sorted = sortTileIds(combined);
+      if (last !== undefined) sorted.push(last);
+      state.hand = sorted;
+      state.drawnTile = state.hand[state.hand.length - 1] ?? null;
+      render();
+    });
+
+    // Right inspector bindings
+    root.querySelectorAll<HTMLButtonElement>('[data-fte-tab]').forEach((b) => {
+      b.addEventListener('click', () => {
+        dockTab = b.dataset.fteTab === 'ai' ? 'ai' : 'place';
+        render();
+      });
+    });
+    root.querySelector('#fte-open-seat-pop')?.addEventListener('click', () => {
+      viewKind = '2d';
+      activePopover = { kind: 'seat', seat: targetSeat };
+      render();
     });
     root.querySelectorAll<HTMLButtonElement>('[data-fte-seat]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -816,179 +1461,95 @@ export function openFullTableEditorModal(options: {
         render();
       });
     });
-    // Clicking any 2D seat plate selects that seat for instant editing!
-    root.querySelectorAll<HTMLElement>('[data-switch-player-idx]').forEach((el) => {
-      el.addEventListener('click', () => {
-        const s = Number(el.dataset.switchPlayerIdx);
-        if (!Number.isNaN(s)) {
-          editSeatIdx = s;
-          if (editSeatIdx !== state.viewerSeat && addMode === 'hand') addMode = 'river';
-          dockTab = 'place';
-          render();
-        }
-      });
-    });
     root.querySelectorAll<HTMLButtonElement>('[data-fte-add]').forEach((b) => {
       b.addEventListener('click', () => {
-        addMode = b.dataset.fteAdd as 'hand' | 'river' | 'chi' | 'pon' | 'ankan';
+        addMode = b.dataset.fteAdd as EditorAddZone;
         render();
+      });
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-fte-from]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const v = Number(b.dataset.fteFrom);
+        if (v === 1 || v === 2 || v === 3) {
+          meldFromRel = v;
+          render();
+        }
       });
     });
     root.querySelector<HTMLInputElement>('#fte-tsumo')?.addEventListener('change', (e) => {
       riverTsumogiri = (e.target as HTMLInputElement).checked;
     });
+    root.querySelector('#fte-clear-river')?.addEventListener('click', () => {
+      pushHistory();
+      state.rivers[targetSeat] = [];
+      render();
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-fte-pal-fl]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const fl = Number(b.dataset.ftePalFl);
+        if (!Number.isNaN(fl)) toggleFlowerForSeat(targetSeat, fl);
+      });
+    });
     root.querySelectorAll<HTMLButtonElement>('[data-fte-pal]').forEach((b) => {
       b.addEventListener('click', () => {
         const t = Number(b.dataset.ftePal);
         if (Number.isNaN(t)) return;
-        const fromSeat = (targetSeat + 3) % 4;
+        const fromSeat = (targetSeat + meldFromRel) % 4;
+        pushHistory();
         if (addMode === 'hand') {
           state.hand.push(t);
-          state.hand = sortTileIds(state.hand);
+          if (state.hand.length < expected14) {
+            state.hand = sortTileIds(state.hand);
+          } else {
+            const drawn = state.hand[state.hand.length - 1];
+            state.hand = [...sortTileIds(state.hand.slice(0, -1)), drawn];
+          }
           state.drawnTile = state.hand[state.hand.length - 1] ?? null;
         } else if (addMode === 'river') {
           state.rivers[targetSeat].push({ tile: t, tsumogiri: riverTsumogiri });
+          state.wallRemaining = computeAutoWallRemaining(state);
         } else if (addMode === 'chi') {
-          state.melds[targetSeat].push({ type: 'chi', tiles: [t, t + 1, t + 2], firstTile: t, calledTile: t, fromSeat });
+          state.melds[targetSeat].push({
+            type: 'chi',
+            tiles: [t, t + 1, t + 2],
+            firstTile: t,
+            calledTile: t,
+            fromSeat: (targetSeat + 3) % 4,
+          });
         } else if (addMode === 'pon') {
-          state.melds[targetSeat].push({ type: 'pon', tiles: [t, t, t], firstTile: t, calledTile: t, fromSeat });
+          state.melds[targetSeat].push({
+            type: 'pon',
+            tiles: [t, t, t],
+            firstTile: t,
+            calledTile: t,
+            fromSeat,
+          });
+        } else if (addMode === 'daiminkan') {
+          state.melds[targetSeat].push({
+            type: 'daiminkan',
+            tiles: [t, t, t, t],
+            firstTile: t,
+            calledTile: t,
+            fromSeat,
+          });
+        } else if (addMode === 'shominkan') {
+          state.melds[targetSeat].push({
+            type: 'shominkan',
+            tiles: [t, t, t, t],
+            firstTile: t,
+            calledTile: t,
+            fromSeat,
+          });
         } else if (addMode === 'ankan') {
-          state.melds[targetSeat].push({ type: 'ankan', tiles: [t, t, t, t], firstTile: t, calledTile: t, fromSeat: targetSeat });
+          state.melds[targetSeat].push({
+            type: 'ankan',
+            tiles: [t, t, t, t],
+            firstTile: t,
+            calledTile: t,
+            fromSeat: targetSeat,
+          });
         }
-        invalidateEval();
         render();
-      });
-    });
-    root.querySelectorAll<HTMLButtonElement>('[data-fte-rm-hand]').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.hand.splice(Number(b.dataset.fteRmHand), 1);
-        state.drawnTile = state.hand[state.hand.length - 1] ?? null;
-        invalidateEval();
-        render();
-      });
-    });
-    root.querySelectorAll<HTMLButtonElement>('[data-fte-rm-self-meld]').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.melds[state.viewerSeat].splice(Number(b.dataset.fteRmSelfMeld), 1);
-        invalidateEval();
-        render();
-      });
-    });
-    root.querySelectorAll<HTMLButtonElement>('[data-fte-rm-river]').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.rivers[targetSeat].splice(Number(b.dataset.fteRmRiver), 1);
-        invalidateEval();
-        render();
-      });
-    });
-    root.querySelectorAll<HTMLButtonElement>('[data-fte-rm-meld]').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.melds[targetSeat].splice(Number(b.dataset.fteRmMeld), 1);
-        invalidateEval();
-        render();
-      });
-    });
-    root.querySelector('#fte-sort-hand')?.addEventListener('click', () => {
-      state.hand = sortTileIds(state.hand);
-      state.drawnTile = state.hand[state.hand.length - 1] ?? null;
-      render();
-    });
-    root.querySelector('#fte-clear-hand')?.addEventListener('click', () => {
-      state.hand = [];
-      state.drawnTile = null;
-      invalidateEval();
-      render();
-    });
-    root.querySelector('#fte-clear-river')?.addEventListener('click', () => {
-      state.rivers[targetSeat] = [];
-      invalidateEval();
-      render();
-    });
-
-    const randomizeFull = () => {
-      state = cloneState(createRandomFullTableSeed(state.roundWind, state.viewerSeat));
-      editSeatIdx = state.viewerSeat;
-      invalidateEval();
-      render();
-    };
-    root.querySelector('#fte-rand-full')?.addEventListener('click', randomizeFull);
-    root.querySelector('#fte-rand-full-2')?.addEventListener('click', randomizeFull);
-    root.querySelector('#fte-reset-all')?.addEventListener('click', () => {
-      state = cloneState(initialSeed);
-      editSeatIdx = state.viewerSeat;
-      invalidateEval();
-      render();
-    });
-
-    // Round tab controls
-    root.querySelector<HTMLSelectElement>('#fte-rwind')?.addEventListener('change', (e) => {
-      state.roundWind = Number((e.target as HTMLSelectElement).value);
-      invalidateEval();
-      render();
-    });
-    root.querySelector<HTMLInputElement>('#fte-rnum')?.addEventListener('change', (e) => {
-      state.roundNumber = Math.max(1, Math.min(4, Number((e.target as HTMLInputElement).value) || 1));
-      render();
-    });
-    root.querySelector<HTMLSelectElement>('#fte-swind')?.addEventListener('change', (e) => {
-      state.viewerSeat = Number((e.target as HTMLSelectElement).value);
-      editSeatIdx = state.viewerSeat;
-      invalidateEval();
-      render();
-    });
-    root.querySelector<HTMLInputElement>('#fte-turn')?.addEventListener('change', (e) => {
-      state.turnNumber = Math.max(1, Math.min(30, Number((e.target as HTMLInputElement).value) || 1));
-      render();
-    });
-    root.querySelector<HTMLInputElement>('#fte-wall')?.addEventListener('change', (e) => {
-      state.wallRemaining = Math.max(0, Math.min(92, Number((e.target as HTMLInputElement).value) || 0));
-      invalidateEval();
-      render();
-    });
-    root.querySelectorAll<HTMLInputElement>('[data-fte-name]').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        const s = Number(inp.dataset.fteName);
-        if (!Number.isNaN(s)) {
-          state.seatNames[s] = inp.value.trim() || `${WIND_NAMES_KO[s]}가`;
-          render();
-        }
-      });
-    });
-    root.querySelectorAll<HTMLInputElement>('[data-fte-score]').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        const s = Number(inp.dataset.fteScore);
-        if (!Number.isNaN(s)) {
-          state.scores[s] = Number(inp.value) || 0;
-          render();
-        }
-      });
-    });
-    root.querySelectorAll<HTMLButtonElement>('[data-fte-fl-dec]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const s = Number(b.dataset.fteFlDec);
-        if (state.flowers[s]?.length > 0) {
-          state.flowers[s].pop();
-          invalidateEval();
-          render();
-        }
-      });
-    });
-    root.querySelectorAll<HTMLButtonElement>('[data-fte-fl-inc]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const s = Number(b.dataset.fteFlInc);
-        if (state.flowers[s]?.length < 8) {
-          const usedFl = new Set(state.flowers.flat());
-          let nextFl = TileId.F0;
-          for (let i = 0; i < 8; i++) {
-            if (!usedFl.has(TileId.F0 + i)) {
-              nextFl = TileId.F0 + i;
-              break;
-            }
-          }
-          state.flowers[s].push(nextFl);
-          invalidateEval();
-          render();
-        }
       });
     });
 

@@ -47,6 +47,14 @@ export function renderTileSvg(
   return `<span class="mj-tile ${size} ${extraCls}" data-board-tid="${tileId}" ${attrs} title="${esc(title)}"><img src="${tileSvgUrl(code)}" alt="${esc(code)}" draggable="false" /></span>`;
 }
 
+export interface Board2DEditorOptions {
+  activeSeat: number;
+  activeZone: 'hand' | 'river' | 'chi' | 'pon' | 'daiminkan' | 'shominkan' | 'ankan' | 'flower';
+  totalFlowersCount: number;
+  activePopoverKind?: 'round' | 'seat' | null;
+  activePopoverSeat?: number | null;
+}
+
 export interface Board2DRenderOptions {
   showTsumogiri?: boolean;
   highlightTileId?: number | null;
@@ -56,6 +64,7 @@ export interface Board2DRenderOptions {
   outerStyleAttr?: string;
   initialScale?: string;
   showScoreDiff?: boolean;
+  editor?: Board2DEditorOptions;
 }
 
 export interface Stage2DStyling {
@@ -264,49 +273,69 @@ function renderRiver2D(
 ): { html: string; visibleCount: number } {
   const showTsumo = opts.showTsumogiri ?? true;
   const hiTile = opts.highlightTileId ?? null;
-  const vis = st.river.filter((rv) => !rv.claimed);
-  const lastVisIdx = vis.length - 1;
+  const ed = opts.editor;
+  const visEntries = st.river
+    .map((rv, origIdx) => ({ rv, origIdx }))
+    .filter(({ rv }) => !rv.claimed);
+  const lastVisIdx = visEntries.length - 1;
   const isLastSeat = snap.lastDiscarder === st.seat;
   const isRonLoser =
     snap.settlement?.kind === 'hu' &&
     !snap.settlement.isTsumo &&
     !snap.settlement.isRobbingKong &&
     snap.settlement.loserSeat === st.seat;
-  const compact4 = vis.length > 18;
+  const showAddSlot = Boolean(ed && visEntries.length < 24);
+  const totalDisplayCount = visEntries.length + (showAddSlot ? 1 : 0);
+  const compact4 = totalDisplayCount > 18;
 
-  const rows: typeof vis[] = [];
+  const isActiveRiverSlot = Boolean(ed && ed.activeSeat === st.seat && ed.activeZone === 'river');
+  const addSlotHtml = showAddSlot
+    ? `<button type="button" class="ed-slot-tile ed-slot-river${isActiveRiverSlot ? ' is-active-slot' : ''}" data-ed-slot="river" data-ed-seat="${st.seat}" title="${WIND_NAMES_KO[st.seat]}가 버림패 추가">+</button>`
+    : '';
+
+  const rowsHtmlParts: string[] = [];
   for (let r = 0; r < 4; r++) {
     const start = r * 6;
-    if (start >= vis.length) break;
-    const end = r === 3 ? vis.length : Math.min(vis.length, start + 6);
-    rows.push(vis.slice(start, end));
+    if (start >= visEntries.length) break;
+    const end = r === 3 ? visEntries.length : Math.min(visEntries.length, start + 6);
+    const rowSlice = visEntries.slice(start, end);
+    const isLastRow = end === visEntries.length;
+    const appendPlusHere = showAddSlot && isLastRow && (rowSlice.length < 6 || r === 3);
+
+    const cells = rowSlice
+      .map(({ rv, origIdx }, cIdx) => {
+        const flatIdx = r * 6 + cIdx;
+        const isLast = !ed && isLastSeat && flatIdx === lastVisIdx;
+        const isRonTile = !ed && isRonLoser && flatIdx === lastVisIdx;
+        const isSame = hiTile !== null && rv.tile === hiTile;
+        const cls = [
+          showTsumo && rv.tsumogiri && !isRonTile ? 'is-tsumogiri' : '',
+          isRonTile ? 'is-ron-claimed-ghost' : isLast ? 'is-last-discard' : '',
+          isSame ? 'is-play-same-hi' : '',
+          ed ? 'is-ed-tile' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const extraAttrs = [
+          isRonTile ? 'data-ron-win-tile="1"' : '',
+          ed ? `data-ed-rm-river="${st.seat}:${origIdx}"` : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return renderTileSvg(rv.tile, 'rv', cls, extraAttrs);
+      })
+      .join('');
+    rowsHtmlParts.push(`<div class="rv-river-row">${cells}${appendPlusHere ? addSlotHtml : ''}</div>`);
   }
 
-  const rowsHtml = rows
-    .map((rowTiles, rIdx) => {
-      const cells = rowTiles
-        .map((rv, cIdx) => {
-          const flatIdx = rIdx * 6 + cIdx;
-          const isLast = isLastSeat && flatIdx === lastVisIdx;
-          const isRonTile = isRonLoser && flatIdx === lastVisIdx;
-          const isSame = hiTile !== null && rv.tile === hiTile;
-          const cls = [
-            showTsumo && rv.tsumogiri && !isRonTile ? 'is-tsumogiri' : '',
-            isRonTile ? 'is-ron-claimed-ghost' : isLast ? 'is-last-discard' : '',
-            isSame ? 'is-play-same-hi' : '',
-          ]
-            .filter(Boolean)
-            .join(' ');
-          return renderTileSvg(rv.tile, 'rv', cls, isRonTile ? 'data-ron-win-tile="1"' : '');
-        })
-        .join('');
-      return `<div class="rv-river-row">${cells}</div>`;
-    })
-    .join('');
+  // If river is empty OR last row is full (6/12/18 tiles), place `+` on the next new row!
+  if (showAddSlot && (visEntries.length === 0 || (visEntries.length % 6 === 0 && visEntries.length <= 18))) {
+    rowsHtmlParts.push(`<div class="rv-river-row">${addSlotHtml}</div>`);
+  }
 
   return {
-    html: `<div class="rv-river-box${compact4 ? ' is-4row' : ''}">${rowsHtml}</div>`,
-    visibleCount: vis.length,
+    html: `<div class="rv-river-box${compact4 ? ' is-4row' : ''}${ed ? ' is-ed-river' : ''}">${rowsHtmlParts.join('')}</div>`,
+    visibleCount: totalDisplayCount,
   };
 }
 
@@ -314,19 +343,37 @@ function renderMelds2D(
   st: SeatSnapshot,
   isRoundOver: boolean,
   hiTile: number | null,
+  ed?: Board2DEditorOptions,
 ): string {
-  if (!st.melds.length) return '';
+  if (!st.melds.length && !ed) return '';
   const groups = st.melds
-    .map((m) =>
-      renderMeldBlockHtml(m, st.seat, 'opp', {
-        revealed: isRoundOver,
-        animateAnkanReveal: isRoundOver,
+    .map((m, mi) => {
+      const blk = renderMeldBlockHtml(m, st.seat, 'opp', {
+        revealed: isRoundOver || Boolean(ed),
+        animateAnkanReveal: isRoundOver && !ed,
         highlightTileId: hiTile,
         groupClass: 'rv-meld-group',
-      }),
-    )
+      });
+      if (!ed) return blk;
+      return `<button type="button" class="ed-meld-del-btn" data-ed-rm-meld="${st.seat}:${mi}" title="클릭하면 후로 제거">${blk}</button>`;
+    })
     .join('');
-  return `<div class="rv-opp-melds">${groups}</div>`;
+
+  const isMeldZoneActive = Boolean(
+    ed &&
+      ed.activeSeat === st.seat &&
+      (ed.activeZone === 'chi' ||
+        ed.activeZone === 'pon' ||
+        ed.activeZone === 'daiminkan' ||
+        ed.activeZone === 'shominkan' ||
+        ed.activeZone === 'ankan'),
+  );
+  const addMeldHtml =
+    ed && st.melds.length < 4
+      ? `<button type="button" class="ed-slot-meld${isMeldZoneActive ? ' is-active-slot' : ''}" data-ed-slot="meld" data-ed-seat="${st.seat}" title="${WIND_NAMES_KO[st.seat]}가 후로 추가">+ 후로</button>`
+      : '';
+
+  return `<div class="rv-opp-melds${ed ? ' is-ed-melds' : ''}">${groups}${addMeldHtml}</div>`;
 }
 
 function renderFlowerPocket2D(
@@ -334,23 +381,35 @@ function renderFlowerPocket2D(
   st: SeatSnapshot,
   isSelf: boolean,
   visRiverLen: number,
+  ed?: Board2DEditorOptions,
 ): string {
-  if (!st.flowers.length) return '';
+  if (!st.flowers.length && !ed) return '';
   const overflowCls = visRiverLen > 18 ? ' is-row3-overflow' : '';
   const isFreshFlower =
-    snap.lastActionLabel?.kind === 'flower' && snap.lastActionLabel.seat === st.seat;
-  const recentSlice = st.flowers.slice(-4);
+    !ed && snap.lastActionLabel?.kind === 'flower' && snap.lastActionLabel.seat === st.seat;
+  const startIdx = Math.max(0, st.flowers.length - 4);
+  const recentSlice = st.flowers.slice(startIdx);
   const shown = recentSlice
-    .map((f, idx) =>
-      renderTileSvg(
-        f,
-        'fl',
-        idx === recentSlice.length - 1 && isFreshFlower ? 'is-flower is-last-flower' : 'is-flower',
-      ),
-    )
+    .map((f, idx) => {
+      const realIdx = startIdx + idx;
+      const cls = [
+        'is-flower',
+        idx === recentSlice.length - 1 && isFreshFlower ? 'is-last-flower' : '',
+        ed ? 'is-ed-tile' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const attr = ed ? `data-ed-rm-flower="${st.seat}:${realIdx}"` : '';
+      return renderTileSvg(f, 'fl', cls, attr);
+    })
     .join('');
   const extra = st.flowers.length > 4 ? `<span class="rv-fl-extra">+${st.flowers.length - 4}</span>` : '';
-  return `<div class="mcr-2d-flower-pocket${isSelf ? ' is-self-pocket' : ''}${overflowCls}" title="화패 ${st.flowers.length}장 (+${st.flowers.length}점)">${shown}${extra}</div>`;
+  const isActiveFl = Boolean(ed && ed.activeSeat === st.seat && ed.activeZone === 'flower');
+  const addFlowerHtml =
+    ed && ed.totalFlowersCount < 8
+      ? `<button type="button" class="ed-slot-flower${isActiveFl ? ' is-active-slot' : ''}" data-ed-slot="flower" data-ed-seat="${st.seat}" title="${WIND_NAMES_KO[st.seat]}가 화패 추가">+화</button>`
+      : '';
+  return `<div class="mcr-2d-flower-pocket${isSelf ? ' is-self-pocket' : ''}${overflowCls}${ed ? ' is-ed-pocket' : ''}" title="화패 ${st.flowers.length}장 (+${st.flowers.length}점)">${shown}${extra}${addFlowerHtml}</div>`;
 }
 
 function fmtDiff(diff: number): string {
@@ -371,11 +430,12 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
     { rel: 3, abs: (viewer + 3) % 4, deg: 90, dir: 'left', isSelf: false },
   ];
 
+  const ed = opts.editor;
   const seatGroupsHtml = seatSlots
     .map(({ abs, deg, dir, isSelf }) => {
       const st = snap.seats[abs];
       const { html: riverHtml, visibleCount } = renderRiver2D(snap, st, opts);
-      const flowerPocketHtml = renderFlowerPocket2D(snap, st, isSelf, visibleCount);
+      const flowerPocketHtml = renderFlowerPocket2D(snap, st, isSelf, visibleCount, ed);
 
       let oppLineHtml = '';
       if (!isSelf) {
@@ -419,9 +479,9 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
             return renderTileSvg(-1, 'opp', isDr ? 'is-opp-drawn' : '');
           }).join('');
         }
-        const meldsHtml = renderMelds2D(st, isRoundOver || Boolean(opts.revealAllHands), hiTile);
+        const meldsHtml = renderMelds2D(st, isRoundOver || Boolean(opts.revealAllHands), hiTile, ed);
         oppLineHtml = `
-          <div class="rv-opp-hand-row${st.melds.length ? '' : ' is-no-melds'}">
+          <div class="rv-opp-hand-row${st.melds.length || ed ? '' : ' is-no-melds'}">
             <div class="rv-opp-conc">${concHtml}</div>
             ${meldsHtml}
           </div>
@@ -450,10 +510,14 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
       const scoreHtml = isSelf
         ? `<span class="rv-sc">${scoreText}</span>`
         : `<span class="rv-sc has-diff"><span class="rv-sc-abs">${scoreText}</span><span class="rv-sc-diff${diffCls}">${fmtDiff(diff)}</span></span>`;
+      const isPopActive = Boolean(ed && ed.activePopoverKind === 'seat' && ed.activePopoverSeat === abs);
+      const edBarAttrs = ed
+        ? ` data-ed-pop="seat" data-ed-seat="${abs}" role="button" tabindex="0" title="클릭하면 ${WIND_NAMES_KO[abs]}가 점수·화패·닉네임을 변경해요"`
+        : '';
       return `
         <div class="rv-edge" style="transform: rotate(${deg}deg);">
           ${isTurn ? '<div class="rv-edge-turn"></div>' : ''}
-          <div class="rv-edge-bar">
+          <div class="rv-edge-bar${ed ? ' is-ed-clickable' : ''}${isPopActive ? ' is-ed-pop-open' : ''}"${edBarAttrs}>
             <span class="rv-wind${isDealer ? ' dealer' : ''}">${WIND_NAMES_KO[abs]}</span>
             ${scoreHtml}
             ${renderFlowerIconInline(st.flowers.length)}
@@ -473,11 +537,14 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
       const windLabel = `${WIND_NAMES_KO[abs]}가`;
       const rolePrefix = isSelf ? '' : dir === 'top' ? '대면' : dir === 'left' ? '상가' : '하가';
       const aiBadge = showNicknames && !st.isHuman ? `<span class="mcr-ai-badge" title="AI 플레이어">AI</span>` : '';
-      const clickAttr = clickablePlates
-        ? `data-switch-player-idx="${st.playerIdx}" role="button" tabindex="0" title="클릭하면 ${esc(showNicknames ? st.name : windLabel)} 시점으로 전환해요"`
-        : '';
+      const isPopActive = Boolean(ed && ed.activePopoverKind === 'seat' && ed.activePopoverSeat === abs);
+      const clickAttr = ed
+        ? `data-ed-pop="seat" data-ed-seat="${abs}" role="button" tabindex="0" title="클릭하면 ${esc(st.name)} 점수·화패·자풍을 편집해요"`
+        : clickablePlates
+          ? `data-switch-player-idx="${st.playerIdx}" role="button" tabindex="0" title="클릭하면 ${esc(showNicknames ? st.name : windLabel)} 시점으로 전환해요"`
+          : '';
       return `
-        <div class="pr-play-plate is-${dir}${isThinking ? ' is-thinking' : ''}${isTurn ? ' is-turn' : ''}${clickablePlates ? ' is-clickable-plate' : ''}${isSelf && clickablePlates ? ' is-cur-pov' : ''}" ${clickAttr}>
+        <div class="pr-play-plate is-${dir}${isThinking ? ' is-thinking' : ''}${isTurn ? ' is-turn' : ''}${clickablePlates || ed ? ' is-clickable-plate' : ''}${isSelf && clickablePlates && !ed ? ' is-cur-pov' : ''}${isPopActive ? ' is-ed-pop-open' : ''}" ${clickAttr}>
           <span class="mcr-wind-chip">${windLabel}</span>
           ${rolePrefix ? `<span class="pl-role">${rolePrefix}</span>` : ''}
           ${aiBadge}
@@ -490,6 +557,10 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
 
   const matchTag = MATCH_LENGTH_LABELS[snap.matchLength] || '국표마작';
   const scaleAttr = opts.initialScale ? ` style="--rv-scale:${opts.initialScale}"` : '';
+  const isRoundPopActive = Boolean(ed && ed.activePopoverKind === 'round');
+  const coreEdAttrs = ed
+    ? ` data-ed-pop="round" role="button" tabindex="0" title="클릭하면 장풍·국·자풍·순목·남은 패를 변경해요"`
+    : '';
 
   return `
     <div class="rv-board-outer" id="mcr-board-outer"${opts.outerStyleAttr || ''}>
@@ -534,12 +605,12 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
       </svg>
       <div class="rv-board" id="mcr-board-2d"${scaleAttr}>
         ${seatGroupsHtml}
-        <div class="rv-center-box${opts.showScoreDiff ? ' is-diff-pinned' : ''}" id="mcr-center-box" title="호버: 내 점수와 차이 미리보기">
-          <div class="rv-center-core">
-            <span class="rv-core-rt-tag">${esc(matchTag)}</span>
+        <div class="rv-center-box${opts.showScoreDiff ? ' is-diff-pinned' : ''}${ed ? ' is-ed-center' : ''}" id="mcr-center-box" title="${ed ? '중앙 국면·각 좌석 점수를 클릭해 바로 변경하세요' : '호버: 내 점수와 차이 미리보기'}">
+          <div class="rv-center-core${ed ? ' is-ed-clickable' : ''}${isRoundPopActive ? ' is-ed-pop-open' : ''}"${coreEdAttrs}>
+            <span class="rv-core-rt-tag">${ed ? '국면 편집 ✎' : esc(matchTag)}</span>
             <div class="rv-round-name">${WIND_CHARS[snap.roundWind]}${snap.roundNumber}局</div>
             <div class="rv-center-meta"><span>남은 패 <b>${snap.wallRemaining}</b>장</span></div>
-            <div class="rv-mcr-sub">${snap.roundIndex + 1}/${snap.totalRounds}국 · 최소 8점</div>
+            <div class="rv-mcr-sub">${ed ? `자풍 ${WIND_NAMES_KO[viewer]}가 · 탭해서 변경` : `${snap.roundIndex + 1}/${snap.totalRounds}국 · 최소 8점`}</div>
           </div>
           ${compassEdgesHtml}
         </div>

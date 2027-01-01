@@ -134,3 +134,16 @@ export async function deleteMatchRecord(
     window.dispatchEvent(new CustomEvent('mp-match-deleted', { detail: id }));
   }
 }
+
+export async function clearAllMatchRecords(): Promise<number> {
+  if (typeof indexedDB === 'undefined') return 0;
+  const existing = await listMatchRecords();
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  return existing.length;
+}
