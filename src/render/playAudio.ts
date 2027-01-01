@@ -96,6 +96,8 @@ class McrAudioManager {
   private loadingUrls = new Map<string, Promise<AudioBuffer | null>>();
   private yakuSeqToken = 0;
   private activeYakuSource: AudioBufferSourceNode | null = null;
+  private activePreviewSource: AudioBufferSourceNode | null = null;
+  private voicePreviewCursor = new Map<string, number>();
 
   constructor() {
     this.loadPrefs();
@@ -729,6 +731,64 @@ class McrAudioManager {
     void this.fetchBuffer(url).then((buf) => {
       if (buf) this.playBuffer(buf, vol);
     });
+  }
+
+  /**
+   * Play an interactive voice preview sample for character selection UIs.
+   * Stops any prior preview clip cleanly and cycles through signature callouts (화료·퐁·치·깡·보화).
+   */
+  playVoicePreview(voiceId: string): { kind: ActionVoiceKind; label: string } {
+    const safeChar = CHARACTER_VOICES.some((c) => c.id === voiceId) ? voiceId : 'zundamon';
+    const cycle: ReadonlyArray<{ kind: ActionVoiceKind; label: string }> = [
+      { kind: 'hu', label: '화료' },
+      { kind: 'pon', label: '퐁' },
+      { kind: 'chi', label: '치' },
+      { kind: 'kan', label: '깡' },
+      { kind: 'flower', label: '보화' },
+    ];
+    const cur = this.voicePreviewCursor.get(safeChar) ?? 0;
+    const chosen = cycle[cur % cycle.length];
+    this.voicePreviewCursor.set(safeChar, (cur + 1) % cycle.length);
+
+    if (this.activePreviewSource) {
+      try {
+        this.activePreviewSource.stop();
+      } catch {
+        // ignore
+      }
+      this.activePreviewSource = null;
+    }
+
+    const vol = this.previewVoiceBase();
+    if (vol > 0.001) {
+      const idx = ACTION_VOICE_INDEX[chosen.kind];
+      const url = `/audio/voices/${safeChar}/${idx}.wav`;
+      void this.fetchBuffer(url).then((buf) => {
+        if (!buf) return;
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        if (this.activePreviewSource) {
+          try {
+            this.activePreviewSource.stop();
+          } catch {
+            // ignore
+          }
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const gain = ctx.createGain();
+        gain.gain.value = vol;
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        this.activePreviewSource = src;
+        src.onended = () => {
+          if (this.activePreviewSource === src) this.activePreviewSource = null;
+        };
+        src.start();
+      });
+    }
+
+    return chosen;
   }
 
   /** Cancel any ongoing sequential yaku voice callout */

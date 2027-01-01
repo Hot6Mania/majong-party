@@ -642,9 +642,15 @@ export async function openOnlineProfileModal(onUpdated?: () => void): Promise<vo
               <input id="prof-nick" class="mp-input" maxlength="12" value="${esc(user.nickname)}" ${canRenameNow ? '' : 'disabled'} />
             </label>
             <label>대국 음성 보이스
-              <select id="prof-voice" class="mp-select">
-                ${CHARACTER_VOICES.map((v) => `<option value="${v.id}" ${v.id === user.avatarVoiceId ? 'selected' : ''}>${v.label}</option>`).join('')}
-              </select>
+              <div class="mp-voice-preview-row">
+                <select id="prof-voice" class="mp-select">
+                  ${CHARACTER_VOICES.map((v) => `<option value="${v.id}" ${v.id === user.avatarVoiceId ? 'selected' : ''}>${v.label}</option>`).join('')}
+                </select>
+                <button type="button" class="mp-btn mp-btn-sm mp-voice-preview-btn" id="prof-voice-preview" title="선택한 보이스 미리 듣기 (누를 때마다 화료·퐁·치·깡·보화 순환)">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                  <span>미리 듣기</span>
+                </button>
+              </div>
             </label>
           </div>
           ${renderProfileIconPickerHtml({
@@ -697,10 +703,34 @@ export async function openOnlineProfileModal(onUpdated?: () => void): Promise<vo
     },
   });
 
+  const triggerModalVoicePreview = (vid: string) => {
+    const btn = modal.querySelector<HTMLButtonElement>('#prof-voice-preview');
+    const sample = playAudio.playVoicePreview(vid);
+    if (!btn) return;
+    btn.classList.remove('is-playing');
+    void btn.offsetWidth;
+    btn.classList.add('is-playing');
+    const sp = btn.querySelector('span');
+    if (sp) sp.textContent = sample.label;
+    const prevT = Number(btn.dataset.pvTimer || '0');
+    if (prevT) clearTimeout(prevT);
+    btn.dataset.pvTimer = String(
+      window.setTimeout(() => {
+        btn.classList.remove('is-playing');
+        if (sp) sp.textContent = '미리 듣기';
+      }, 950),
+    );
+  };
+
   modal.querySelector('#prof-voice')?.addEventListener('change', (e) => {
     const vid = (e.target as HTMLSelectElement).value;
-    playAudio.playActionVoice(vid, 'hu');
+    triggerModalVoicePreview(vid);
     modalAvatarPicker.syncVoice(vid);
+  });
+
+  modal.querySelector('#prof-voice-preview')?.addEventListener('click', () => {
+    const vid = modal.querySelector<HTMLSelectElement>('#prof-voice')?.value ?? user.avatarVoiceId;
+    triggerModalVoicePreview(vid);
   });
 
   modal.querySelector('#prof-copy-code')?.addEventListener('click', async () => {

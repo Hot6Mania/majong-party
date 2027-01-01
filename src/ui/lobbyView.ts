@@ -7,7 +7,7 @@
 import { MATCH_LENGTH_LABELS, type MatchLength, type McrPlayerConfig } from '../mcr/mcrGame.ts';
 import { WIND_CHARS } from '../mcr/tiles.ts';
 import { resolveProfileIconUrl } from '../online/protocol.ts';
-import { CHARACTER_VOICES } from '../render/playAudio.ts';
+import { CHARACTER_VOICES, playAudio } from '../render/playAudio.ts';
 import { aiPaceToBaseDelayMs } from '../session/localMcrSession.ts';
 import type { AiPaceMode } from '../session/types.ts';
 import {
@@ -947,7 +947,13 @@ export async function renderLobbyView(
                 <input id="lobby-name" class="mp-input" maxlength="16" value="${esc(prefs.playerName)}" />
               </label>
               <label>내 캐릭터 보이스
-                <select id="lobby-human-voice" class="mp-select">${buildVoiceOptionsHtml(prefs.humanVoiceId)}</select>
+                <div class="mp-voice-preview-row">
+                  <select id="lobby-human-voice" class="mp-select">${buildVoiceOptionsHtml(prefs.humanVoiceId)}</select>
+                  <button type="button" class="mp-btn mp-btn-sm mp-voice-preview-btn" id="lobby-human-voice-preview" title="선택한 캐릭터 보이스 미리 듣기 (누를 때마다 화료·퐁·치·깡·보화 순환)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                    <span>미리 듣기</span>
+                  </button>
+                </div>
               </label>
             </div>
 
@@ -1190,9 +1196,14 @@ export async function renderLobbyView(
                         <span class="sp-cur-chip" style="--chip-col:${mb.color}"><span class="tc-dot"></span>${esc(mb.shortName)}</span>
                       </div>
                       <div class="sp-badges">
-                        <select class="mp-select sp-voice-pill" data-seat="${idx}" title="캐릭터 보이스">
-                          ${buildVoiceOptionsHtml(prefs.seatVoices[idx])}
-                        </select>
+                        <div class="mp-voice-preview-row is-compact">
+                          <select class="mp-select sp-voice-pill" data-seat="${idx}" title="캐릭터 보이스">
+                            ${buildVoiceOptionsHtml(prefs.seatVoices[idx])}
+                          </select>
+                          <button type="button" class="mp-btn mp-btn-xs mp-voice-preview-btn is-compact" data-seat-voice-preview="${idx}" title="이 좌석 캐릭터 보이스 미리 듣기" aria-label="이 좌석 보이스 미리 듣기">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                          </button>
+                        </div>
                       </div>
                     </div>
                     <div class="toss-tier-groups" data-seat-groups="${idx}">
@@ -1309,10 +1320,35 @@ export async function renderLobbyView(
         if (heroAv) heroAv.src = resolvedUrl;
       },
     });
+    const triggerVoiceBtnFeedback = (btn: HTMLButtonElement | null, voiceId: string, showLabelText: boolean) => {
+      const sample = playAudio.playVoicePreview(voiceId);
+      if (!btn) return;
+      btn.classList.remove('is-playing');
+      void btn.offsetWidth;
+      btn.classList.add('is-playing');
+      const span = showLabelText ? btn.querySelector('span') : null;
+      if (span) span.textContent = sample.label;
+      const prevTimer = Number(btn.dataset.pvTimer || '0');
+      if (prevTimer) clearTimeout(prevTimer);
+      const tid = window.setTimeout(() => {
+        btn.classList.remove('is-playing');
+        if (span) span.textContent = '미리 듣기';
+      }, 950);
+      btn.dataset.pvTimer = String(tid);
+    };
+
     container.querySelector<HTMLSelectElement>('#lobby-human-voice')?.addEventListener('change', (e) => {
       prefs.humanVoiceId = (e.target as HTMLSelectElement).value;
       saveLobbyPrefs(prefs);
       lobbyAvatarPicker.syncVoice(prefs.humanVoiceId);
+      triggerVoiceBtnFeedback(
+        container.querySelector<HTMLButtonElement>('#lobby-human-voice-preview'),
+        prefs.humanVoiceId,
+        true,
+      );
+    });
+    container.querySelector<HTMLButtonElement>('#lobby-human-voice-preview')?.addEventListener('click', (e) => {
+      triggerVoiceBtnFeedback(e.currentTarget as HTMLButtonElement, prefs.humanVoiceId, true);
     });
     container.querySelectorAll<HTMLButtonElement>('[data-ai-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1469,6 +1505,15 @@ export async function renderLobbyView(
         const idx = Number(sel.dataset.seat);
         prefs.seatVoices[idx] = sel.value;
         saveLobbyPrefs(prefs);
+        const btn = container.querySelector<HTMLButtonElement>(`[data-seat-voice-preview="${idx}"]`);
+        triggerVoiceBtnFeedback(btn, sel.value, false);
+      });
+    });
+    container.querySelectorAll<HTMLButtonElement>('[data-seat-voice-preview]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.seatVoicePreview);
+        const vid = prefs.seatVoices[idx] || 'zundamon';
+        triggerVoiceBtnFeedback(btn, vid, false);
       });
     });
 
