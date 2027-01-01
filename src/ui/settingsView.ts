@@ -127,9 +127,10 @@ export async function renderSettingsView(
     activeSettingsSubTab = 'account';
   } else if (cb.tokenApplied || cb.linked) {
     await onlineClient.refreshMe();
+    const provLabel = cb.provider === 'google' ? 'Google' : 'Discord';
     statusNotice = cb.linked
-      ? 'Discord 계정이 연동되었어요! 이제 다른 기기에서도 패보와 복기 기록이 동기화돼요.'
-      : 'Discord로 로그인되었어요!';
+      ? `${provLabel} 계정이 연동되었어요! 이제 다른 기기에서도 패보와 복기 기록이 동기화돼요.`
+      : `${provLabel}로 로그인되었어요!`;
     activeSettingsSubTab = 'account';
   }
 
@@ -844,17 +845,18 @@ export async function renderSettingsView(
     });
 
     // Account & Cloud Sync bindings
+    const oauthReturnPath: '/online' | '/settings' = opts.embeddedInOnline ? '/online' : '/settings';
     container.querySelector('#set-login-google')?.addEventListener('click', () => {
-      onlineClient.startGoogleAuth('login', '/settings');
+      onlineClient.startGoogleAuth('login', oauthReturnPath);
     });
     container.querySelector('#set-link-google')?.addEventListener('click', () => {
-      onlineClient.startGoogleAuth('link', '/settings');
+      onlineClient.startGoogleAuth('link', oauthReturnPath);
     });
     container.querySelector('#set-login-discord')?.addEventListener('click', () => {
-      onlineClient.startDiscordAuth('login', '/settings');
+      onlineClient.startDiscordAuth('login', oauthReturnPath);
     });
     container.querySelector('#set-link-discord')?.addEventListener('click', () => {
-      onlineClient.startDiscordAuth('link', '/settings');
+      onlineClient.startDiscordAuth('link', oauthReturnPath);
     });
     container.querySelector('#set-guest-start')?.addEventListener('click', async () => {
       const nick = container.querySelector<HTMLInputElement>('#set-guest-nick')?.value.trim() || '';
@@ -1085,7 +1087,15 @@ export async function renderSettingsView(
       window.removeEventListener('mp-discord-auth-complete', onNativeAuth);
       return;
     }
-    const detail = (ev as CustomEvent<{ tokenApplied?: boolean; linked?: boolean; error?: string }>).detail;
+    const detail = (
+      ev as CustomEvent<{
+        provider?: 'discord' | 'google';
+        tokenApplied?: boolean;
+        linked?: boolean;
+        error?: string;
+      }>
+    ).detail;
+    const provLabel = detail?.provider === 'google' ? 'Google' : 'Discord';
     if (detail?.error) {
       statusNotice = detail.error;
       statusIsError = true;
@@ -1094,8 +1104,8 @@ export async function renderSettingsView(
     } else if (detail?.tokenApplied || detail?.linked) {
       currentUser = onlineClient.getState().user;
       statusNotice = detail.linked
-        ? 'Discord 계정이 연동되었어요! 이제 다른 기기에서도 패보와 복기 기록이 동기화돼요.'
-        : 'Discord로 로그인되었어요!';
+        ? `${provLabel} 계정이 연동되었어요! 이제 다른 기기에서도 패보와 복기 기록이 동기화돼요.`
+        : `${provLabel}로 로그인되었어요!`;
       statusIsError = false;
       activeSettingsSubTab = 'account';
       render();

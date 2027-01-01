@@ -2095,6 +2095,7 @@ export class OnlinePartyServer {
       s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const isErr = Boolean(opts.error);
     const params = new URLSearchParams();
+    params.set('provider', provider === 'Google' ? 'google' : 'discord');
     params.set('path', opts.returnPath === '/settings' ? '/settings' : '/online');
     if (opts.token) params.set('token', opts.token);
     if (opts.linked) params.set('linked', '1');

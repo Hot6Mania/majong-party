@@ -329,10 +329,15 @@ export class OnlineLobbyController {
   }
 
   private async bootstrap(initialRoomCode?: string): Promise<void> {
-    // 1. Handle Discord OAuth2 callback hash (`#discord_token=...` or `#discord_error=...`)
+    // 1. Handle Google / Discord OAuth2 callback hash (`#google_token=...` / `#discord_token=...`)
     const cbRes = onlineClient.consumeDiscordAuthCallbackFromHash();
     if (cbRes.error) {
       this.authError = cbRes.error;
+    } else if (cbRes.tokenApplied || cbRes.linked) {
+      const provLabel = cbRes.provider === 'google' ? 'Google' : 'Discord';
+      this.showToast(
+        cbRes.linked ? `${provLabel} 계정이 연동되었어요!` : `${provLabel}로 로그인되었어요!`,
+      );
     }
 
     const [health, providers, readiness] = await Promise.all([

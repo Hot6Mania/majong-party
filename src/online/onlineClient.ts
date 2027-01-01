@@ -578,12 +578,14 @@ export class OnlineClient {
     win.__jakyeonOnAuthCallback = (jsonStr: string) => {
       try {
         const parsed = JSON.parse(jsonStr) as {
+          provider?: 'discord' | 'google';
           token?: string;
           linked?: boolean;
           error?: string;
           path?: string;
         };
         void this.finalizeNativeDiscordAuth({
+          provider: parsed.provider === 'google' ? 'google' : 'discord',
           token: parsed.token,
           linked: parsed.linked,
           error: parsed.error,
