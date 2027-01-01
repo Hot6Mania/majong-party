@@ -15,15 +15,15 @@ export function getThemePref(): ThemePref {
   } catch {
     // ignore
   }
-  return 'dark';
+  return 'light';
 }
 
 export function resolveEffectiveTheme(pref: ThemePref = getThemePref()): 'light' | 'dark' {
   if (pref === 'light' || pref === 'dark') return pref;
   if (typeof window !== 'undefined' && window.matchMedia) {
-    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
-  return 'dark';
+  return 'light';
 }
 
 export function applyThemePref(pref: ThemePref, silent = false): 'light' | 'dark' {

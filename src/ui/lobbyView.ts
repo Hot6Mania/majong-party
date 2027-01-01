@@ -817,7 +817,7 @@ export async function renderLobbyView(
         : `▶ 대국 시작`;
 
     container.innerHTML = `
-      <div class="mp-lobby">
+      <div class="mp-lobby is-modern-ui">
         <div class="mp-hero">
           <div class="mp-hero-brand">
             <img src="${heroLogoSrc}" alt="작연 雀宴 Mahjong Party" class="mp-hero-logo" />

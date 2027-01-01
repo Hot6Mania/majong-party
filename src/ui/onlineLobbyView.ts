@@ -678,8 +678,7 @@ export class OnlineLobbyController {
   }
 
   private getLogoSrc(): string {
-    const isLight = document.documentElement.dataset.theme === 'light';
-    return isLight ? '/brand/jakyeon-logo-lightmode.png?v=2' : '/brand/jakyeon-logo-darkmode.png?v=2';
+    return '/brand/jakyeon-logo-lightmode.png?v=2';
   }
 
   /** First-time entry gate: Discord OAuth2 Login + Instant Guest Start (NO email/password) */
@@ -827,7 +826,6 @@ export class OnlineLobbyController {
     const prog = computeTierProgress(user.rating, user.tierCode);
     const qc = this.clientState.queueCounts;
     const totalQueued = (qc.full ?? 0) + (qc.half ?? 0) + (qc.east ?? 0);
-    const voiceObj = CHARACTER_VOICES.find((v) => v.id === user.avatarVoiceId) ?? CHARACTER_VOICES[0];
     const isRanked = this.scene === 'ranked';
 
     const rightPanelHtml = !isRanked
@@ -976,9 +974,6 @@ export class OnlineLobbyController {
               ${esc(prog.tier.labelKo)} · <b>${user.rating} R</b>
             </span>
             <span class="ol-mui-season-next">${prog.nextTier ? `${prog.nextTier.labelKo}까지 <b>${prog.pointsToNext} R</b>` : '최고 경지'}</span>
-            <button type="button" class="ol-mui-voice-btn" id="ol-cycle-voice" title="대국 음성 변경">
-              ${renderRippleIcon('sound', 12)} ${esc(voiceObj.label)}
-            </button>
           </div>
         </section>
 
@@ -2402,12 +2397,6 @@ export class OnlineLobbyController {
       void crestEl.offsetWidth;
       crestEl.classList.add('is-pulsing');
       this.rippleCanvas?.emitCrestBurst(ev.clientX, ev.clientY);
-    });
-    this.container.querySelector('#ol-cycle-voice')?.addEventListener('click', async () => {
-      const idx = CHARACTER_VOICES.findIndex((v) => v.id === user.avatarVoiceId);
-      const next = CHARACTER_VOICES[(idx + 1) % CHARACTER_VOICES.length];
-      playAudio.playActionVoice(next.id, 'pon');
-      await onlineClient.updateProfile({ avatarVoiceId: next.id });
     });
 
     // Active match resume & invite banners

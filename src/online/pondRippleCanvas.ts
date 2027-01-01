@@ -140,7 +140,6 @@ export class PondRippleCanvas {
 
     this.resize();
     this.initLanterns();
-    this.initFireflies();
 
     window.addEventListener('resize', this.boundResize, { passive: true });
     this.host.addEventListener('pointermove', this.boundMove, { passive: true });
@@ -189,18 +188,18 @@ export class PondRippleCanvas {
       return;
     }
 
-    // Perimeter & open-water spawn slots for up to 10 lanterns
+    // Perimeter & open-sky spawn slots balanced around the left crest area (matching the Modern UI preview)
     const slots: Array<{ rx: number; ry: number; scale: number; fvx: number; fvy: number }> = [
-      { rx: 0.08, ry: 0.24, scale: 1.0, fvx: 6.0, fvy: 1.4 },
-      { rx: 0.46, ry: 0.15, scale: 0.86, fvx: 4.8, fvy: 1.9 },
-      { rx: 0.91, ry: 0.27, scale: 0.96, fvx: -4.8, fvy: 2.3 },
-      { rx: 0.11, ry: 0.78, scale: 0.92, fvx: 5.6, fvy: -1.5 },
-      { rx: 0.88, ry: 0.81, scale: 1.04, fvx: -5.2, fvy: -1.8 },
-      { rx: 0.26, ry: 0.14, scale: 0.84, fvx: 5.2, fvy: 1.6 },
-      { rx: 0.73, ry: 0.17, scale: 0.88, fvx: -4.6, fvy: 1.7 },
-      { rx: 0.52, ry: 0.85, scale: 0.94, fvx: 4.9, fvy: -1.4 },
-      { rx: 0.05, ry: 0.52, scale: 0.9, fvx: 5.4, fvy: 0.9 },
-      { rx: 0.94, ry: 0.55, scale: 0.95, fvx: -5.1, fvy: -0.9 },
+      { rx: 0.08, ry: 0.27, scale: 0.88, fvx: 4.0, fvy: 1.0 },
+      { rx: 0.36, ry: 0.18, scale: 0.82, fvx: 3.4, fvy: 1.2 },
+      { rx: 0.10, ry: 0.71, scale: 0.86, fvx: 3.8, fvy: -1.1 },
+      { rx: 0.41, ry: 0.74, scale: 0.9, fvx: -3.2, fvy: -1.0 },
+      { rx: 0.21, ry: 0.77, scale: 0.82, fvx: 3.6, fvy: -1.2 },
+      { rx: 0.24, ry: 0.16, scale: 0.8, fvx: 3.8, fvy: 1.1 },
+      { rx: 0.49, ry: 0.19, scale: 0.82, fvx: -3.2, fvy: 1.2 },
+      { rx: 0.48, ry: 0.84, scale: 0.84, fvx: 3.4, fvy: -1.0 },
+      { rx: 0.05, ry: 0.51, scale: 0.84, fvx: 3.8, fvy: 0.7 },
+      { rx: 0.93, ry: 0.54, scale: 0.86, fvx: -3.6, fvy: -0.7 },
     ];
 
     while (this.lanterns.length < clamped) {
@@ -249,7 +248,8 @@ export class PondRippleCanvas {
   }
 
   private isLightTheme(): boolean {
-    return typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
+    // Online lobby always renders on the bright sky-white Modern UI stage
+    return true;
   }
 
   private resize(): void {
@@ -341,7 +341,7 @@ export class PondRippleCanvas {
     });
   }
 
-  /** Dramatic cascading water-stone splash ("촥촥") when clicking the Jakyeon crest */
+  /** Crisp graphic ripple burst when clicking the Jakyeon center crest */
   emitCrestBurst(clientX?: number, clientY?: number): void {
     const hostRect = this.host.getBoundingClientRect();
     const base =
@@ -352,20 +352,11 @@ export class PondRippleCanvas {
             y: (this.host.clientHeight || window.innerHeight) * 0.48,
           };
 
-    const light = this.isLightTheme();
-    const palette = light
-      ? [
-          { rgb: '24, 124, 138', maxR: 300, dur: 2100, cw: 14, alpha: 0.44, delay: 0, h: 3 },
-          { rgb: '196, 62, 48', maxR: 220, dur: 1850, cw: 10, alpha: 0.32, delay: 95, h: 2 },
-          { rgb: '38, 148, 162', maxR: 440, dur: 2650, cw: 18, alpha: 0.34, delay: 200, h: 3 },
-          { rgb: '16, 108, 124', maxR: 600, dur: 3300, cw: 22, alpha: 0.24, delay: 350, h: 2 },
-        ]
-      : [
-          { rgb: '214, 248, 244', maxR: 310, dur: 2150, cw: 16, alpha: 0.52, delay: 0, h: 3 },
-          { rgb: '244, 224, 182', maxR: 230, dur: 1850, cw: 12, alpha: 0.36, delay: 90, h: 2 },
-          { rgb: '148, 232, 236', maxR: 460, dur: 2700, cw: 20, alpha: 0.4, delay: 195, h: 3 },
-          { rgb: '176, 238, 232', maxR: 640, dur: 3450, cw: 24, alpha: 0.28, delay: 340, h: 3 },
-        ];
+    const palette = [
+      { rgb: '18, 138, 250', maxR: 255, dur: 1450, cw: 14, alpha: 0.56, delay: 0, h: 2 },
+      { rgb: '56, 189, 248', maxR: 340, dur: 1850, cw: 12, alpha: 0.44, delay: 110, h: 2 },
+      { rgb: '18, 184, 157', maxR: 430, dur: 2250, cw: 11, alpha: 0.34, delay: 230, h: 1 },
+    ];
 
     for (const p of palette) {
       this.addWave({
@@ -382,7 +373,7 @@ export class PondRippleCanvas {
     }
   }
 
-  emitFromElement(el: Element, colorRgb = '204, 244, 242'): void {
+  emitFromElement(el: Element, _colorRgb = '18, 138, 250'): void {
     const hostRect = this.host.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     const x = r.left - hostRect.left + r.width / 2;
@@ -390,12 +381,12 @@ export class PondRippleCanvas {
     this.addWave({
       x,
       y,
-      maxR: 155,
-      durationMs: 1650,
-      crestWidth: 14,
-      colorRgb: this.isLightTheme() ? '24, 124, 138' : colorRgb,
-      peakAlpha: 0.48,
-      harmonics: 3,
+      maxR: 150,
+      durationMs: 1250,
+      crestWidth: 12,
+      colorRgb: '18, 138, 250',
+      peakAlpha: 0.46,
+      harmonics: 2,
     });
   }
 
@@ -432,26 +423,19 @@ export class PondRippleCanvas {
     const c = this.getElementCenter('#ol-center-crest');
     if (!c) return;
     const angle = Math.random() * Math.PI * 2;
-    const dist = exactCenter ? 0 : Math.random() * 34;
+    const dist = exactCenter ? 0 : Math.random() * 18;
     const x = c.x + Math.cos(angle) * dist;
     const y = c.y + Math.sin(angle) * dist;
-    const light = this.isLightTheme();
-    const isWarm = Math.random() < 0.35;
+    const isMint = Math.random() < 0.32;
     this.addWave({
       x,
       y,
-      maxR: 240 + Math.random() * 290,
-      durationMs: 3400 + Math.random() * 2200,
-      crestWidth: 18 + Math.random() * 8,
-      colorRgb: light
-        ? isWarm
-          ? '128, 102, 58'
-          : '24, 126, 140'
-        : isWarm
-          ? '236, 224, 192'
-          : '158, 234, 236',
-      peakAlpha: light ? 0.28 : 0.3,
-      harmonics: 3,
+      maxR: 230 + Math.random() * 150,
+      durationMs: 3200 + Math.random() * 1200,
+      crestWidth: 12,
+      colorRgb: isMint ? '18, 184, 157' : '18, 138, 250',
+      peakAlpha: 0.24,
+      harmonics: 2,
     });
   }
 
@@ -485,29 +469,28 @@ export class PondRippleCanvas {
     this.lastTrailY = screenY;
     this.lastTrailAt = now;
 
-    const light = this.isLightTheme();
     if (isPressed) {
-      // Holding click / touch drag: lively water-surface wake ripples
+      // Holding click / touch drag: crisp cyan graphic trail rings
       this.addWave({
         x,
         y,
-        maxR: 92 + Math.random() * 44,
-        durationMs: 1350 + Math.random() * 380,
-        crestWidth: 12,
-        colorRgb: light ? '26, 132, 148' : '192, 244, 246',
-        peakAlpha: light ? 0.36 : 0.42,
-        harmonics: 3,
+        maxR: 86 + Math.random() * 36,
+        durationMs: 1050 + Math.random() * 280,
+        crestWidth: 10,
+        colorRgb: '18, 138, 250',
+        peakAlpha: 0.38,
+        harmonics: 2,
       });
     } else {
-      // Passive hover: rare, whisper-soft surface ripple so still water stays serene
+      // Passive hover: whisper-soft graphic ring
       this.addWave({
         x,
         y,
-        maxR: 48 + Math.random() * 26,
-        durationMs: 1050 + Math.random() * 260,
+        maxR: 46 + Math.random() * 20,
+        durationMs: 880 + Math.random() * 220,
         crestWidth: 8,
-        colorRgb: light ? '34, 132, 148' : '168, 232, 238',
-        peakAlpha: light ? 0.14 : 0.16,
+        colorRgb: '56, 189, 248',
+        peakAlpha: 0.16,
         harmonics: 1,
       });
     }
@@ -548,12 +531,12 @@ export class PondRippleCanvas {
     this.addWave({
       x,
       y,
-      maxR: 185,
-      durationMs: 1650,
-      crestWidth: 14,
-      colorRgb: light ? '24, 128, 142' : '212, 246, 244',
-      peakAlpha: light ? 0.42 : 0.48,
-      harmonics: 3,
+      maxR: 156,
+      durationMs: 1180,
+      crestWidth: 12,
+      colorRgb: '18, 138, 250',
+      peakAlpha: 0.52,
+      harmonics: 2,
     });
   }
 
@@ -617,12 +600,12 @@ export class PondRippleCanvas {
             this.addWave({
               x: impactX,
               y: impactY,
-              maxR: 58 + Math.min(72, energy * 86),
-              durationMs: 920 + Math.min(620, energy * 520),
-              crestWidth: 8.5,
-              colorRgb: light ? '176, 128, 52' : '248, 224, 166',
-              peakAlpha: Math.min(0.38, 0.16 + energy * 0.34),
-              harmonics: 2,
+              maxR: 54 + Math.min(64, energy * 76),
+              durationMs: 880 + Math.min(520, energy * 420),
+              crestWidth: 8,
+              colorRgb: '56, 189, 248',
+              peakAlpha: Math.min(0.34, 0.14 + energy * 0.28),
+              harmonics: 1,
               isReflected: true,
             });
           }
@@ -672,38 +655,32 @@ export class PondRippleCanvas {
         this.addWave({
           x: L.x - dirX * L.radius * 0.75,
           y: L.y - dirY * L.radius * 0.75,
-          maxR: 38 + Math.min(36, excessSpeed * 0.6),
-          durationMs: 880,
+          maxR: 36 + Math.min(32, excessSpeed * 0.55),
+          durationMs: 820,
           crestWidth: 6.5,
-          colorRgb: light ? '156, 120, 62' : '226, 214, 178',
+          colorRgb: '56, 189, 248',
           peakAlpha: Math.min(0.22, 0.09 + excessSpeed * 0.0025),
           harmonics: 1,
           isReflected: true,
         });
       }
 
-      // 4b. Calm randomized buoyancy micro-ripples naturally radiating from each drifting lantern
+      // 4b. Calm randomized graphic micro-ripples gently radiating from each drifting lantern
       if (now >= L.nextSelfRippleAt && L.opacity > 0.72) {
         const densityScale = Math.max(1, this.lanterns.length / 4);
-        L.nextSelfRippleAt = now + (9000 + Math.random() * 14000) * densityScale;
+        L.nextSelfRippleAt = now + (9500 + Math.random() * 14000) * densityScale;
         if (this.waves.length < 60 && document.visibilityState !== 'hidden') {
           const jitterAng = Math.random() * Math.PI * 2;
-          const jitterR = Math.random() * (L.radius * 0.42);
-          const isWarmTint = Math.random() < 0.65;
+          const jitterR = Math.random() * (L.radius * 0.35);
+          const isMintTint = Math.random() < 0.45;
           this.addWave({
             x: L.x + Math.cos(jitterAng) * jitterR,
             y: L.y + Math.sin(jitterAng) * jitterR,
-            maxR: (46 + Math.random() * 64) * L.scale,
-            durationMs: 2100 + Math.random() * 1500,
-            crestWidth: 7 + Math.random() * 4,
-            colorRgb: light
-              ? isWarmTint
-                ? '172, 128, 58'
-                : '34, 134, 146'
-              : isWarmTint
-                ? '242, 218, 162'
-                : '172, 234, 232',
-            peakAlpha: (light ? 0.11 : 0.13) + Math.random() * 0.06,
+            maxR: (44 + Math.random() * 54) * L.scale,
+            durationMs: 2100 + Math.random() * 1300,
+            crestWidth: 7,
+            colorRgb: isMintTint ? '18, 184, 157' : '18, 138, 250',
+            peakAlpha: 0.14 + Math.random() * 0.06,
             harmonics: Math.random() < 0.35 ? 2 : 1,
             isReflected: true,
           });
@@ -803,117 +780,35 @@ export class PondRippleCanvas {
     ctx.globalAlpha = L.opacity;
 
     // ------------------------------------------------------------------
-    // 1. Physically Soft Ambient Underwater Diffusion (foreshortened onto water plane by cosT)
+    // 1. Clean Warm Golden Halo on Bright Sky-White Canvas (foreshortened by cosT)
     // ------------------------------------------------------------------
     ctx.save();
     ctx.translate(sx, sy);
     ctx.scale(1, cosT);
 
-    const glowR = 248 * s * (0.97 + flicker * 0.05);
+    const glowR = 112 * s * (0.97 + flicker * 0.05);
     const poolGrad = ctx.createRadialGradient(0, 0, 6 * s, 0, 0, glowR);
-    if (light) {
-      poolGrad.addColorStop(0, `rgba(255, 214, 122, ${(0.34 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(0.18, `rgba(248, 178, 72, ${(0.21 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(0.45, `rgba(232, 144, 48, ${(0.085 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(0.75, `rgba(212, 122, 38, ${(0.025 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(1, 'rgba(200, 112, 34, 0)');
-    } else {
-      poolGrad.addColorStop(0, `rgba(255, 226, 146, ${(0.45 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(0.16, `rgba(250, 180, 74, ${(0.28 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(0.38, `rgba(230, 138, 44, ${(0.13 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(0.68, `rgba(182, 98, 28, ${(0.042 * flicker).toFixed(3)})`);
-      poolGrad.addColorStop(1, 'rgba(156, 78, 22, 0)');
-    }
+    poolGrad.addColorStop(0, `rgba(255, 206, 110, ${(0.3 * flicker).toFixed(3)})`);
+    poolGrad.addColorStop(0.38, `rgba(248, 178, 72, ${(0.14 * flicker).toFixed(3)})`);
+    poolGrad.addColorStop(0.75, `rgba(232, 144, 48, ${(0.04 * flicker).toFixed(3)})`);
+    poolGrad.addColorStop(1, 'rgba(220, 132, 42, 0)');
     ctx.beginPath();
     ctx.arc(0, 0, glowR, 0, Math.PI * 2);
     ctx.fillStyle = poolGrad;
     ctx.fill();
-
-    // Ultra-soft Gaussian diffusion lobes outside the 4 translucent Washi faces (zero hard edges)
-    ctx.save();
-    ctx.rotate(L.yaw);
-    const lobeOffset = 30 * s;
-    const lobeR = 84 * s * (0.94 + flicker * 0.08);
-    const lobeAlpha = (light ? 0.11 : 0.16) * flicker;
-    for (let side = 0; side < 4; side++) {
-      const ang = (side * Math.PI) / 2;
-      const swell = 1 + Math.sin(nowSec * 1.9 + side * 1.7 + L.bobPhase) * (0.08 + L.waveExcite * 0.12);
-      const lx = Math.cos(ang) * lobeOffset * swell;
-      const ly = Math.sin(ang) * lobeOffset * swell;
-      const lg = ctx.createRadialGradient(lx, ly, 3 * s, lx, ly, lobeR * swell);
-      lg.addColorStop(0, `rgba(255, 226, 152, ${lobeAlpha.toFixed(3)})`);
-      lg.addColorStop(0.45, `rgba(244, 162, 58, ${(lobeAlpha * 0.42).toFixed(3)})`);
-      lg.addColorStop(1, 'rgba(232, 138, 42, 0)');
-      ctx.beginPath();
-      ctx.arc(lx, ly, lobeR * swell, 0, Math.PI * 2);
-      ctx.fillStyle = lg;
-      ctx.fill();
-    }
-
-    // Asymmetric organic water micro-shimmer patches hugging the raft
-    const shimmerBase = (light ? 0.09 : 0.16) * flicker * (0.65 + L.waveExcite * 0.7);
-    for (let m = 0; m < 3; m++) {
-      const ma = nowSec * (0.35 + m * 0.18) * (m % 2 === 0 ? 1 : -1) + L.bobPhase + m * 2.1;
-      const mr = (33 + m * 12) * s + Math.sin(nowSec * 2.1 + m * 1.6 + L.bobPhase) * 3.5 * s;
-      const mx = Math.cos(ma) * mr;
-      const my = Math.sin(ma) * mr;
-      const blobR = (13 + m * 4.5) * s;
-      const bg = ctx.createRadialGradient(mx, my, 1, mx, my, blobR);
-      bg.addColorStop(0, `rgba(255, 232, 166, ${(shimmerBase * (0.85 - m * 0.2)).toFixed(3)})`);
-      bg.addColorStop(1, 'rgba(255, 212, 128, 0)');
-      ctx.beginPath();
-      ctx.arc(mx, my, blobR, 0, Math.PI * 2);
-      ctx.fillStyle = bg;
-      ctx.fill();
-    }
-    ctx.restore();
     ctx.restore();
 
-    // ------------------------------------------------------------------
-    // 2. Realistic Wave-Sliced Inverted Mirror Reflection (fades smoothly with sinT!)
-    //    Includes dark raft hull mirror + inverted glowing Washi lantern + trailing golden glints
-    // ------------------------------------------------------------------
+    // Soft warm drop shadow beneath the floating raft (no murky dark pond mirror)
     if (sinT > 0.04) {
-      const stripCount = 14;
-      const swayAmp = (2.8 + L.waveExcite * 8.2) * s;
-      const projRaftHalfW = (27 + Math.abs(Math.sin(L.yaw * 2)) * 8) * s;
-      const projBoxHalfW = (18.8 + Math.abs(Math.sin(L.yaw * 2)) * 5.2) * s;
-
-      for (let i = 0; i < stripCount; i++) {
-        const p = i / (stripCount - 1);
-        const ry = sy + (14 + i * 5.4) * s * sinT;
-        const waveShift =
-          Math.sin(nowSec * (2.6 + L.waveExcite * 2.2) + i * 0.72 + L.bobPhase) * swayAmp * (0.28 + p * 0.92) +
-          Math.sin(nowSec * 4.3 + i * 1.45) * (1.2 + L.waveExcite * 2.4) * s +
-          L.tiltX * (16 * p) * s;
-        const sh = (2.7 + p * 1.5) * s * (0.55 + 0.45 * sinT);
-
-        if (i < 2) {
-          // Dark mirrored reflection of the submerged wooden raft right beneath the waterline
-          const darkW = projRaftHalfW * (1.02 - i * 0.06);
-          const da = (light ? 0.24 : 0.44) * (1 - i * 0.28) * sinT;
-          ctx.beginPath();
-          ctx.ellipse(sx + waveShift * 0.5, ry, darkW, sh * 1.15, 0, 0, Math.PI * 2);
-          ctx.fillStyle = light ? `rgba(10, 34, 42, ${da.toFixed(3)})` : `rgba(2, 9, 14, ${da.toFixed(3)})`;
-          ctx.fill();
-        } else {
-          // Inverted glowing Washi paper body reflection broken by pond ripples
-          const bodyP = (i - 2) / (stripCount - 3);
-          const wJitter = 0.88 + Math.sin(nowSec * 3.1 + i * 1.1 + L.bobPhase) * 0.16;
-          const rw = projBoxHalfW * (1.04 - bodyP * 0.48) * wJitter;
-          const refAlpha = Math.pow(1 - bodyP, 1.15) * (light ? 0.22 : 0.4) * flicker * sinT;
-          const rg = ctx.createLinearGradient(sx + waveShift - rw, ry, sx + waveShift + rw, ry);
-          rg.addColorStop(0, `rgba(180, 92, 26, ${(refAlpha * 0.18).toFixed(3)})`);
-          rg.addColorStop(0.24, `rgba(244, 166, 62, ${(refAlpha * 0.78).toFixed(3)})`);
-          rg.addColorStop(0.5, `rgba(255, 236, 170, ${refAlpha.toFixed(3)})`);
-          rg.addColorStop(0.76, `rgba(244, 166, 62, ${(refAlpha * 0.78).toFixed(3)})`);
-          rg.addColorStop(1, `rgba(180, 92, 26, ${(refAlpha * 0.18).toFixed(3)})`);
-          ctx.beginPath();
-          ctx.ellipse(sx + waveShift, ry, Math.max(3, rw), sh, 0, 0, Math.PI * 2);
-          ctx.fillStyle = rg;
-          ctx.fill();
-        }
-      }
+      ctx.save();
+      const shadowGrad = ctx.createRadialGradient(sx, sy + 12 * s * sinT, 4 * s, sx, sy + 12 * s * sinT, 42 * s);
+      shadowGrad.addColorStop(0, `rgba(180, 122, 46, ${(0.18 * sinT * flicker).toFixed(3)})`);
+      shadowGrad.addColorStop(1, 'rgba(180, 122, 46, 0)');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + 12 * s * sinT, 38 * s, 14 * s * Math.max(0.5, sinT), 0, 0, Math.PI * 2);
+      ctx.fillStyle = shadowGrad;
+      ctx.fill();
+      ctx.restore();
     }
 
     // ------------------------------------------------------------------
@@ -968,32 +863,13 @@ export class PondRippleCanvas {
       project3D(-raftR, raftR, 2.8 * s),
     ];
 
-    // REALISTIC 2-LAYER WATER SHADOW UNDER THE EXACT ROTATED WOODEN RAFT!
-    // (a) Soft deep underwater silhouette shadow (shifted slightly down into the pond depth)
-    const shDepthPts = [
-      project3D(-raftR * 1.12, -raftR * 1.12, -7.5 * s),
-      project3D(raftR * 1.12, -raftR * 1.12, -7.5 * s),
-      project3D(raftR * 1.12, raftR * 1.12, -7.5 * s),
-      project3D(-raftR * 1.12, raftR * 1.12, -7.5 * s),
-    ];
+    // Soft clean warm shadow under the wooden raft on the bright sky canvas
     ctx.save();
-    ctx.shadowColor = light ? 'rgba(8, 32, 42, 0.34)' : 'rgba(1, 7, 12, 0.84)';
-    ctx.shadowBlur = 18 * s;
-    ctx.shadowOffsetX = 2.5 * s;
-    ctx.shadowOffsetY = (4.5 + 3.5 * cosT) * s;
-    drawQuad(shDepthPts, light ? 'rgba(10, 36, 46, 0.22)' : 'rgba(2, 9, 14, 0.56)');
-    ctx.restore();
-
-    // (b) Tight dark waterline contact ambient occlusion hugging the exact wooden hull edge
-    ctx.save();
-    ctx.shadowColor = light ? 'rgba(6, 26, 34, 0.42)' : 'rgba(0, 5, 9, 0.92)';
-    ctx.shadowBlur = 6 * s;
-    drawQuad(
-      rbPts,
-      light ? 'rgba(10, 32, 40, 0.32)' : 'rgba(1, 6, 10, 0.72)',
-      light ? 'rgba(8, 28, 36, 0.38)' : 'rgba(1, 6, 10, 0.78)',
-      2.6 * s,
-    );
+    ctx.shadowColor = 'rgba(130, 88, 38, 0.22)';
+    ctx.shadowBlur = 12 * s;
+    ctx.shadowOffsetX = 1.5 * s;
+    ctx.shadowOffsetY = (3.0 + 2.0 * cosT) * s;
+    drawQuad(rbPts, 'rgba(120, 78, 32, 0.16)');
     ctx.restore();
 
     // Visible weathered wet cedar raft sides (exposed smoothly as camera tilts toward 52°)
@@ -1360,7 +1236,7 @@ export class PondRippleCanvas {
     ctx.restore();
   }
 
-  /** Renders a realistic radial water wave band (bright moonlight crest + shaded trough + capillary harmonics) */
+  /** Clean graphic ripple ring (crisp cyan/sky/mint circular stroke matching the Modern UI preview) */
   private drawWaterBand(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -1369,24 +1245,26 @@ export class PondRippleCanvas {
     bandW: number,
     colorRgb: string,
     alpha: number,
-    light: boolean,
+    _light: boolean,
   ): void {
-    const innerR = Math.max(1, radius - bandW);
-    const outerR = radius + bandW * 0.65;
-    const grad = ctx.createRadialGradient(x, y, innerR, x, y, outerR);
-    const troughRgb = light ? '14, 52, 64' : '2, 12, 18';
+    if (radius < 2 || alpha <= 0.008) return;
+    const strokeW = Math.max(1.25, Math.min(2.6, bandW * 0.16));
 
-    grad.addColorStop(0, `rgba(${troughRgb}, 0)`);
-    grad.addColorStop(0.28, `rgba(${troughRgb}, ${(alpha * 0.34).toFixed(4)})`);
-    grad.addColorStop(0.62, `rgba(${colorRgb}, ${(alpha * 0.72).toFixed(4)})`);
-    grad.addColorStop(0.76, `rgba(255, 255, 255, ${(alpha * (light ? 0.45 : 0.62)).toFixed(4)})`);
-    grad.addColorStop(0.9, `rgba(${colorRgb}, ${(alpha * 0.25).toFixed(4)})`);
-    grad.addColorStop(1, `rgba(${colorRgb}, 0)`);
-
+    // Crisp primary graphic ring
     ctx.beginPath();
-    ctx.arc(x, y, outerR, 0, Math.PI * 2);
-    ctx.fillStyle = grad;
-    ctx.fill();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(${colorRgb}, ${Math.min(0.75, alpha * 1.15).toFixed(4)})`;
+    ctx.lineWidth = strokeW;
+    ctx.stroke();
+
+    // Delicate inner graphic echo ring
+    if (radius > 16) {
+      ctx.beginPath();
+      ctx.arc(x, y, radius - Math.max(5, bandW * 0.55), 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${colorRgb}, ${(alpha * 0.32).toFixed(4)})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
   }
 
   /** Step lazy organic wander + bioluminescent breathing cycle for Japanese fireflies (蛍) */
@@ -1537,26 +1415,18 @@ export class PondRippleCanvas {
       wave.curR = 8 + ease * wave.maxR;
     }
 
-    // Step physically grounded lantern rigid-body & wavefront-collision physics + fireflies
+    // Step physically grounded lantern rigid-body & wavefront-collision physics
     this.stepLanternPhysics(dt, now, w, h, light);
-    this.stepFireflies(dt, w, h);
 
-    // 1. Background pond canvas: wave-lit golden crest reflections (on tilted water plane) + 3D lanterns
+    // 1. Background lantern layer: 3D floating wooden/washi lanterns with warm halo
     lCtx.clearRect(0, 0, w, h);
     const nowSec = now * 0.001;
-    lCtx.save();
-    lCtx.translate(0, cam.cy);
-    lCtx.scale(1, cam.cosT);
-    lCtx.translate(0, -cam.cy);
-    this.drawLanternLitWaveCrests(lCtx, light);
-    lCtx.restore();
-
     const sortedLanterns = this.lanterns.slice().sort((a, b) => a.y - b.y);
     for (const L of sortedLanterns) {
       this.drawLantern(lCtx, L, nowSec, light, cam);
     }
 
-    // 2. Foreground ripple canvas: water wave bands (foreshortened to 45° plane) + 3D hovering fireflies
+    // 2. Foreground graphic ripple layer: crisp concentric rings (foreshortened cleanly on 45° tilt)
     ctx.clearRect(0, 0, w, h);
     ctx.save();
     ctx.translate(0, cam.cy);
@@ -1574,7 +1444,7 @@ export class PondRippleCanvas {
       this.drawWaterBand(ctx, wave.x, wave.y, leadR, bandW, wave.colorRgb, baseAlpha, light);
 
       for (let k = 1; k < wave.harmonics; k++) {
-        const subR = leadR - bandW * (1.28 * k);
+        const subR = leadR - bandW * (1.55 * k);
         if (subR > 10) {
           this.drawWaterBand(
             ctx,
@@ -1583,17 +1453,13 @@ export class PondRippleCanvas {
             subR,
             bandW * (0.72 - k * 0.14),
             wave.colorRgb,
-            baseAlpha * (0.58 - k * 0.16),
+            baseAlpha * (0.52 - k * 0.14),
             light,
           );
         }
       }
     }
-    this.drawLanternLitWaveCrests(ctx, light);
     ctx.restore();
-
-    // 3D altitude-projected fireflies (swoop upward with true parallax as camera tilts to 45°!)
-    this.drawFireflies(lCtx, ctx, light, cam);
   }
 
   dispose(): void {
