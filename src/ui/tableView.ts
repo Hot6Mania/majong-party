@@ -2188,7 +2188,7 @@ export class McrTableViewController {
       </div>
       ${
         this.lastSnap?.sessionKind !== 'remote_ws'
-          ? `<div class="tp-sec-title" style="margin-top:10px">AI 직후 팝업 스타일</div>
+          ? `<div class="tp-sec-title" style="margin-top:10px">AI 타패 직후 코치 팝업 스타일</div>
              <div class="mp-seg-group tp-pace-seg">
                <button type="button" class="mp-seg-btn ${(this.lobbyPrefs.aiAfterUiStyle ?? 'float') === 'float' ? 'is-active' : ''}" data-pop-after-style="float">플로팅 (기본)</button>
                <button type="button" class="mp-seg-btn ${this.lobbyPrefs.aiAfterUiStyle === 'card' ? 'is-active' : ''}" data-pop-after-style="card">하단 바</button>
