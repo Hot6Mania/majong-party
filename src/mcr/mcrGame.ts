@@ -618,7 +618,7 @@ export class McrGameEngine {
 
     if (this.phase === 'claim' || this.phase === 'robbing_kong') {
       this.claimResponses.set(seat, matched);
-      if (this.claimResponses.size >= this.pendingActions.size) {
+      if (this.canResolveClaimsNow()) {
         if (this.phase === 'claim') this.resolveClaims();
         else this.resolveRobbingKong();
       }
@@ -626,6 +626,54 @@ export class McrGameEngine {
     }
 
     return false;
+  }
+
+  /**
+   * Priority score for official MCR claim hierarchy:
+   *   Hu (3) > Daiminkan / Pon (2) > Chi (1) > Skip (0),
+   *   with closer counterclockwise seat from origin winning ties (head-bump).
+   */
+  private claimPriorityScore(type: McrLegalAction['type'], seat: number, origin: number): number {
+    const prio =
+      type === 'hu'
+        ? 3
+        : type === 'daiminkan' || type === 'pon'
+          ? 2
+          : type === 'chi'
+            ? 1
+            : 0;
+    if (prio === 0) return 0;
+    const dist = (seat - origin + 4) % 4; // 1, 2, or 3 (smaller wins)
+    return prio * 10 + (4 - dist);
+  }
+
+  /**
+   * Resolve claim / robbing-kong window immediately as soon as either:
+   *  1. All pending seats have responded, OR
+   *  2. A submitted claim (Hu / Daiminkan / Pon / Chi) strictly cannot be outranked
+   *     by any remaining undecided seat's available legal actions.
+   */
+  private canResolveClaimsNow(): boolean {
+    if (this.claimResponses.size >= this.pendingActions.size) return true;
+    const origin = this.phase === 'robbing_kong' ? this.robbingKongSeat : this.lastDiscarder;
+    if (origin === null) return false;
+
+    let bestSubmitted = 0;
+    for (const [s, resp] of this.claimResponses.entries()) {
+      const score = this.claimPriorityScore(resp.type, s, origin);
+      if (score > bestSubmitted) bestSubmitted = score;
+    }
+    if (bestSubmitted === 0) return false;
+
+    for (const [u, acts] of this.pendingActions.entries()) {
+      if (this.claimResponses.has(u)) continue;
+      for (const a of acts) {
+        if (this.claimPriorityScore(a.type, u, origin) > bestSubmitted) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   private actionsMatch(a: McrLegalAction, b: McrLegalAction): boolean {

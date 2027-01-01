@@ -215,4 +215,67 @@ describe('MCR 144-Tile Game Engine & Match Lengths', () => {
     expect(game.settlement?.kind).toBe('draw');
     expect(game.lastActionLabel?.seq).toBeGreaterThan(0);
   });
+
+  it('resolves higher-priority claims (Hu > Daiminkan/Pon > Chi) immediately without waiting for lower-priority seats', () => {
+    // 1. Pon (seat 2) beats undecided Chi (seat 1) immediately without waiting for seat 1!
+    const g1 = new McrGameEngine({ matchLength: 'one_round', seed: 101 });
+    g1.seats[0].hand = [TileId.M5, TileId.M1, TileId.M2, TileId.M3, TileId.P1, TileId.P2, TileId.P3, TileId.S1, TileId.S2, TileId.S3, TileId.E, TileId.E, TileId.S, TileId.S];
+    g1.seats[0].drawnTile = TileId.M5;
+    g1.seats[1].hand = [TileId.M4, TileId.M6, TileId.P1, TileId.P2, TileId.P3, TileId.S1, TileId.S2, TileId.S3, TileId.W, TileId.W, TileId.N, TileId.P, TileId.F]; // can Chi 5m
+    g1.seats[2].hand = [TileId.M5, TileId.M5, TileId.P4, TileId.P5, TileId.P6, TileId.S4, TileId.S5, TileId.S6, TileId.E, TileId.S, TileId.W, TileId.N, TileId.C]; // can Pon 5m
+    g1.seats[3].hand = [TileId.M1, TileId.M9, TileId.P1, TileId.P9, TileId.S1, TileId.S9, TileId.E, TileId.S, TileId.W, TileId.N, TileId.P, TileId.F, TileId.C];
+    (g1 as any).computeTurnActions(0);
+
+    expect(g1.submitAction(0, { type: 'discard', tile: TileId.M5 })).toBe(true);
+    expect(g1.phase).toBe('claim');
+    expect(g1.pendingActions.has(1)).toBe(true); // Chi candidate
+    expect(g1.pendingActions.has(2)).toBe(true); // Pon candidate
+
+    // Seat 2 submits Pon while Seat 1 has NOT responded -> resolves immediately!
+    expect(g1.submitAction(2, { type: 'pon', tile: TileId.M5 })).toBe(true);
+    expect(g1.phase).toBe('turn');
+    expect(g1.currentSeat).toBe(2);
+    expect(g1.seats[2].melds[0]?.type).toBe('pon');
+
+    // 2. Hu (seat 3) beats undecided Chi (seat 1) and undecided Pon (seat 2) immediately!
+    const g2 = new McrGameEngine({ matchLength: 'one_round', seed: 102 });
+    g2.seats[0].hand = [TileId.M5, TileId.M1, TileId.M2, TileId.M3, TileId.P1, TileId.P2, TileId.P3, TileId.S1, TileId.S2, TileId.S3, TileId.E, TileId.E, TileId.S, TileId.S];
+    g2.seats[0].drawnTile = TileId.M5;
+    g2.seats[1].hand = [TileId.M4, TileId.M6, TileId.P1, TileId.P2, TileId.P3, TileId.S1, TileId.S2, TileId.S3, TileId.W, TileId.W, TileId.N, TileId.P, TileId.F]; // Chi
+    g2.seats[2].hand = [TileId.M5, TileId.M5, TileId.P4, TileId.P5, TileId.P6, TileId.S4, TileId.S5, TileId.S6, TileId.E, TileId.S, TileId.W, TileId.N, TileId.C]; // Pon
+    // Seat 3 has Pure Straight / Mixed Straight 8+ fan wait on 5m (123m 456p 789s + 46m? Use 123m 789m 46m 456p 55s -> Wait 5m = Pure Straight 16pt!)
+    g2.seats[3].hand = [TileId.M1, TileId.M2, TileId.M3, TileId.M4, TileId.M6, TileId.M7, TileId.M8, TileId.M9, TileId.P4, TileId.P5, TileId.P6, TileId.S5, TileId.S5];
+    (g2 as any).computeTurnActions(0);
+
+    expect(g2.submitAction(0, { type: 'discard', tile: TileId.M5 })).toBe(true);
+    expect(g2.phase).toBe('claim');
+    expect(g2.pendingActions.get(1)?.some((a) => a.type === 'chi')).toBe(true);
+    expect(g2.pendingActions.get(2)?.some((a) => a.type === 'pon')).toBe(true);
+    expect(g2.pendingActions.get(3)?.some((a) => a.type === 'hu')).toBe(true);
+
+    // If Seat 2 clicks Pon first, it MUST still wait for Seat 3 (who has Hu!)
+    expect(g2.submitAction(2, { type: 'pon', tile: TileId.M5 })).toBe(true);
+    expect(g2.phase).toBe('claim');
+
+    // If Seat 3 clicks Skip, Seat 2's Pon now beats undecided Seat 1's Chi -> resolves immediately!
+    expect(g2.submitAction(3, { type: 'skip' })).toBe(true);
+    expect(g2.phase).toBe('turn');
+    expect(g2.currentSeat).toBe(2);
+    expect(g2.seats[2].melds[0]?.type).toBe('pon');
+
+    // 3. Same setup, if Seat 3 clicks Hu immediately -> resolves Hu without waiting for Seat 1 or Seat 2!
+    const g3 = new McrGameEngine({ matchLength: 'one_round', seed: 103 });
+    g3.seats[0].hand = [TileId.M5, TileId.M1, TileId.M2, TileId.M3, TileId.P1, TileId.P2, TileId.P3, TileId.S1, TileId.S2, TileId.S3, TileId.E, TileId.E, TileId.S, TileId.S];
+    g3.seats[0].drawnTile = TileId.M5;
+    g3.seats[1].hand = [TileId.M4, TileId.M6, TileId.P1, TileId.P2, TileId.P3, TileId.S1, TileId.S2, TileId.S3, TileId.W, TileId.W, TileId.N, TileId.P, TileId.F];
+    g3.seats[2].hand = [TileId.M5, TileId.M5, TileId.P4, TileId.P5, TileId.P6, TileId.S4, TileId.S5, TileId.S6, TileId.E, TileId.S, TileId.W, TileId.N, TileId.C];
+    g3.seats[3].hand = [TileId.M1, TileId.M2, TileId.M3, TileId.M4, TileId.M6, TileId.M7, TileId.M8, TileId.M9, TileId.P4, TileId.P5, TileId.P6, TileId.S5, TileId.S5];
+    (g3 as any).computeTurnActions(0);
+
+    expect(g3.submitAction(0, { type: 'discard', tile: TileId.M5 })).toBe(true);
+    expect(g3.submitAction(3, { type: 'hu', tile: TileId.M5 })).toBe(true);
+    expect(g3.phase).toBe('match_end');
+    expect(g3.settlement?.kind).toBe('hu');
+    expect(g3.settlement?.winnerSeat).toBe(3);
+  });
 });
