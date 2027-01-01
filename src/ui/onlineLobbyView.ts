@@ -995,13 +995,14 @@ export class OnlineLobbyController {
       const myTierCode = prog.tier.code;
       return `
         <div class="ol-scene-card ol-rules-scene">
-          <div class="ol-scene-title-row">
+          <div class="mui-modal-head ol-rules-head">
             <div>
-              <h3>${renderRippleIcon('shield', 18)} ${esc(CURRENT_SEASON.fullLabelKo)} 단위전 규칙 · 레이팅 상세 안내</h3>
-              <p class="mp-sub" style="margin:4px 0 0">작연 온라인 단위전은 중국 국표마작(MCR · 8점 기화) 공식 표준점수(4·2·1·0)와 4인 Plackett-Luce 레이팅 시스템을 기반으로 공정하게 산정됩니다.</p>
+              <h2>${renderRippleIcon('shield', 18)} ${esc(CURRENT_SEASON.fullLabelKo)} 단위전 규칙 · 레이팅 안내</h2>
+              <p class="ol-rules-head-sub">중국 국표마작(MCR · 8점 기화) 공식 표준점수(4·2·1·0) · 4인 Plackett-Luce 레이팅 시스템</p>
             </div>
-            <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" data-go-scene="ranked">단위전 매칭하러 가기</button>
+            <button type="button" class="ol-mui-start-btn is-compact-cta" data-go-scene="ranked"><span>단위전 매칭 ▶</span></button>
           </div>
+          <div class="ol-rules-body">
 
           <div class="ol-rules-grid">
             <section class="ol-rule-card">
@@ -1130,6 +1131,7 @@ export class OnlineLobbyController {
           <div class="ol-scene-actions">
             <button type="button" class="mp-btn" data-go-scene="home">← 온라인 로비로</button>
             <button type="button" class="mp-btn mp-btn-primary" data-go-scene="ranked">단위전 시작하기</button>
+          </div>
           </div>
         </div>
       `;
@@ -1872,6 +1874,7 @@ export class OnlineLobbyController {
                     <span class="mui-pm-rank-r">${user.rating} R</span>
                   </div>
                   <div class="mui-pm-rank-sub">${esc(CURRENT_SEASON.fullLabelKo)} · ${prog.nextTier ? `${prog.nextTier.labelKo} 승급까지 ${prog.pointsToNext} R` : '최고 경지 도달'} · 최고 ${user.peakRating} R</div>
+                  <div class="mui-pm-rank-bar"><span style="width:${Math.max(6, prog.progressPct)}%"></span></div>
                 </div>
               </div>
               <button type="button" class="ol-mui-info-btn" data-open-tier-ladder="1" data-tier-code="${esc(user.tierCode)}" title="등급 기준표 보기">!</button>
@@ -1894,7 +1897,7 @@ export class OnlineLobbyController {
                 <form class="mui-gb-form" id="ol-my-gb-form">
                   <div class="mui-gb-input-row">
                     <input type="text" class="mp-input" id="ol-my-gb-input" maxlength="160" placeholder="방명록에 남길 말을 입력해 주세요…" ${this.myGbSubmitting ? 'disabled' : ''} />
-                    <button type="button" class="mp-btn mp-btn-sm ${this.myGbPickerOpen ? 'is-on' : ''}" id="ol-my-gb-toggle-emo" title="이모티콘 · 스탬프 선택">😊 스탬프</button>
+                    <button type="button" class="mp-btn mp-btn-sm ${this.myGbPickerOpen ? 'is-on' : ''}" id="ol-my-gb-toggle-emo" title="이모티콘 · 스탬프 선택"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg> 스탬프</button>
                     <button type="submit" class="mp-btn mp-btn-primary mp-btn-sm" ${this.myGbSubmitting ? 'disabled' : ''}>남기기</button>
                   </div>
                   ${
@@ -2035,11 +2038,12 @@ export class OnlineLobbyController {
               </nav>
 
               <button type="button" class="mui-pm-friend-code" id="prof-copy-code" title="클릭해 친구 코드 복사">
-                <div>
+                <span class="mui-fc-spine" aria-hidden="true">ID</span>
+                <div class="mui-fc-mid">
                   <span class="mui-fc-lbl">친구 코드</span>
                   <span class="mui-fc-val">${esc(user.friendCode)}</span>
                 </div>
-                <span class="mui-fc-copy">복사</span>
+                <span class="mui-fc-copy"><span>복사</span></span>
               </button>
             </aside>
 

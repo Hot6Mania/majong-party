@@ -74,10 +74,10 @@ export function openTierLadderModal(opts?: {
 
   const modal = mountModal(
     'mp-tier-ladder-modal',
-    `<div class="mp-modal mp-online-modal is-wide is-ripple-modal mp-tier-ladder-modal">
-      <div class="mp-modal-head">
-        <h3>${renderRippleIcon('shield', 18)} 등급 기준표 &amp; 강등 완충 시스템</h3>
-        <button type="button" class="mp-icon-btn" data-close-modal aria-label="닫기">×</button>
+    `<div class="mp-modal mui-modal mp-online-modal is-wide is-ripple-modal mp-tier-ladder-modal">
+      <div class="mui-modal-head">
+        <h2>${renderRippleIcon('shield', 18)} 등급 기준표 &amp; 강등 완충 시스템</h2>
+        <button type="button" class="mui-close-btn" data-close-modal aria-label="닫기"><span>✕</span></button>
       </div>
       <div class="mp-modal-body">
         <div class="ol-rule-sec-head" style="margin-bottom:8px">
@@ -142,10 +142,10 @@ export async function openFriendProfileModal(opts: {
   const me = onlineClient.getState().user;
   const modal = mountModal(
     'mp-friend-profile-modal',
-    `<div class="mp-modal mp-online-modal is-wide is-ripple-modal fp-modal">
-      <div class="mp-modal-head">
-        <h3>${renderRippleIcon('profile', 18)} 프로필 · 방명록</h3>
-        <button type="button" class="mp-icon-btn" data-close-modal aria-label="닫기">×</button>
+    `<div class="mp-modal mui-modal mp-online-modal is-wide is-ripple-modal fp-modal">
+      <div class="mui-modal-head">
+        <h2>${renderRippleIcon('profile', 18)} 프로필 · 방명록</h2>
+        <button type="button" class="mui-close-btn" data-close-modal aria-label="닫기"><span>✕</span></button>
       </div>
       <div class="mp-modal-body" id="fp-body">
         <div class="oms-loading">프로필과 방명록을 불러오는 중이에요…</div>
@@ -278,7 +278,7 @@ export async function openFriendProfileModal(opts: {
             ? `<div class="fp-gb-form-wrap">
                 <div class="fp-gb-form">
                   <input id="fp-gb-input" class="mp-input" maxlength="160" value="${esc(draftText)}" placeholder="방명록 메시지 입력 (또는 스탬프만 전송)…" />
-                  <button type="button" class="mp-btn mp-btn-sm ${pickerOpen ? 'is-on' : ''}" id="fp-gb-emo-toggle" title="이모티콘 · 스탬프">😊 스탬프</button>
+                  <button type="button" class="mp-btn mp-btn-sm ${pickerOpen ? 'is-on' : ''}" id="fp-gb-emo-toggle" title="이모티콘 · 스탬프"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg> 스탬프</button>
                   <button type="button" class="mp-btn mp-btn-primary mp-btn-sm" id="fp-gb-submit" ${submitting ? 'disabled' : ''}>남기기</button>
                 </div>
                 ${

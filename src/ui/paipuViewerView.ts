@@ -188,6 +188,9 @@ export class PaipuViewerController {
   private isSharedPreview = false;
   private savedSharedToLocal = false;
   private sharingPaipu = false;
+  private showSettlementModal = false;
+  private lastWheelStepAt = 0;
+  private wheelDeltaAccum = 0;
   private keyHandler: (e: KeyboardEvent) => void;
 
   constructor(
@@ -308,6 +311,9 @@ export class PaipuViewerController {
         this.toggleAutoPlay();
       } else if (e.key.toLowerCase() === 't') {
         this.toolbarOpen = !this.toolbarOpen;
+        this.render();
+      } else if (e.key === 'Escape' && this.showSettlementModal) {
+        this.showSettlementModal = false;
         this.render();
       } else if (e.key === 'Escape' && this.showWallOpen) {
         this.showWallOpen = false;
@@ -2455,6 +2461,210 @@ export class PaipuViewerController {
     });
   }
 
+  private renderReplaySettlementModalHtml(): string {
+    if (!this.showSettlementModal) return '';
+    const round = this.match.rounds[this.roundIdx];
+    const frames = this.curFrames;
+    const endFrame = frames[frames.length - 1];
+    if (!round || !endFrame) return '';
+
+    const s = round.settlement;
+    const isHu = s.kind === 'hu' && s.winnerSeat !== undefined && s.scoreResult;
+    const isLastRound = this.roundIdx === this.match.rounds.length - 1;
+    const huTone = isHu ? (s.isTsumo ? 'is-tsumo' : 'is-ron') : 'is-draw';
+    const crownSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="vertical-align:-1px;margin-right:3px"><path d="M2 18h20l-2-11-5 4-3-6-3 6-5-4-2 11zm2 2h16v2H4v-2z"/></svg>`;
+
+    const seatMeta = round.seatToPlayer.map((pIdx, seat) => {
+      const p = this.match.players.find((x) => x.playerIdx === pIdx) ?? this.match.players[pIdx];
+      return {
+        seat,
+        playerIdx: pIdx,
+        name: this.showNicknames ? (p?.name ?? `${WIND_NAMES_KO[seat]}가`) : `${WIND_NAMES_KO[seat]}가`,
+        isHuman: Boolean(p?.isHuman),
+      };
+    });
+
+    let bodyHtml = '';
+    if (isHu && s.scoreResult) {
+      const winnerMeta = seatMeta[s.winnerSeat!];
+      const winRawHand = s.revealedHands[s.winnerSeat!] ?? [];
+      const ordered = orderWinningHandForDisplay(winRawHand, s.winningTile);
+      const baseWinTiles = ordered.base.map((t: number) => renderTileSvg(t, 'ml')).join('');
+      const winTileEndHtml =
+        ordered.winTile !== null
+          ? `<div class="settle-win-slot" title="${s.isTsumo ? '쯔모 화료패' : '론 화료패'}">${renderTileSvg(ordered.winTile, 'ml', 'is-win-tile is-win-gap')}</div>`
+          : '';
+      const winMelds = (s.revealedMelds[s.winnerSeat!] ?? [])
+        .map((m) => renderMeldBlockHtml(m, s.winnerSeat!, 'ml', { revealed: true, isOwner: true }))
+        .join('');
+      const winFlowers = (s.revealedFlowers[s.winnerSeat!] ?? [])
+        .map((f: number) => renderTileSvg(f, 'fl', 'is-flower'))
+        .join('');
+
+      const loserMeta = s.loserSeat !== undefined ? seatMeta[s.loserSeat] : undefined;
+      const winTypeText = s.isTsumo
+        ? '쯔모 화료'
+        : `론 화료${loserMeta ? ` · 방총 ${esc(loserMeta.name)}` : ''}`;
+      const basePts = s.totalPointsWithFlowers ?? s.scoreResult.totalScore;
+      const payLabel = s.isTsumo ? `${8 + basePts} ALL` : `8 - ${8 + basePts}`;
+      const payTitle = s.isTsumo
+        ? `타가 전원 각 ${8 + basePts}점 지급 (총 +${(8 + basePts) * 3}점)`
+        : `타가 각 8점 · 방총자 ${8 + basePts}점 지급 (총 +${24 + basePts}점)`;
+
+      const tierClass = (pts: number): string => {
+        if (pts >= 64) return 'tier-mythic';
+        if (pts >= 32) return 'tier-legend';
+        if (pts >= 16) return 'tier-epic';
+        if (pts >= 8) return 'tier-rare';
+        if (pts >= 4) return 'tier-uncommon';
+        return 'tier-common';
+      };
+
+      const yakusHtml = s.scoreResult.yakus
+        .map((y) => {
+          const info = YAKU_INFO_MAP.get(y.yaku);
+          const pts = y.score;
+          return `
+            <div class="settle-yaku-row ${tierClass(pts)} is-revealed is-scored">
+              <span class="sy-name">
+                <span class="sy-ripple-node" aria-hidden="true"><span class="sy-ring"></span><span class="sy-dot"></span></span>
+                <strong>${esc(info?.nameKo ?? String(y.yaku))}</strong>
+                <small>${esc(info?.nameZh ?? '')}</small>
+                ${y.count > 1 ? `<em class="sy-mult">×${y.count}</em>` : ''}
+              </span>
+              <span class="sy-leader" aria-hidden="true">
+                <span class="sy-leader-track"></span>
+                <span class="sy-leader-fill"></span>
+              </span>
+              <span class="sy-pts">${pts}점</span>
+            </div>`;
+        })
+        .join('');
+
+      const flowerCnt = s.flowerCount ?? 0;
+      const flowerRow =
+        flowerCnt > 0
+          ? `<div class="settle-yaku-row is-flower is-revealed is-scored">
+              <span class="sy-name">
+                <span class="sy-ripple-node" aria-hidden="true"><span class="sy-ring"></span><span class="sy-dot"></span></span>
+                <strong>화패</strong> <small>花牌</small> <img class="mcr-flower-ico" src="/brand/flower-icon-red.png" alt="화패" /> ×${flowerCnt}
+              </span>
+              <span class="sy-leader" aria-hidden="true">
+                <span class="sy-leader-track"></span>
+                <span class="sy-leader-fill"></span>
+              </span>
+              <span class="sy-pts">+${flowerCnt}점</span>
+            </div>`
+          : '';
+
+      bodyHtml = `
+        <div class="settle-winner-banner ${huTone}">
+          <div class="settle-pond-ripples ${huTone}" aria-hidden="true">
+            <span class="sp-ring r1"></span>
+            <span class="sp-ring r2"></span>
+            <span class="sp-ring r3"></span>
+          </div>
+          <div class="sw-title">
+            <span class="sw-kind-chip ${huTone}">${s.isTsumo ? '쯔모' : '론'}</span>
+            <span class="sw-player-inline"><span class="sw-seat-ko">${WIND_NAMES_KO[winnerMeta.seat]}가</span><b>${esc(winnerMeta.name)}</b><span class="sw-sep">·</span><span>${winTypeText}</span></span>
+          </div>
+          <div class="sw-total-col">
+            <div class="sw-total is-final-pop"><b>${basePts}</b><span>점</span></div>
+            <span class="sw-pay-badge ${huTone} is-visible" title="${esc(payTitle)}">${esc(payLabel)}</span>
+          </div>
+        </div>
+        <div class="settle-hand-row">
+          <div class="settle-tiles">${baseWinTiles}</div>
+          ${winTileEndHtml}
+          ${winMelds ? `<div class="settle-melds">${winMelds}</div>` : ''}
+          ${winFlowers ? `<div class="settle-flowers">${winFlowers}</div>` : ''}
+        </div>
+        <div class="settle-yaku-head">
+          <span class="sy-caption">성립 역</span>
+        </div>
+        <div class="settle-yaku-grid is-instant">
+          ${yakusHtml}
+          ${flowerRow}
+        </div>
+      `;
+    } else {
+      bodyHtml = `
+        <div class="settle-draw-banner">
+          <h3>황패 · 유국</h3>
+          <p>패산이 모두 소진되어 점수 변동 없이 국이 종료되었어요.</p>
+        </div>
+      `;
+    }
+
+    const rows = seatMeta
+      .map((st) => ({
+        st,
+        delta: s.scoreDeltas[st.playerIdx] ?? 0,
+        after: s.scoresAfter[st.playerIdx] ?? 0,
+      }))
+      .sort((a, b) => (isLastRound ? b.after - a.after : a.st.seat - b.st.seat));
+
+    const mpLadder = [4, 2, 1, 0];
+    const mpByPlayer = new Map<number, number>();
+    if (isLastRound) {
+      for (const r of rows) {
+        let better = 0;
+        let equal = 0;
+        for (const o of rows) {
+          if (o.after > r.after) better++;
+          else if (o.after === r.after) equal++;
+        }
+        let sum = 0;
+        for (let pos = better; pos < better + equal; pos++) sum += mpLadder[pos] ?? 0;
+        mpByPlayer.set(r.st.playerIdx, Math.round((sum / Math.max(1, equal)) * 100) / 100);
+      }
+    }
+
+    const scoreRowsHtml = rows
+      .map((r, i) => {
+        const isFirst = isLastRound && i === 0;
+        const isFocus = r.st.playerIdx === this.focusPlayerIdx;
+        const mpVal = mpByPlayer.get(r.st.playerIdx);
+        const mpBadge =
+          mpVal !== undefined
+            ? `<span class="ss-mp-badge ${mpVal >= 2 ? 'pos' : mpVal === 0 ? 'neg' : ''}" title="국표 공식 순위점 (4·2·1·0)">${Number.isInteger(mpVal) ? mpVal : mpVal.toFixed(1)} MP</span>`
+            : '';
+        return `
+          <div class="settle-score-row ${isFocus ? 'is-human' : ''} ${r.delta > 0 ? 'is-winner' : ''} ${isFirst ? 'is-rank-1' : ''} is-revealed">
+            <span class="ss-who">
+              <span class="ss-rank-pill ${isLastRound ? `r-${i + 1}` : ''}">${isLastRound ? (i === 0 ? `${crownSvg}1위` : `${i + 1}위`) : `${WIND_NAMES_KO[r.st.seat]}가`}</span>
+              ${!r.st.isHuman && this.showNicknames ? '<span class="mcr-ai-badge" title="AI 플레이어">AI</span>' : ''}<b class="ss-name">${esc(r.st.name)}</b>
+              ${mpBadge}
+            </span>
+            <span class="ss-delta ${r.delta > 0 ? 'pos' : r.delta < 0 ? 'neg' : ''}">${r.delta > 0 ? `+${r.delta}` : r.delta}</span>
+            <span class="ss-after">${r.after > 0 ? `+${r.after}` : r.after}점</span>
+          </div>`;
+      })
+      .join('');
+
+    return `
+      <div class="mp-modal-overlay settle-overlay" id="rv-settle-overlay" role="dialog" aria-modal="true" aria-label="국 화료 결과창">
+        <div class="mp-modal settle-modal ${huTone}">
+          <div class="mp-modal-head">
+            <h3>${WIND_CHARS[round.roundWind]}${round.roundNumber}局 결과 · ${this.roundIdx + 1}/${this.match.rounds.length}국${isLastRound ? ' (최종국)' : ''}</h3>
+            <button type="button" class="mui-close-btn" id="rv-settle-close-x" aria-label="닫기"><span>✕</span></button>
+          </div>
+          ${bodyHtml}
+          <div class="settle-scores">${scoreRowsHtml}</div>
+          <div class="settle-foot">
+            ${this.roundIdx > 0 ? `<button type="button" class="mp-btn" id="rv-settle-prev-round">‹ 이전 국</button>` : ''}
+            <button type="button" class="mp-btn" id="rv-settle-close-btn">탁자로 돌아가기</button>
+            ${
+              this.roundIdx + 1 < this.match.rounds.length
+                ? `<button type="button" class="mp-btn mp-btn-primary" id="rv-settle-next-round">다음 국 보기 ▶</button>`
+                : ''
+            }
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   private render(playStepFx = false): void {
     this.persistCursor();
     const round = this.match.rounds[this.roundIdx];
@@ -2526,16 +2736,16 @@ export class PaipuViewerController {
       : '';
 
     const endBannerHtml = frame.state.isEnd
-      ? `<div class="rv-end-chip">
+      ? `<button type="button" class="rv-end-chip is-clickable" id="rv-open-settle-chip" title="클릭해 화료창(국 결과 상세) 열기">
           ${
             round.settlement.kind === 'hu' && round.settlement.scoreResult
               ? `화료 · ${esc(this.match.players[round.settlement.winnerPlayerIdx ?? 0]?.name)} · <b>${round.settlement.totalPointsWithFlowers}점</b> · ${round.settlement.scoreResult.yakus
                   .slice(0, 3)
                   .map((y) => YAKU_INFO_MAP.get(y.yaku)?.nameKo ?? '')
-                  .join(' · ')}`
-              : '황패'
+                  .join(' · ')} <span class="rv-end-open-tag">화료창 ▸</span>`
+              : `황패 <span class="rv-end-open-tag">결과창 ▸</span>`
           }
-        </div>`
+        </button>`
       : '';
 
     // Crisp vector SVG icons for the floating replay toolbar (no mismatched OS emojis!)
@@ -2606,6 +2816,7 @@ export class PaipuViewerController {
                 .join('')}
             </select>
             <button class="mp-btn mp-btn-sm rv-head-pill-btn rv-hud-desk-only is-wall-btn ${this.showWallOpen ? 'is-active' : ''}" id="rv-wall-head-btn" title="남은 패산 · 향후 쯔모 · 끝단 보충 보기">패산</button>
+            <button class="mp-btn mp-btn-sm rv-head-pill-btn ${this.showSettlementModal ? 'is-active' : ''}" id="rv-settle-head-btn" title="현재 국 화료창 · 성립 역 · 점수 결과 보기">${round.settlement.kind === 'hu' ? '화료창' : '국 결과'}</button>
             <button class="mp-btn mp-btn-sm rv-hud-desk-only" id="rv-studio-head-btn" title="현재 국면 자유 편집 · 이어치기 (What-If)">국면 편집</button>
             <button class="mp-btn mp-btn-sm rv-hud-desk-only" id="rv-nanikiru-head-btn" title="현재 국면 나니키루 PNG 이미지 생성">나니키루</button>
             <button class="mp-btn mp-btn-sm" id="rv-share-paipu-btn" ${this.sharingPaipu ? 'disabled' : ''} title="현재 대국과 AI 복기 결과를 극한 압축 링크로 공유">${this.sharingPaipu ? '공유 중…' : '공유'}</button>
@@ -2785,6 +2996,7 @@ export class PaipuViewerController {
           ${this.renderSidePanelHtml(frame, viewerSeat, roundLabelKo)}
         </div>
         ${this.renderMobileDetailFabHtml(frame, viewerSeat)}
+        ${this.renderReplaySettlementModalHtml()}
       </div>
     `;
 
@@ -3613,6 +3825,103 @@ export class PaipuViewerController {
         }
       });
     });
+
+    // Settlement modal open / close / round jump in Paipu Review
+    const openSettle = () => {
+      this.stopAutoPlay();
+      this.showSettlementModal = true;
+      this.render();
+    };
+    this.container.querySelector('#rv-open-settle-chip')?.addEventListener('click', openSettle);
+    this.container.querySelector('#rv-settle-head-btn')?.addEventListener('click', openSettle);
+    const closeSettle = () => {
+      this.showSettlementModal = false;
+      this.render();
+    };
+    this.container.querySelector('#rv-settle-close-x')?.addEventListener('click', closeSettle);
+    this.container.querySelector('#rv-settle-close-btn')?.addEventListener('click', closeSettle);
+    this.container.querySelector('#rv-settle-overlay')?.addEventListener('click', (ev) => {
+      if (ev.target === ev.currentTarget) closeSettle();
+    });
+    this.container.querySelector('#rv-settle-prev-round')?.addEventListener('click', () => {
+      this.showSettlementModal = false;
+      this.selectRound(this.roundIdx - 1);
+    });
+    this.container.querySelector('#rv-settle-next-round')?.addEventListener('click', () => {
+      this.showSettlementModal = false;
+      this.selectRound(this.roundIdx + 1);
+    });
+
+    // Stage click -> Next Step (or open Settlement Modal when already at round end!)
+    const stageClickEl = this.container.querySelector<HTMLElement>('#rv-stage');
+    if (stageClickEl) {
+      let downX = 0;
+      let downY = 0;
+      let downValid = false;
+      const isInteractiveTarget = (t: EventTarget | null): boolean => {
+        if (!(t instanceof Element)) return true;
+        return Boolean(
+          t.closest(
+            'button, a, input, select, textarea, label, [data-switch-player-idx], [data-board-tid], .rv-left-dock, .rv-ms-toolbar-wrap, .rv-mob-fab, .rv-diamond-toggle, .rv-wall-drawer, .rv-end-chip, .mp-modal-overlay',
+          ),
+        );
+      };
+      stageClickEl.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0 || this.showSettlementModal || this.showWallOpen) {
+          downValid = false;
+          return;
+        }
+        if (isInteractiveTarget(ev.target)) {
+          downValid = false;
+          return;
+        }
+        downValid = true;
+        downX = ev.clientX;
+        downY = ev.clientY;
+      });
+      stageClickEl.addEventListener('pointerup', (ev) => {
+        if (!downValid || ev.button !== 0) return;
+        downValid = false;
+        if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 8) return;
+        if (isInteractiveTarget(ev.target)) return;
+        this.stopAutoPlay();
+        if (this.curFrame?.state.isEnd) {
+          this.showSettlementModal = true;
+          this.render();
+        } else {
+          this.stepDelta(1);
+        }
+      });
+    }
+
+    // Mouse Wheel on Board/Main area -> Rapid Next (down) / Prev (up) Step!
+    const mainWheelEl = this.container.querySelector<HTMLElement>('.rv-viewer-main');
+    mainWheelEl?.addEventListener(
+      'wheel',
+      (ev) => {
+        if (this.showSettlementModal || this.showWallOpen) return;
+        const target = ev.target as Element | null;
+        if (
+          target?.closest(
+            '.rv-wall-drawer, .rv-right-panel, .mp-modal-overlay, select, textarea, .rv-round-picker, .rv-turn-picker',
+          )
+        ) {
+          return;
+        }
+        if (Math.abs(ev.deltaY) < Math.abs(ev.deltaX) || ev.deltaY === 0) return;
+        ev.preventDefault();
+        const now = performance.now();
+        this.wheelDeltaAccum += ev.deltaY;
+        if (now - this.lastWheelStepAt < 45 && Math.abs(this.wheelDeltaAccum) < 120) return;
+        if (Math.abs(this.wheelDeltaAccum) < 20) return;
+        const dir = this.wheelDeltaAccum > 0 ? 1 : -1;
+        this.wheelDeltaAccum = 0;
+        this.lastWheelStepAt = now;
+        this.stopAutoPlay();
+        this.stepDelta(dir);
+      },
+      { passive: false },
+    );
   }
 
   private cleanup3dOnly(): void {

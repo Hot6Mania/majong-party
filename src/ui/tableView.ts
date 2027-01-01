@@ -246,6 +246,7 @@ export class McrTableViewController {
   private settleScoreTickedCount = 0;
   private settleSpeakingIdx = -1;
   private settleRevealDone = true;
+  private settleModalPage: 'round' | 'standings' = 'round';
   private settleRevealRoundKey = '';
   private settleItemScores: number[] = [];
   private settleRowDurations = new Map<number, number>();
@@ -466,6 +467,7 @@ export class McrTableViewController {
           triggeredLiveHora = true;
           // Pre-arm sequential reveal state BEFORE modal opens so zero 1-frame flash of yakus / 8-17 / ranks!
           this.settleRevealDone = false;
+          this.settleModalPage = 'round';
           this.settleRevealedCount = 0;
           this.settleScoreTickedCount = 0;
           this.settleSpeakingIdx = -1;
@@ -1158,8 +1160,8 @@ export class McrTableViewController {
             <div class="maf-tile-unit is-best is-solo">
               <div class="maf-beam is-match" aria-hidden="true"><span class="mb-core"></span><span class="mb-glow"></span></div>
               <span class="maf-tag is-match">${vLabel}</span>
-              <div class="maf-tile-box">${renderActionTileChipHtml(fb.actualAction, fb.actualLabel, 'hd')}</div>
               <span class="maf-pct">${Math.round(fb.actualProb * 100)}%</span>
+              <div class="maf-tile-box">${renderActionTileChipHtml(fb.actualAction, fb.actualLabel, 'hd')}</div>
             </div>
           </div>
         `
@@ -2093,30 +2095,33 @@ export class McrTableViewController {
       `;
     }
 
-    const rows = snap.seats
-      .map((st) => ({
-        st,
-        delta: s.scoreDeltas[st.playerIdx],
-        after: s.scoresAfter[st.playerIdx],
-      }))
-      .sort((a, b) => (isMatchEnd ? b.after - a.after : a.st.seat - b.st.seat));
+    const showFinalStandingsPage = isMatchEnd && this.settleModalPage === 'standings';
+    const crownSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="vertical-align:-1px;margin-right:3px"><path d="M2 18h20l-2-11-5 4-3-6-3 6-5-4-2 11zm2 2h16v2H4v-2z"/></svg>`;
 
-    const scoresRevealed = !isHu || this.settleRevealDone;
     const onlineRcMap = new Map(
       (snap.onlineSettlement?.ratingChanges ?? []).map((rc) => [rc.playerIdx, rc]),
     );
-    // Compute official MCR 3.9.2 Table Points (4 / 2 / 1 / 0, tie-split) for match-end display
-    const matchMpByPlayerIdx = new Map<number, number>();
-    if (isMatchEnd) {
+
+    // 1. Dedicated Final Standings Modal (separated cleanly from the round winning-hand modal!)
+    if (showFinalStandingsPage) {
+      const standRows = snap.seats
+        .map((st) => ({
+          st,
+          delta: s.scoreDeltas[st.playerIdx],
+          after: s.scoresAfter[st.playerIdx],
+        }))
+        .sort((a, b) => b.after - a.after);
+
       const mpLadder = [4, 2, 1, 0];
-      for (const r of rows) {
+      const matchMpByPlayerIdx = new Map<number, number>();
+      for (const r of standRows) {
         const rc = onlineRcMap.get(r.st.playerIdx);
         if (rc?.tablePoints !== undefined) {
           matchMpByPlayerIdx.set(r.st.playerIdx, rc.tablePoints);
         } else {
           let better = 0;
           let equal = 0;
-          for (const o of rows) {
+          for (const o of standRows) {
             if (o.after > r.after) better++;
             else if (o.after === r.after) equal++;
           }
@@ -2125,42 +2130,91 @@ export class McrTableViewController {
           matchMpByPlayerIdx.set(r.st.playerIdx, Math.round((sum / Math.max(1, equal)) * 100) / 100);
         }
       }
+
+      const finalRowsHtml = standRows
+        .map((r, i) => {
+          const isFirst = i === 0;
+          const rc = onlineRcMap.get(r.st.playerIdx);
+          const mpVal = matchMpByPlayerIdx.get(r.st.playerIdx) ?? mpLadder[i] ?? 0;
+          const mpBadge = `<span class="ss-mp-badge ${mpVal >= 2 ? 'pos' : mpVal === 0 ? 'neg' : ''}" title="국표 공식 순위점 (4·2·1·0)">${Number.isInteger(mpVal) ? mpVal : mpVal.toFixed(1)} MP</span>`;
+          const ratingBadge =
+            rc && !rc.isAi && snap.onlineMode === 'ranked'
+              ? `<span class="ss-rating-chip ${rc.delta > 0 ? 'pos' : rc.delta < 0 ? 'neg' : ''}">
+                  ${rc.after}R (${rc.delta >= 0 ? `+${rc.delta}` : rc.delta})${rc.promoted ? ' <b>승급!</b>' : rc.abandoned ? ' <em>이탈</em>' : ''}
+                </span>`
+              : '';
+          const canReportRow =
+            snap.sessionKind === 'remote_ws' &&
+            !snap.isSpectator &&
+            r.st.isHuman &&
+            r.st.userId &&
+            r.st.seat !== snap.viewerSeat;
+          return `
+            <div class="settle-score-row ${r.st.isHuman ? 'is-human' : ''} ${isFirst ? 'is-rank-1 is-first-slam' : ''} is-revealed" style="--sr-delay:${isFirst ? 220 : (3 - i) * 75}ms">
+              <span class="ss-who">
+                <span class="ss-rank-pill r-${i + 1}">${isFirst ? `${crownSvg}1위` : `${i + 1}위`}</span>
+                ${renderAiBadgeHtml(r.st.isHuman)}<b class="ss-name">${esc(r.st.name)}</b>
+                ${ratingBadge}
+              </span>
+              ${mpBadge}
+              <span class="ss-after">${r.after > 0 ? `+${r.after}` : r.after}점</span>
+              ${canReportRow ? `<button type="button" class="mp-btn mp-btn-xs settle-report-btn" data-report-uid="${esc(r.st.userId)}" data-report-name="${esc(r.st.name)}">신고</button>` : ''}
+              ${isFirst ? '<span class="ss-first-burst" aria-hidden="true"><span class="fb-ring r1"></span><span class="fb-ring r2"></span></span>' : ''}
+            </div>`;
+        })
+        .join('');
+
+      const winnerName = standRows[0]?.st.name ?? '';
+      const winnerScore = standRows[0]?.after ?? 0;
+
+      return `
+        <div class="mp-modal-overlay settle-overlay">
+          <div class="mp-modal settle-modal is-final-standings">
+            <div class="mp-modal-head">
+              <h3>대국 종료 · 최종 순위</h3>
+              <span class="settle-head-sub">공식 순위점 4 · 2 · 1 · 0 MP</span>
+            </div>
+            <div class="settle-final-hero">
+              <div class="sfh-left">
+                <span class="sfh-tag">${crownSvg}최종 1위</span>
+                <b class="sfh-winner">${esc(winnerName)}</b>
+              </div>
+              <div class="sfh-right">
+                <span class="sfh-mp">4 MP</span>
+                <b class="sfh-score">${winnerScore > 0 ? `+${winnerScore}` : winnerScore}점</b>
+              </div>
+            </div>
+            <div class="settle-scores is-final-table">${finalRowsHtml}</div>
+            <div class="settle-foot">
+              <button type="button" class="mp-btn" id="settle-back-round-btn">‹ 화료창 다시 보기</button>
+              <button type="button" class="mp-btn" id="settle-exit-btn">로비로</button>
+              <button type="button" class="mp-btn mp-btn-primary" id="settle-paipu-btn">패보 보기 · AI 복기</button>
+            </div>
+          </div>
+        </div>
+      `;
     }
+
+    // 2. Dedicated Round Winning-Hand / Draw Settlement Modal (spacious hand + yakus + round delta)
+    const rows = snap.seats
+      .map((st) => ({
+        st,
+        delta: s.scoreDeltas[st.playerIdx],
+        after: s.scoresAfter[st.playerIdx],
+      }))
+      .sort((a, b) => a.st.seat - b.st.seat);
+
+    const scoresRevealed = !isHu || this.settleRevealDone;
     const scoreRowsHtml = rows
-      .map((r, i) => {
-        const isFirst = isMatchEnd && i === 0;
-        const drawMatchDelay = !isHu && isMatchEnd ? (i === 0 ? 520 : (3 - i) * 120) : 0;
-        const slamCls = !isHu && isFirst ? 'is-first-slam' : '';
-        const rc = isMatchEnd ? onlineRcMap.get(r.st.playerIdx) : undefined;
-        const mpVal = isMatchEnd ? matchMpByPlayerIdx.get(r.st.playerIdx) : undefined;
-        const mpBadge =
-          mpVal !== undefined && snap.totalRounds > 1
-            ? `<span class="ss-rating-chip ${mpVal >= 2 ? 'pos' : mpVal === 0 ? 'neg' : ''}" title="국표 공식 표준점수 (4·2·1·0)">${Number.isInteger(mpVal) ? mpVal : mpVal.toFixed(1)} MP</span>`
-            : '';
-        const ratingBadge =
-          rc && !rc.isAi && snap.onlineMode === 'ranked'
-            ? `<span class="ss-rating-chip ${rc.delta > 0 ? 'pos' : rc.delta < 0 ? 'neg' : ''}">
-                ${rc.after}R (${rc.delta >= 0 ? `+${rc.delta}` : rc.delta})${rc.promoted ? ' <b>승급!</b>' : rc.abandoned ? ' <em>이탈</em>' : ''}
-              </span>`
-            : '';
-        const canReportRow =
-          isMatchEnd &&
-          snap.sessionKind === 'remote_ws' &&
-          !snap.isSpectator &&
-          r.st.isHuman &&
-          r.st.userId &&
-          r.st.seat !== snap.viewerSeat;
+      .map((r) => {
         return `
-      <div class="settle-score-row ${r.st.isHuman ? 'is-human' : ''} ${r.delta > 0 ? 'is-winner' : ''} ${isFirst ? 'is-rank-1' : ''} ${slamCls} ${scoresRevealed ? 'is-revealed' : 'is-hidden'}" style="--sr-delay:${drawMatchDelay}ms">
+      <div class="settle-score-row ${r.st.isHuman ? 'is-human' : ''} ${r.delta > 0 ? 'is-winner' : ''} ${scoresRevealed ? 'is-revealed' : 'is-hidden'}" style="--sr-delay:0ms">
         <span class="ss-who">
-          <span class="ss-rank-pill ${isMatchEnd ? `r-${i + 1}` : ''}">${isMatchEnd ? (i === 0 ? '👑 1위' : `${i + 1}위`) : `${WIND_NAMES_KO[r.st.seat]}가`}</span>
+          <span class="ss-rank-pill">${WIND_NAMES_KO[r.st.seat]}가</span>
           ${renderAiBadgeHtml(r.st.isHuman)}<b class="ss-name">${esc(r.st.name)}</b>
-          ${mpBadge}${ratingBadge}
         </span>
         <span class="ss-delta ${r.delta > 0 ? 'pos' : r.delta < 0 ? 'neg' : ''}">${r.delta > 0 ? `+${r.delta}` : r.delta}</span>
         <span class="ss-after">${r.after > 0 ? `+${r.after}` : r.after}점</span>
-        ${canReportRow ? `<button type="button" class="mp-btn mp-btn-xs settle-report-btn" data-report-uid="${esc(r.st.userId)}" data-report-name="${esc(r.st.name)}">신고</button>` : ''}
-        ${isFirst ? '<span class="ss-first-burst" aria-hidden="true"><span class="fb-ring r1"></span><span class="fb-ring r2"></span></span>' : ''}
       </div>`;
       })
       .join('');
@@ -2175,17 +2229,16 @@ export class McrTableViewController {
 
     return `
       <div class="mp-modal-overlay settle-overlay">
-        <div class="mp-modal settle-modal ${huTone}">
+        <div class="mp-modal settle-modal is-round-hu ${huTone}">
           <div class="mp-modal-head">
-            <h3>${isMatchEnd ? '대국 종료 · 최종 순위' : `${WIND_CHARS[snap.roundWind]}${snap.roundNumber}局 결과 · ${snap.roundIndex + 1}/${snap.totalRounds}국`}</h3>
+            <h3>${WIND_CHARS[snap.roundWind]}${snap.roundNumber}局 ${isHu ? '화료 결과' : '황패 · 유국'} · ${snap.roundIndex + 1}/${snap.totalRounds}국</h3>
           </div>
           ${bodyHtml}
-          <div class="settle-scores">${scoreRowsHtml}</div>
+          <div class="settle-scores is-round-deltas">${scoreRowsHtml}</div>
           <div class="settle-foot">
             ${
               isMatchEnd
-                ? `<button class="mp-btn mp-btn-primary" id="settle-paipu-btn">패보 보기 · AI 복기</button>
-                   <button class="mp-btn" id="settle-exit-btn">로비로</button>`
+                ? `<button type="button" class="mp-btn mp-btn-primary" id="settle-to-standings-btn">최종 순위 보기 ▶</button>`
                 : snap.isSpectator
                   ? `<span class="mp-sub">관전 중 · 다음 국 자동 진행</span>`
                   : `${snap.sessionKind !== 'remote_ws' ? `<button class="mp-btn" id="settle-paipu-btn">지금까지 패보 보기</button>` : ''}
@@ -4181,12 +4234,23 @@ export class McrTableViewController {
     this.container.querySelector('#settle-yaku-grid')?.addEventListener('click', () => {
       this.finishSettlementRevealImmediately();
     });
+    this.container.querySelector('#settle-to-standings-btn')?.addEventListener('click', () => {
+      playAudio.stopYakuSequence();
+      this.settleRevealDone = true;
+      this.settleModalPage = 'standings';
+      this.render();
+    });
+    this.container.querySelector('#settle-back-round-btn')?.addEventListener('click', () => {
+      this.settleModalPage = 'round';
+      this.render();
+    });
     this.container.querySelector('#settle-next-btn')?.addEventListener('click', () => {
       // In online matches, other seats may still be reading yakus until the next round actually starts;
       // onSnapshot automatically stops yaku voice when snap.roundIndex advances.
       if (snap.sessionKind !== 'remote_ws') {
         playAudio.stopYakuSequence();
       }
+      this.settleModalPage = 'round';
       void this.session.dispatch({ type: 'next_round' });
     });
     this.container.querySelector('#settle-paipu-btn')?.addEventListener('click', () => {

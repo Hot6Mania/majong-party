@@ -222,6 +222,13 @@ export function saveLobbyPrefs(p: LobbyMatchPrefs): void {
   }
 }
 
+const SVG_DL = `<svg class="mp-ui-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+const SVG_BOLT = `<svg class="mp-ui-ico" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+const SVG_CHART = `<svg class="mp-ui-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="3" y1="20" x2="21" y2="20"/></svg>`;
+const SVG_SHUFFLE = `<svg class="mp-ui-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>`;
+const SVG_DICE = `<svg class="mp-ui-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor" stroke="none"/></svg>`;
+const SVG_REPEAT = `<svg class="mp-ui-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
+
 function esc(s: unknown): string {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -669,14 +676,14 @@ export async function renderLobbyView(
             ${
               allDownloadable
                 ? `<button type="button" class="mp-btn mp-btn-primary" id="dl-modal-all-btn" ${downloading ? 'disabled' : ''}>
-                    ⬇ 선택한 AI 모두 받고 대국 시작 (${fmtMb(totalBytes)})
+                    ${SVG_DL} 선택한 AI 모두 받고 대국 시작 (${fmtMb(totalBytes)})
                   </button>`
                 : ''
             }
             ${
               showQuickMarsBtn && marsEntry
                 ? `<button type="button" class="mp-btn" id="dl-modal-quick-btn" ${downloading ? 'disabled' : ''}>
-                    ⚡ 추천 코치 시작 · ${esc(marsEntry.shortName)}만 받기 (${esc(marsEntry.sizeLabel)})
+                    ${SVG_BOLT} 추천 코치 시작 · ${esc(marsEntry.shortName)}만 받기 (${esc(marsEntry.sizeLabel)})
                   </button>`
                 : ''
             }
@@ -756,7 +763,7 @@ export async function renderLobbyView(
               <p>기초 휴리스틱 봇으로 대체되지 않아요. 실제 국표마작 딥러닝 AI 대국과 실시간 코칭·패보 복기를 위해 모델을 한 번 내려받아 주세요. 브라우저에 영구 저장되어 다음부터 바로 시작돼요.</p>
             </div>
             <div class="mp-notice-actions">
-              <button class="mp-btn mp-btn-primary mp-btn-sm" id="lobby-quick-dl-btn">⚡ 추천 코치 Aug-BC 바로 받기 (28.7 MB)</button>
+              <button class="mp-btn mp-btn-primary mp-btn-sm" id="lobby-quick-dl-btn">${SVG_BOLT} 추천 코치 Aug-BC 바로 받기 (28.7 MB)</button>
               <button class="mp-btn mp-btn-sm" id="lobby-all-dl-btn">선택 AI 모두 받기 (${fmtMb(missingBytes)})</button>
               <button class="mp-btn mp-btn-sm" id="lobby-install-ai-btn">모델 보관함</button>
             </div>
@@ -809,11 +816,11 @@ export async function renderLobbyView(
 
     const startBtnLabel =
       missingIds.length > 0
-        ? `⬇ AI 모델 다운로드 후 시작 · ${esc(MATCH_LENGTH_LABELS[prefs.matchLength])}`
+        ? `${SVG_DL} AI 모델 다운로드 후 시작 · ${esc(MATCH_LENGTH_LABELS[prefs.matchLength])}`
         : `▶ 대국 시작 · ${esc(MATCH_LENGTH_LABELS[prefs.matchLength])}`;
     const fabStartLabel =
       missingIds.length > 0
-        ? `⬇ 다운로드 · 시작`
+        ? `${SVG_DL} 다운로드 · 시작`
         : `▶ 대국 시작`;
 
     container.innerHTML = `
@@ -1072,10 +1079,10 @@ export async function renderLobbyView(
                 <span class="mp-sub">하가·대면·상가 순서로 배치돼요 · 마우스를 올리면 모델 설명이 바로 나와요</span>
               </div>
               <div class="mp-opp-tools">
-                <button type="button" class="mp-btn mp-btn-sm mp-bench-open-btn" id="lobby-open-benchmark" title="7종 딥러닝 AI 9,240국 복식 리그 실측 서열·상성 매트릭스 보기">📊 9,240국 실측 데이터</button>
-                <button type="button" class="mp-btn mp-btn-sm" id="lobby-shuffle-seats" title="선택한 3명의 AI를 하가·대면·상가에 랜덤 재배치">🔀 자리 셔플</button>
-                <button type="button" class="mp-btn mp-btn-sm" id="lobby-random-pick" title="아래 필터 조건에 맞는 AI 3명을 랜덤으로 조합 (기본: 연습 봇 제외)">🎲 랜덤 3인</button>
-                <button type="button" class="mp-btn mp-btn-sm ${prefs.shuffleSeatsOnStart ? 'is-on' : ''}" id="lobby-auto-shuffle-toggle" title="대국 시작을 누를 때마다 3명의 좌석을 자동으로 랜덤 배치">시작 시 셔플 ${prefs.shuffleSeatsOnStart ? 'ON' : 'OFF'}</button>
+                <button type="button" class="mp-btn mp-btn-sm mp-bench-open-btn" id="lobby-open-benchmark" title="7종 딥러닝 AI 9,240국 복식 리그 실측 서열·상성 매트릭스 보기">${SVG_CHART} <span>9,240국 실측 데이터</span></button>
+                <button type="button" class="mp-btn mp-btn-sm" id="lobby-shuffle-seats" title="선택한 3명의 AI를 하가·대면·상가에 랜덤 재배치">${SVG_SHUFFLE} <span>자리 셔플</span></button>
+                <button type="button" class="mp-btn mp-btn-sm" id="lobby-random-pick" title="아래 필터 조건에 맞는 AI 3명을 랜덤으로 조합 (기본: 연습 봇 제외)">${SVG_DICE} <span>랜덤 3인</span></button>
+                <button type="button" class="mp-btn mp-btn-sm ${prefs.shuffleSeatsOnStart ? 'is-on' : ''}" id="lobby-auto-shuffle-toggle" title="대국 시작을 누를 때마다 3명의 좌석을 자동으로 랜덤 배치">${SVG_REPEAT} <span>시작 시 셔플 ${prefs.shuffleSeatsOnStart ? 'ON' : 'OFF'}</span></button>
               </div>
             </div>
 

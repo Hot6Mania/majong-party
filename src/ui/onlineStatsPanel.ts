@@ -229,14 +229,21 @@ function renderRatingLineChartHtml(
     return '#e6c88a';
   };
 
+  const maxPoint = coords.reduce(
+    (best, c) => (c.rating > best.rating ? c : best),
+    coords[0] ?? { x: 0, y: 0, rating: stats.profile.rating, label: '' },
+  );
+
   const dotsHtml = coords
     .map((c, idx) => {
       const isLast = idx === coords.length - 1;
-      const r = isCompact ? (isLast ? 3.1 : 2) : isLast ? 4.4 : coords.length > 22 ? 2.6 : 3.3;
-      const fill = nodeColor(c.placement);
+      const isPeak = !isLast && coords.length >= 2 && c === maxPoint;
+      const r = isCompact ? (isLast ? 3.1 : 2) : isLast ? 4.5 : isPeak ? 4.1 : coords.length > 22 ? 2.4 : 3.0;
+      const fill = isLast ? '#128afa' : isPeak ? '#ffe249' : nodeColor(c.placement);
+      const stroke = isLast ? '#ffffff' : isPeak ? '#182742' : '#ffffff';
       return `
-        ${isLast ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${(r + 4.5).toFixed(1)}" class="oms-rc-halo" />` : ''}
-        <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${r}" fill="${fill}" class="oms-rc-dot ${isLast ? 'is-last' : ''}">
+        ${isLast ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${(r + 4.2).toFixed(1)}" class="oms-rc-halo" />` : ''}
+        <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${isLast || isPeak ? '1.8' : '1.1'}" class="oms-rc-dot ${isLast ? 'is-last' : ''}">
           <title>${esc(c.label)}</title>
         </circle>
       `;
@@ -265,8 +272,8 @@ function renderRatingLineChartHtml(
             : `<svg class="oms-rc-svg is-compact" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="최근 단위전 레이팅 추이 꺾은선 그래프">
                 <defs>
                   <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#e6c88a" stop-opacity="0.32" />
-                    <stop offset="100%" stop-color="#e6c88a" stop-opacity="0.01" />
+                    <stop offset="0%" stop-color="#128afa" stop-opacity="0.32" />
+                    <stop offset="100%" stop-color="#128afa" stop-opacity="0.01" />
                   </linearGradient>
                 </defs>
                 ${gridHtml}
@@ -280,47 +287,30 @@ function renderRatingLineChartHtml(
   }
 
   return `
-    <div class="oms-chart-card">
-      <span class="osp-corner tl" aria-hidden="true"></span>
-      <span class="osp-corner tr" aria-hidden="true"></span>
-      <span class="osp-corner bl" aria-hidden="true"></span>
-      <span class="osp-corner br" aria-hidden="true"></span>
-      <div class="oms-rc-head">
-        <div class="oms-rc-title-grp">
-          <span class="oms-rc-title">레이팅 추이</span>
-          <span class="oms-rc-sub">${hist.length > 0 ? `최근 단위전 ${hist.length}국` : '단위전 기록 대기'}</span>
-        </div>
-        <div class="oms-rc-kpis">
-          <span class="oms-rc-cur">${stats.profile.rating} <small>R</small></span>
-          <span class="oms-rc-delta ${netCls}">${netTxt}</span>
-          <span class="oms-rc-peak">최고 <b>${stats.profile.peakRating}R</b></span>
-        </div>
+    <div class="mui-chart-area">
+      <div class="mui-chart-head">
+        <strong>최근 ${hist.length > 0 ? `${hist.length}전` : '20국'} 레이팅 추이</strong>
+        <span class="mui-chart-meta">최고 <b>${stats.profile.peakRating} R</b> · 현재 <b>${stats.profile.rating} R</b>${hist.length > 0 ? ` (<em class="${netCls}">${netTxt}</em>)` : ''}</span>
       </div>
       ${
         hist.length === 0
-          ? `<div class="oms-rc-empty">첫 단위전을 마치면 최근 대국 레이팅 변화가 꺾은선 그래프로 기록돼요.</div>`
-          : `<div class="oms-rc-plot">
-              <svg class="oms-rc-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="단위전 레이팅 추이 꺾은선 그래프">
+          ? `<div class="mui-chart-empty">첫 단위전을 마치면 최근 대국 레이팅 추이가 꺾은선 그래프로 기록돼요.</div>`
+          : `<div class="mui-chart-plot">
+              <svg class="oms-rc-svg is-modern" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="단위전 레이팅 추이 꺾은선 그래프">
                 <defs>
                   <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#e6c88a" stop-opacity="0.28" />
-                    <stop offset="100%" stop-color="#e6c88a" stop-opacity="0.01" />
+                    <stop offset="0%" stop-color="#128afa" stop-opacity="0.28" />
+                    <stop offset="100%" stop-color="#128afa" stop-opacity="0.0" />
                   </linearGradient>
                 </defs>
                 ${gridHtml}
                 ${tierGuidesHtml}
                 ${areaPath ? `<path d="${areaPath}" fill="url(#${gradId})" />` : ''}
-                ${coords.length >= 2 ? `<polyline points="${polyPoints}" class="oms-rc-line" />` : ''}
+                ${coords.length >= 2 ? `<polyline points="${polyPoints}" class="oms-rc-line is-modern" />` : ''}
                 ${dotsHtml}
                 <text x="${padL}" y="${H - 5}" text-anchor="start" class="oms-rc-axis">이전</text>
                 <text x="${W - padR}" y="${H - 5}" text-anchor="end" class="oms-rc-axis">최근 (${hist.length}전)</text>
               </svg>
-              <div class="oms-rc-legend">
-                <span><i style="background:#f5c768"></i>1위</span>
-                <span><i style="background:#6ee7b7"></i>2위</span>
-                <span><i style="background:#cbd5e1"></i>3위</span>
-                <span><i style="background:#f87171"></i>4위</span>
-              </div>
             </div>`
       }
     </div>
@@ -328,7 +318,7 @@ function renderRatingLineChartHtml(
 }
 
 /**
- * Full 3-column MCR Stats Panel HTML (Mahjong Soul + Amae-Koromo hybrid).
+ * Clean Modern UI 3-Column MCR Stats Panel HTML (shared by My Profile & Stats Modal).
  */
 export function renderOnlineStatsPanelHtml(
   stats: OnlinePlayerStatsResponse,
@@ -339,13 +329,13 @@ export function renderOnlineStatsPanelHtml(
   const d = computeDerivedMcrStats(bucket);
   const tier = getTierByCode(stats.profile.tierCode as TierCode);
   const byLen = stats.buckets[state.mode];
+  const embedded = Boolean(opts?.hideProfileHeader);
 
   const modeTabsHtml = (['ranked', 'friend', 'tournament'] as OnlineMatchMode[])
     .map((m) => {
       const cnt = modeTotalGames(stats, m);
-      return `<button type="button" class="oms-mode-btn ${state.mode === m ? 'is-active' : ''}" data-oms-mode="${m}">
-        <span>${MODE_LABELS[m]}</span>
-        <small>${cnt}</small>
+      return `<button type="button" class="mui-mode-tab ${state.mode === m ? 'is-active' : ''}" data-oms-mode="${m}" title="${MODE_LABELS[m]} ${cnt}전">
+        <span>${MODE_LABELS[m]}</span>${cnt > 0 ? `<small>${cnt}</small>` : ''}
       </button>`;
     })
     .join('');
@@ -353,25 +343,24 @@ export function renderOnlineStatsPanelHtml(
   const lengthTabsHtml = (['all', 'full', 'half', 'east'] as StatsLengthFilter[])
     .map((l) => {
       const cnt = l === 'all' ? modeTotalGames(stats, state.mode) : (byLen[l]?.games ?? 0);
-      return `<button type="button" class="oms-len-btn ${state.length === l ? 'is-active' : ''}" data-oms-len="${l}">
-        <b>${LENGTH_LABELS[l]}</b>
-        <span>${cnt}전</span>
+      return `<button type="button" class="mui-len-chip ${state.length === l ? 'is-active' : ''}" data-oms-len="${l}" title="${LENGTH_LABELS[l]} ${cnt}전">
+        <span>${LENGTH_LABELS[l]}</span>
       </button>`;
     })
     .join('');
 
-  const subTabsHtml = (
-    [
-      ['basic', '기본'],
-      ['extra', '상세'],
-      ['yaku', '역 달성 횟수'],
-    ] as Array<[StatsSubTab, string]>
-  )
-    .map(
-      ([id, lbl]) =>
-        `<button type="button" class="oms-sub-btn ${state.subTab === id ? 'is-active' : ''}" data-oms-sub="${id}">${lbl}</button>`,
-    )
-    .join('');
+  const subToggleHtml = embedded
+    ? state.subTab !== 'yaku'
+      ? `<div class="mui-sub-toggle">
+          <button type="button" class="mui-sub-chip ${state.subTab === 'basic' ? 'is-active' : ''}" data-oms-sub="basic"><span>기본</span></button>
+          <button type="button" class="mui-sub-chip ${state.subTab === 'extra' ? 'is-active' : ''}" data-oms-sub="extra"><span>상세</span></button>
+        </div>`
+      : ''
+    : `<div class="mui-sub-toggle">
+        <button type="button" class="mui-sub-chip ${state.subTab === 'basic' ? 'is-active' : ''}" data-oms-sub="basic"><span>기본</span></button>
+        <button type="button" class="mui-sub-chip ${state.subTab === 'extra' ? 'is-active' : ''}" data-oms-sub="extra"><span>상세</span></button>
+        <button type="button" class="mui-sub-chip ${state.subTab === 'yaku' ? 'is-active' : ''}" data-oms-sub="yaku"><span>역 달성</span></button>
+      </div>`;
 
   let bodyHtml = '';
   if (state.subTab === 'basic') {
@@ -380,93 +369,57 @@ export function renderOnlineStatsPanelHtml(
       state.mode === 'ranked'
         ? renderRatingLineChartHtml(stats, { lengthFilter: state.length })
         : '';
+    const avgScoreTxt = d.avgMatchScore !== null ? fmtNum(d.avgMatchScore, 1, true) : '-';
+    const maxHuTxt =
+      bucket.maxHuFan > 0
+        ? `${bucket.maxHuFan}점`
+        : d.avgHuFan !== null
+          ? `${d.avgHuFan.toFixed(1)}점`
+          : '-';
+
     bodyHtml = `
-      <div class="oms-strip-bar">
-        <div class="oms-strip-item">
-          <span>현재 단위</span>
-          <b style="color:${tier.accentColor}" data-open-tier-ladder="1" data-tier-code="${esc(tier.code)}" title="클릭해 등급 기준표 보기">${esc(tier.labelKo)} · ${stats.profile.rating}R</b>
-        </div>
-        <div class="oms-strip-item">
-          <span>최고 레이팅</span>
-          <b>${stats.profile.peakRating}R</b>
-        </div>
-        <div class="oms-strip-item" title="국표 공식 표준점수 4·2·1·0 평균 (기준 1.75 MP)">
-          <span>평균 표준점수</span>
-          <b>${d.avgMp !== null ? `${d.avgMp.toFixed(2)} MP` : '-'}</b>
-        </div>
-        <div class="oms-strip-item" title="국당 평균 화패 수">
-          <span>평균 화패</span>
-          <b>${d.avgFlowerPerRound !== null ? `${d.avgFlowerPerRound.toFixed(2)}장` : '-'}</b>
-        </div>
-      </div>
-
-      ${ratingChartHtml}
-
-      <div class="oms-banner-head">
-        <span class="oms-banner-title">${MODE_LABELS[state.mode]} · ${LENGTH_LABELS[state.length]}</span>
-        <span class="oms-banner-sub">${LENGTH_SUB[state.length]} · 국표(MCR) 공식 기준 (유국 점수이동 없음)</span>
-      </div>
-
       ${
         !hasSamples
-          ? `<div class="oms-empty">아직 <b>${MODE_LABELS[state.mode]} · ${LENGTH_LABELS[state.length]}</b> 완료 대국 기록이 없어요. 대국을 마치면 자동으로 집계돼요.</div>`
-          : `<div class="oms-grid-3">
-              <div class="oms-col">
-                <div class="oms-row"><span class="oms-k">1위율</span><b class="oms-v is-gold">${fmtPct(d.rank1Rate)}</b></div>
-                <div class="oms-row"><span class="oms-k">2위율</span><b class="oms-v">${fmtPct(d.rank2Rate)}</b></div>
-                <div class="oms-row"><span class="oms-k">3위율</span><b class="oms-v">${fmtPct(d.rank3Rate)}</b></div>
-                <div class="oms-row"><span class="oms-k">4위율</span><b class="oms-v is-muted">${fmtPct(d.rank4Rate)}</b></div>
-                <div class="oms-row"><span class="oms-k">평균 순위</span><b class="oms-v is-accent">${fmtNum(d.avgRank, 2)}</b></div>
-              </div>
-              <div class="oms-col">
-                <div class="oms-row"><span class="oms-k">대국 수</span><b class="oms-v">${bucket.games}</b></div>
-                <div class="oms-row"><span class="oms-k">총합 국 수</span><b class="oms-v">${bucket.rounds}</b></div>
-                <div class="oms-row" title="순수 역 합계 평균 (화패 포함 평균은 괄호)"><span class="oms-k">평균 화료</span><b class="oms-v is-gold">${d.avgHuFan !== null ? `${d.avgHuFan.toFixed(1)}점` : '-'}${d.avgHuTotalPts !== null && Math.abs(d.avgHuTotalPts - (d.avgHuFan ?? 0)) >= 0.05 ? `<small> (${d.avgHuTotalPts.toFixed(1)})</small>` : ''}</b></div>
-                <div class="oms-row"><span class="oms-k">평균 방총</span><b class="oms-v is-danger">${d.avgDealInFan !== null ? `${d.avgDealInFan.toFixed(1)}점` : '-'}</b></div>
-                <div class="oms-row"><span class="oms-k">평균 화료순</span><b class="oms-v">${fmtNum(d.avgHuTurn, 2)}</b></div>
-              </div>
-              <div class="oms-col">
-                <div class="oms-row"><span class="oms-k">화료율</span><b class="oms-v is-gold">${fmtPct(d.huRate)}</b></div>
-                <div class="oms-row"><span class="oms-k">쯔모율</span><b class="oms-v">${fmtPct(d.tsumoRate)}</b></div>
-                <div class="oms-row"><span class="oms-k">방총률</span><b class="oms-v is-danger">${fmtPct(d.dealInRate)}</b></div>
-                <div class="oms-row"><span class="oms-k">후로율</span><b class="oms-v">${fmtPct(d.callRate)}</b></div>
-                <div class="oms-row" title="국표 마작은 유국 시 점수 이동 없이 종료"><span class="oms-k">유국률</span><b class="oms-v is-muted">${fmtPct(d.drawRate)}</b></div>
-              </div>
+          ? `<div class="mui-stat-empty">아직 <b>${MODE_LABELS[state.mode]} · ${LENGTH_LABELS[state.length]}</b> 완료 대국 기록이 없어요. 대국을 마치면 자동으로 집계돼요.</div>`
+          : `<div class="mui-stat-grid">
+              <div class="mui-stat-row is-blue"><span>1위율</span><b class="is-blue">${fmtPct(d.rank1Rate)}</b></div>
+              <div class="mui-stat-row"><span>대국수</span><b>${bucket.games}</b></div>
+              <div class="mui-stat-row is-teal"><span>화료율</span><b class="is-teal">${fmtPct(d.huRate)}</b></div>
+              <div class="mui-stat-row"><span>2위율</span><b>${fmtPct(d.rank2Rate)}</b></div>
+              <div class="mui-stat-row is-blue"><span>평균 순위</span><b class="is-blue">${fmtNum(d.avgRank, 2)}</b></div>
+              <div class="mui-stat-row is-coral"><span>방총률</span><b class="is-coral">${fmtPct(d.dealInRate)}</b></div>
+              <div class="mui-stat-row"><span>3위율</span><b>${fmtPct(d.rank3Rate)}</b></div>
+              <div class="mui-stat-row is-teal"><span>평균 점수</span><b class="${(d.avgMatchScore ?? 0) >= 0 ? 'is-teal' : 'is-coral'}">${avgScoreTxt}</b></div>
+              <div class="mui-stat-row"><span>쯔모율</span><b>${fmtPct(d.tsumoRate)}</b></div>
+              <div class="mui-stat-row"><span>4위율</span><b class="is-muted">${fmtPct(d.rank4Rate)}</b></div>
+              <div class="mui-stat-row"><span>최고 화료</span><b>${maxHuTxt}</b></div>
+              <div class="mui-stat-row"><span>후로율</span><b>${fmtPct(d.callRate)}</b></div>
             </div>`
       }
+      ${ratingChartHtml}
     `;
   } else if (state.subTab === 'extra') {
     const hasSamples = bucket.games > 0 || bucket.rounds > 0;
     bodyHtml = `
-      <div class="oms-banner-head">
-        <span class="oms-banner-title">${MODE_LABELS[state.mode]} · ${LENGTH_LABELS[state.length]} 상세 분석</span>
-        <span class="oms-banner-sub">문전·후로 효율 및 고타점 달성 기록</span>
-      </div>
       ${
         !hasSamples
-          ? `<div class="oms-empty">집계된 상세 대국 데이터가 아직 없어요.</div>`
-          : `<div class="oms-grid-3">
-              <div class="oms-col">
-                <div class="oms-row" title="오픈 후로 없이 화료한 비율 (안깡 허용)"><span class="oms-k">문전 화료율</span><b class="oms-v is-gold">${fmtPct(d.menzenHuRate)}</b></div>
-                <div class="oms-row"><span class="oms-k">후로 후 화료율</span><b class="oms-v">${fmtPct(d.huAfterCallRate)}</b></div>
-                <div class="oms-row"><span class="oms-k">후로 후 방총률</span><b class="oms-v is-danger">${fmtPct(d.dealInAfterCallRate)}</b></div>
-                <div class="oms-row"><span class="oms-k">후로 후 유국률</span><b class="oms-v is-muted">${fmtPct(d.drawAfterCallRate)}</b></div>
-                <div class="oms-row" title="방총 시 내가 후로 상태였던 비율"><span class="oms-k">방총 시 후로율</span><b class="oms-v">${fmtPct(d.callRateWhenDealIn)}</b></div>
-              </div>
-              <div class="oms-col">
-                <div class="oms-row" title="국당 평균 화료 획득 점수 (화료율 × 평균 화료 이득)"><span class="oms-k">화료 효율</span><b class="oms-v is-gold">${fmtNum(d.huEfficiency, 2)}</b></div>
-                <div class="oms-row" title="국당 평균 방총 손실 점수 (방총률 × 평균 방총 손실)"><span class="oms-k">방총 손실</span><b class="oms-v is-danger">${fmtNum(d.dealInCost, 2)}</b></div>
-                <div class="oms-row" title="화료 효율 − 방총 손실"><span class="oms-k">알짜 화료 효율</span><b class="oms-v ${(d.netHuEfficiency ?? 0) >= 0 ? 'is-accent' : 'is-danger'}">${fmtNum(d.netHuEfficiency, 2, true)}</b></div>
-                <div class="oms-row" title="모든 국의 평균 점수 증감"><span class="oms-k">평균 국수지</span><b class="oms-v ${(d.avgRoundDelta ?? 0) >= 0 ? 'is-accent' : 'is-danger'}">${fmtNum(d.avgRoundDelta, 2, true)}</b></div>
-                <div class="oms-row"><span class="oms-k">평균 대국점수</span><b class="oms-v">${fmtNum(d.avgMatchScore, 1, true)}</b></div>
-              </div>
-              <div class="oms-col">
-                <div class="oms-row"><span class="oms-k">최고 화료 점수</span><b class="oms-v is-gold">${bucket.maxHuFan > 0 ? `${bucket.maxHuFan}점${bucket.maxHuTotalPts > bucket.maxHuFan ? ` (${bucket.maxHuTotalPts})` : ''}` : '-'}</b></div>
-                <div class="oms-row"><span class="oms-k">최고 대국 점수</span><b class="oms-v">${bucket.games > 0 ? fmtInt(bucket.maxMatchScore, '점', true) : '-'}</b></div>
-                <div class="oms-row"><span class="oms-k">최대 연속 화료</span><b class="oms-v">${bucket.maxHuStreak}연승</b></div>
-                <div class="oms-row"><span class="oms-k">16점+ / 24점+</span><b class="oms-v">${bucket.highFan16} / ${bucket.highFan24}</b></div>
-                <div class="oms-row"><span class="oms-k">32점+ / 64점+ / 88점</span><b class="oms-v is-gold">${bucket.highFan32} / ${bucket.highFan64} / ${bucket.highFan88}</b></div>
-              </div>
+          ? `<div class="mui-stat-empty">집계된 상세 대국 데이터가 아직 없어요.</div>`
+          : `<div class="mui-stat-grid">
+              <div class="mui-stat-row is-blue" title="국표 공식 표준점수 4·2·1·0 평균 (기준 1.75 MP)"><span>평균 MP</span><b class="is-blue">${d.avgMp !== null ? `${d.avgMp.toFixed(2)}` : '-'}</b></div>
+              <div class="mui-stat-row"><span>총합 국수</span><b>${bucket.rounds}</b></div>
+              <div class="mui-stat-row is-teal"><span>문전 화료율</span><b class="is-teal">${fmtPct(d.menzenHuRate)}</b></div>
+              <div class="mui-stat-row is-teal"><span>평균 화료</span><b class="is-teal">${d.avgHuFan !== null ? `${d.avgHuFan.toFixed(1)}점` : '-'}</b></div>
+              <div class="mui-stat-row is-coral"><span>평균 방총</span><b class="is-coral">${d.avgDealInFan !== null ? `${d.avgDealInFan.toFixed(1)}점` : '-'}</b></div>
+              <div class="mui-stat-row"><span>평균 화료순</span><b>${fmtNum(d.avgHuTurn, 2)}</b></div>
+              <div class="mui-stat-row is-teal" title="국당 평균 화료 획득 점수"><span>화료 효율</span><b class="is-teal">${fmtNum(d.huEfficiency, 2)}</b></div>
+              <div class="mui-stat-row is-coral" title="국당 평균 방총 손실 점수"><span>방총 손실</span><b class="is-coral">${fmtNum(d.dealInCost, 2)}</b></div>
+              <div class="mui-stat-row is-blue" title="화료 효율 − 방총 손실"><span>알짜 효율</span><b class="${(d.netHuEfficiency ?? 0) >= 0 ? 'is-blue' : 'is-coral'}">${fmtNum(d.netHuEfficiency, 2, true)}</b></div>
+              <div class="mui-stat-row"><span>후로 후 화료</span><b>${fmtPct(d.huAfterCallRate)}</b></div>
+              <div class="mui-stat-row is-coral"><span>후로 후 방총</span><b class="is-coral">${fmtPct(d.dealInAfterCallRate)}</b></div>
+              <div class="mui-stat-row"><span>유국률</span><b class="is-muted">${fmtPct(d.drawRate)}</b></div>
+              <div class="mui-stat-row"><span>평균 화패</span><b>${d.avgFlowerPerRound !== null ? `${d.avgFlowerPerRound.toFixed(2)}장` : '-'}</b></div>
+              <div class="mui-stat-row"><span>최대 연승</span><b>${bucket.maxHuStreak}연승</b></div>
+              <div class="mui-stat-row is-blue"><span>16/24/32+</span><b class="is-blue">${bucket.highFan16}/${bucket.highFan24}/${bucket.highFan32 + bucket.highFan64 + bucket.highFan88}</b></div>
             </div>`
       }
     `;
@@ -535,36 +488,36 @@ export function renderOnlineStatsPanelHtml(
 
   const profileHeaderHtml = opts?.hideProfileHeader
     ? ''
-    : `<div class="oms-prof-head">
-        <span class="osp-corner tl" aria-hidden="true"></span>
-        <span class="osp-corner tr" aria-hidden="true"></span>
-        <span class="osp-corner bl" aria-hidden="true"></span>
-        <span class="osp-corner br" aria-hidden="true"></span>
-        ${
-          stats.profile.avatarIconId !== undefined || stats.profile.avatarVoiceId
-            ? `<div class="oms-prof-avatar"><img src="${esc(resolveProfileIconUrl(stats.profile.avatarIconId, stats.profile.avatarVoiceId))}" alt="" draggable="false" /></div>`
-            : ''
-        }
-        <div class="oms-prof-emblem">${renderTierEmblemSvg(stats.profile.tierCode as TierCode, 46)}</div>
-        <div class="oms-prof-info">
-          <div class="oms-prof-name">
-            <strong>${esc(stats.profile.nickname)}</strong><span>#${esc(stats.profile.nicknameTag)}</span>
-            <span class="oms-tier-seal" data-open-tier-ladder="1" data-tier-code="${esc(tier.code)}" style="--tier-col:${tier.accentColor}" title="클릭해 등급 기준표 보기">${esc(tier.labelKo)}</span>
-          </div>
-          <div class="oms-prof-sub">
-            <b>${stats.profile.rating} R</b> · 최고 ${stats.profile.peakRating} R · ${esc(stats.profile.seasonLabel)}
+    : `<div class="mui-pm-rank-strip is-modal-rank">
+        <div class="mui-pm-rank-left">
+          ${
+            stats.profile.avatarIconId !== undefined || stats.profile.avatarVoiceId
+              ? `<div class="oms-prof-avatar"><img src="${esc(resolveProfileIconUrl(stats.profile.avatarIconId, stats.profile.avatarVoiceId))}" alt="" draggable="false" /></div>`
+              : ''
+          }
+          ${renderTierEmblemSvg(stats.profile.tierCode as TierCode, 44)}
+          <div>
+            <div class="mui-pm-rank-line">
+              <span class="mui-pm-rank-title">${esc(stats.profile.nickname)}</span>
+              <small class="oms-prof-tag">#${esc(stats.profile.nicknameTag)}</small>
+              <span class="mui-pm-rank-r">${stats.profile.rating} R</span>
+            </div>
+            <div class="mui-pm-rank-sub">${esc(tier.labelKo)} · 최고 ${stats.profile.peakRating} R · ${esc(stats.profile.seasonLabel)}</div>
           </div>
         </div>
+        <button type="button" class="ol-mui-info-btn" data-open-tier-ladder="1" data-tier-code="${esc(tier.code)}" title="등급 기준표 보기">!</button>
       </div>`;
 
   return `
-    <div class="oms-panel ${opts?.compact ? 'is-compact' : ''}">
+    <div class="oms-panel is-modern-ui ${opts?.compact ? 'is-compact' : ''}">
       ${profileHeaderHtml}
-      <div class="oms-top-controls">
-        <div class="oms-mode-tabs">${modeTabsHtml}</div>
-        <div class="oms-sub-tabs">${subTabsHtml}</div>
+      <div class="mui-pm-mode-row">
+        <div class="mui-mode-tabs">${modeTabsHtml}</div>
+        <div class="mui-pm-filters-right">
+          <div class="mui-len-pills">${lengthTabsHtml}</div>
+          ${subToggleHtml}
+        </div>
       </div>
-      <div class="oms-len-bar">${lengthTabsHtml}</div>
       <div class="oms-body">${bodyHtml}</div>
     </div>
   `;
@@ -696,10 +649,10 @@ export function openOnlineStatsModal(opts: {
 
   const renderModal = () => {
     overlay.innerHTML = `
-      <div class="mp-modal oms-modal" role="dialog" aria-modal="true" aria-label="대전 상세 스탯">
-        <div class="mp-modal-head oms-modal-head">
-          <h3>대전 상세 스탯${stats ? ` · ${esc(stats.profile.nickname)}` : opts.fallbackName ? ` · ${esc(opts.fallbackName)}` : ''}</h3>
-          <button type="button" class="mp-icon-btn" id="oms-modal-close" aria-label="닫기">×</button>
+      <div class="mp-modal mui-modal oms-modal is-modern-ui" role="dialog" aria-modal="true" aria-label="대전 상세 스탯">
+        <div class="mui-modal-head oms-modal-head">
+          <h2>대전 상세 스탯${stats ? ` · ${esc(stats.profile.nickname)}` : opts.fallbackName ? ` · ${esc(opts.fallbackName)}` : ''}</h2>
+          <button type="button" class="mui-close-btn" id="oms-modal-close" aria-label="닫기"><span>✕</span></button>
         </div>
         <div class="mp-modal-body oms-modal-body">
           ${

@@ -5380,13 +5380,13 @@ body.is-in-table.is-mobile-browser {
   border-radius: 50%;
   border: 1.8px solid rgba(253, 224, 71, 0.42);
   opacity: 0;
-  animation: mcrPondRingExpand 2.4s cubic-bezier(0.16, 0.84, 0.32, 1) infinite;
+  animation: mcrPondRingExpand 5.4s cubic-bezier(0.16, 0.84, 0.32, 1) infinite;
 }
 
 .settle-pond-ripples.is-tsumo .sp-ring { border-color: rgba(125, 211, 252, 0.46); }
 .settle-pond-ripples.is-ron .sp-ring   { border-color: rgba(251, 146, 60, 0.5); }
-.settle-pond-ripples .sp-ring.r2 { animation-delay: 0.78s; }
-.settle-pond-ripples .sp-ring.r3 { animation-delay: 1.56s; }
+.settle-pond-ripples .sp-ring.r2 { animation-delay: 1.8s; }
+.settle-pond-ripples .sp-ring.r3 { animation-delay: 3.6s; }
 
 .sw-title {
   position: relative;
@@ -6371,7 +6371,7 @@ body.is-in-table.is-mobile-browser {
 .mcr-after-float-stage {
   position: absolute;
   left: 50%;
-  bottom: 24px;
+  bottom: 30px;
   z-index: 34;
   display: inline-flex;
   align-items: center;
@@ -6573,10 +6573,12 @@ body.is-in-table.is-mobile-browser {
 .maf-pct {
   position: relative;
   z-index: 1;
-  font-size: 11px;
-  font-weight: 800;
-  color: rgba(167, 243, 208, 0.88);
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+  margin: -2px 0 1px;
+  font-size: 12px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: rgba(220, 252, 231, 0.96);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
 }
 
 .mcr-act-tile-chip {
@@ -21835,6 +21837,173 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   color: #182742;
   box-shadow: 0 8px 0 rgba(24, 39, 66, 0.12), 0 22px 54px rgba(18, 138, 250, 0.16);
 }
+.ol-shell.is-modern-ui .ol-scene-scroll {
+  padding: 20px 24px 24px;
+}
+.ol-shell.is-modern-ui .ol-scene-scroll > .ol-scene-card {
+  margin: auto 0;
+}
+/* Spacious Centered Hall Layout for Tournament (`대회전`) & Friend Match (`우인전`) */
+.ol-shell.is-modern-ui.is-scene-tournament .ol-scene-card,
+.ol-shell.is-modern-ui.is-scene-tournament_create .ol-scene-card,
+.ol-shell.is-modern-ui.is-scene-friend_hub .ol-scene-card,
+.ol-shell.is-modern-ui.is-scene-friend_room .ol-scene-card {
+  width: min(980px, 100%);
+  min-height: clamp(520px, 72dvh, 680px);
+  padding: 24px 28px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ol-shell.is-modern-ui .ol-scene-hero {
+  position: relative;
+  padding: 16px 22px;
+  border-radius: 9px;
+  margin-bottom: 4px;
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.055) 0 10px, transparent 10px 20px),
+    linear-gradient(95deg, #182742 0%, #244574 68%, #0b63c5 100%);
+  border: 0;
+  border-left: 8px solid #ffe249;
+  border-bottom: 3px solid #38bdf8;
+  box-shadow: 0 5px 0 rgba(24, 39, 66, 0.2);
+}
+.ol-shell.is-modern-ui .ol-scene-hero.is-tournament {
+  border-left-color: #ffe249;
+  border-bottom-color: #f59e0b;
+}
+.ol-shell.is-modern-ui .ol-scene-hero.is-friend {
+  border-left-color: #12b89d;
+  border-bottom-color: #38bdf8;
+}
+.ol-shell.is-modern-ui .ol-scene-hero #ol-go-create-tournament,
+.ol-shell.is-modern-ui #ol-fr-create-btn {
+  border: 0;
+  border-radius: 6px;
+  transform: skewX(-10deg);
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.22) 0 9px, transparent 9px 18px),
+    linear-gradient(180deg, #ffe249 0%, #f2be1a 100%) !important;
+  color: #182742 !important;
+  font-weight: 900;
+  padding: 10px 20px;
+  box-shadow: 0 4px 0 #b58506, 0 8px 20px rgba(242, 190, 26, 0.28);
+}
+.ol-shell.is-modern-ui .ol-scene-hero #ol-go-create-tournament:hover,
+.ol-shell.is-modern-ui #ol-fr-create-btn:hover {
+  filter: brightness(1.04);
+  transform: skewX(-10deg) translateY(-1px);
+}
+.ol-shell.is-modern-ui.is-scene-tournament .os-list {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ol-shell.is-modern-ui.is-scene-tournament .mp-empty-box {
+  flex: 1 1 auto;
+  min-height: 290px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  padding: 36px 24px;
+  border-radius: 10px;
+  background: #f4f9ff;
+  border: 1.5px dashed #bdd4ed;
+  color: #4f6587;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.ol-shell.is-modern-ui.is-scene-tournament .mp-empty-box b {
+  color: #0b63c5;
+}
+.ol-shell.is-modern-ui.is-scene-friend_hub .ol-two-col {
+  flex: 1 1 auto;
+  align-items: stretch;
+  gap: 18px;
+}
+.ol-shell.is-modern-ui .ol-sub-box {
+  padding: 18px 20px;
+  border-radius: 10px;
+  background: #f4f9ff;
+  border: 1.5px solid #d4e3f3;
+  display: flex;
+  flex-direction: column;
+}
+.ol-shell.is-modern-ui .ol-sub-box h4 {
+  margin: 0 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #d4e3f3;
+  font-size: 15.5px;
+  font-weight: 900;
+  color: #182742;
+}
+.ol-shell.is-modern-ui.is-scene-friend_hub .ol-sub-box .mp-form-stack {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ol-shell.is-modern-ui.is-scene-friend_hub #ol-fr-create-btn {
+  margin-top: auto;
+  width: 100%;
+  justify-content: center;
+}
+.ol-shell.is-modern-ui.is-scene-friend_hub .ol-sub-box .mp-empty-box {
+  flex: 1 1 auto;
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px 18px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1.5px dashed #c5d9ee;
+  color: #5f7494;
+  font-size: 14px;
+}
+.ol-shell.is-modern-ui .os-card {
+  background: #f7fbff;
+  border: 1.5px solid #d4e3f3;
+  border-left: 5px solid #128afa;
+  border-radius: 8px;
+  color: #182742;
+}
+@media (max-width: 920px) and (max-height: 480px) {
+  .ol-shell.is-modern-ui.is-scene-tournament .ol-scene-card,
+  .ol-shell.is-modern-ui.is-scene-tournament_create .ol-scene-card,
+  .ol-shell.is-modern-ui.is-scene-friend_hub .ol-scene-card,
+  .ol-shell.is-modern-ui.is-scene-friend_room .ol-scene-card {
+    width: min(940px, 100%) !important;
+    min-height: calc(100% - 4px) !important;
+    padding: 10px 14px !important;
+    gap: 8px !important;
+  }
+  .ol-shell.is-modern-ui .ol-scene-hero {
+    padding: 7px 12px !important;
+    margin-bottom: 0 !important;
+    border-left-width: 5px !important;
+    border-bottom-width: 2px !important;
+  }
+  .ol-shell.is-modern-ui.is-scene-tournament .mp-empty-box,
+  .ol-shell.is-modern-ui.is-scene-friend_hub .ol-sub-box .mp-empty-box {
+    min-height: 110px !important;
+    padding: 14px 12px !important;
+    font-size: 12px !important;
+  }
+  .ol-shell.is-modern-ui .ol-sub-box {
+    padding: 9px 11px !important;
+  }
+  .ol-shell.is-modern-ui .ol-sub-box h4 {
+    margin-bottom: 6px !important;
+    padding-bottom: 4px !important;
+    font-size: 12.5px !important;
+  }
+}
 .ol-shell.is-modern-ui .ol-scene-heading {
   color: #182742;
 }
@@ -22112,7 +22281,7 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   font-weight: 900;
 }
 
-/* Right Modern UI Panel (Home ↔ Ranked Slide!) */
+/* Right Modern UI Panel (Home ↔ Ranked Staggered Cascade!) */
 .ol-mui-panel {
   width: 100%;
   max-width: 560px;
@@ -22120,11 +22289,87 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  animation: olMuiSlice 190ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-@keyframes olMuiSlice {
+@keyframes olMuiHeadIn {
   from { opacity: 0; transform: translateX(22px); }
-  to { opacity: 1; transform: translateX(0); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes olMuiCardCascade {
+  from { opacity: 0; transform: skewX(-10deg) translateX(52px); }
+  to   { opacity: 1; transform: skewX(-10deg) translateX(0); }
+}
+@keyframes olMuiCardCascadeSel {
+  from { opacity: 0; transform: skewX(-10deg) translateX(48px); }
+  to   { opacity: 1; transform: skewX(-10deg) translateX(-6px); }
+}
+@keyframes olMuiCtaRise {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.ol-home-stage.is-entering .ol-mui-rp-head {
+  animation: olMuiHeadIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ol-home-stage.is-entering .ol-mui-card {
+  animation: olMuiCardCascade 270ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ol-home-stage.is-entering .ol-mui-card.is-selected {
+  animation-name: olMuiCardCascadeSel;
+}
+.ol-home-stage.is-entering .ol-mui-card:nth-child(1) { animation-delay: 40ms; }
+.ol-home-stage.is-entering .ol-mui-card:nth-child(2) { animation-delay: 105ms; }
+.ol-home-stage.is-entering .ol-mui-card:nth-child(3) { animation-delay: 170ms; }
+.ol-home-stage.is-entering .ol-mui-cta-row {
+  animation: olMuiCtaRise 240ms cubic-bezier(0.16, 1, 0.3, 1) 225ms both;
+}
+
+/* Smooth Scene Card Entrance for Profile, Friend Match, Tournament, Rules, Friends, etc. */
+@keyframes olBackdropIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes olSceneCardPop {
+  from { opacity: 0; transform: translateY(22px) scale(0.972); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes olSubLeftIn {
+  from { opacity: 0; transform: translateX(-14px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes olSubRightIn {
+  from { opacity: 0; transform: translateX(16px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes olSubUpIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.ol-shell.is-modern-ui .ol-scene-scroll.is-entering {
+  animation: olBackdropIn 200ms ease-out both;
+}
+.ol-shell.is-modern-ui .ol-scene-scroll.is-entering > .ol-scene-card {
+  animation: olSceneCardPop 270ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ol-shell.is-modern-ui .ol-scene-scroll.is-entering .mui-pm-left {
+  animation: olSubLeftIn 250ms cubic-bezier(0.16, 1, 0.3, 1) 60ms both;
+}
+.ol-shell.is-modern-ui .ol-scene-scroll.is-entering .mui-pm-right {
+  animation: olSubRightIn 260ms cubic-bezier(0.16, 1, 0.3, 1) 95ms both;
+}
+.ol-shell.is-modern-ui .ol-scene-scroll.is-entering .ol-scene-hero {
+  animation: olSubUpIn 220ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
+}
+.ol-shell.is-modern-ui .ol-scene-scroll.is-entering .ol-two-col > .ol-sub-box:nth-child(1),
+.ol-shell.is-modern-ui .ol-scene-scroll.is-entering .os-list {
+  animation: olSubUpIn 240ms cubic-bezier(0.16, 1, 0.3, 1) 90ms both;
+}
+.ol-shell.is-modern-ui .ol-scene-scroll.is-entering .ol-two-col > .ol-sub-box:nth-child(2) {
+  animation: olSubUpIn 240ms cubic-bezier(0.16, 1, 0.3, 1) 145ms both;
+}
+.ol-mui-modal-overlay .mui-modal,
+#mp-tier-ladder-modal .mui-modal,
+.fp-modal.mui-modal,
+.oms-modal.is-modern-ui {
+  animation: olSceneCardPop 230ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .ol-mui-rp-head {
   display: flex;
@@ -23844,4 +24089,767 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   .mp-lobby.is-modern-ui #lobby-start-btn {
     transform: skewX(-6deg);
   }
+}
+
+/* ============================================================================
+   7. ARCHITECTURAL MODERN UI OVERHAUL:
+      PROFILE (CHAMFERED ID PASS / OPEN LEDGER STATS / CYAN CHART),
+      RULES & TIER LADDER, ALL ONLINE SUB-SCENES, LARGE SETTLEMENT + FINAL STANDINGS,
+      PAIPU SETTLEMENT CHIP & INLINE SVG CHROME ICONS
+   ============================================================================ */
+
+/* Inline SVG chrome icon alignment */
+.mp-ui-ico {
+  display: inline-block;
+  vertical-align: -2px;
+  flex-shrink: 0;
+}
+
+/* 7A. Profile Left Sidebar — Break out of plain rounded rectangles! */
+.ol-shell.is-modern-ui .mui-profile-card {
+  border-radius: 5px;
+  border: 0;
+}
+.mui-pm-user-card {
+  border-radius: 0 !important;
+  border: 1.5px solid #d4e3f3;
+  border-left: 5px solid #128afa;
+  background: linear-gradient(108deg, #ffffff 0%, #f4f9ff 100%);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+  box-shadow: 0 3px 0 rgba(24, 39, 66, 0.08);
+}
+.mui-pm-avatar {
+  border-radius: 3px !important;
+  border: 2px solid #128afa;
+}
+.mui-pm-bio-box {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 5px 4px 10px 11px !important;
+  border-left: 3.5px solid #38bdf8 !important;
+  border-bottom: 1.5px solid #dce8f6 !important;
+}
+.mui-pm-bio-edit {
+  border-radius: 2px;
+  transform: skewX(-10deg);
+  padding: 2px 9px;
+}
+.mui-pm-bio-input {
+  border-radius: 3px;
+}
+/* Friend Code ID Ticket Pass (Non-rectangular architectural badge!) */
+.mui-pm-friend-code {
+  position: relative;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  border: 1.5px solid #bfd4ec !important;
+  background: linear-gradient(105deg, #ffffff 0%, #f3f9ff 100%) !important;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  box-shadow: 0 3px 0 rgba(24, 39, 66, 0.14);
+  overflow: hidden;
+  transition: transform 110ms ease, border-color 110ms ease;
+}
+.mui-pm-friend-code:hover {
+  transform: translateY(-1px);
+  border-color: #128afa !important;
+}
+.mui-fc-spine {
+  width: 28px;
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.08) 0 5px, transparent 5px 10px),
+    linear-gradient(180deg, #182742 0%, #0b63c5 100%);
+  color: #ffe249;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+.mui-fc-mid {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 6px 7px 10px;
+}
+.mui-fc-val {
+  font-variant-numeric: tabular-nums;
+}
+.mui-fc-copy {
+  margin-right: 10px;
+  border-radius: 3px !important;
+  transform: skewX(-12deg);
+  padding: 4px 11px !important;
+  background: linear-gradient(180deg, #ffe249 0%, #f2be1a 100%) !important;
+  box-shadow: 0 2px 0 #b58506;
+  flex-shrink: 0;
+}
+.mui-fc-copy > span {
+  display: inline-block;
+  transform: skewX(12deg);
+}
+
+/* 7B. Profile Right Panel — Angled Rank Banner, Underline Mode Tabs, Open Ledger Stats, Open Cyan Chart */
+.mui-pm-rank-strip {
+  border-radius: 0 !important;
+  border: 1.5px solid #cde2fa;
+  border-left: 6px solid #128afa;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  padding: 11px 22px 11px 15px !important;
+}
+.mui-pm-rank-bar {
+  width: min(210px, 100%);
+  height: 5px;
+  margin-top: 5px;
+  background: #d8e7f7;
+  overflow: hidden;
+}
+.mui-pm-rank-bar > span {
+  display: block;
+  height: 100%;
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.28) 0 4px, transparent 4px 8px),
+    linear-gradient(90deg, #128afa, #38bdf8);
+}
+.oms-panel.is-modern-ui {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: #182742;
+}
+.mui-pm-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-bottom: 2px solid #e1ebf7;
+  padding-bottom: 2px;
+  margin-bottom: 12px;
+}
+.mui-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+}
+.mui-mode-tab {
+  position: relative;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 6px 2px 9px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  color: #6b819e;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.mui-mode-tab small {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.72;
+}
+.mui-mode-tab:hover {
+  color: #182742;
+}
+.mui-mode-tab.is-active {
+  color: #0b63c5;
+}
+.mui-mode-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  bottom: -2px;
+  height: 3px;
+  background: #128afa;
+}
+.mui-pm-filters-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 5px;
+}
+.mui-len-pills,
+.mui-sub-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mui-len-chip,
+.mui-sub-chip {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #5f7494;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 3px;
+  transform: skewX(-10deg);
+  cursor: pointer;
+  transition: all 110ms ease;
+}
+.mui-len-chip > span,
+.mui-sub-chip > span {
+  display: inline-block;
+  transform: skewX(10deg);
+}
+.mui-len-chip:hover,
+.mui-sub-chip:hover {
+  color: #182742;
+  background: #edf5fe;
+}
+.mui-len-chip.is-active {
+  background: #182742;
+  color: #ffffff;
+  box-shadow: 0 2px 0 rgba(18, 138, 250, 0.3);
+}
+.mui-sub-toggle {
+  padding-left: 8px;
+  border-left: 1.5px solid #d4e3f3;
+}
+.mui-sub-chip.is-active {
+  background: #128afa;
+  color: #ffffff;
+}
+
+/* Open Ledger 3-Column Stat Grid (NO plain rounded rectangles!) */
+.mui-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px 14px;
+  margin-bottom: 12px;
+}
+.mui-stat-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 8px 11px;
+  border-radius: 0;
+  background: linear-gradient(90deg, rgba(240, 246, 253, 0.82) 0%, rgba(248, 251, 255, 0.38) 100%);
+  border-left: 3px solid #cbd9ea;
+  border-bottom: 1px solid #e1ebf7;
+  font-size: 13px;
+}
+.mui-stat-row.is-blue { border-left-color: #128afa; }
+.mui-stat-row.is-teal { border-left-color: #12b89d; }
+.mui-stat-row.is-coral { border-left-color: #f05252; }
+.mui-stat-row span {
+  color: #5f7494;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.mui-stat-row b {
+  font-size: 16px;
+  font-weight: 900;
+  color: #182742;
+  font-variant-numeric: tabular-nums;
+}
+.mui-stat-row b.is-blue { color: #0b63c5; }
+.mui-stat-row b.is-teal { color: #0b8a74; }
+.mui-stat-row b.is-coral { color: #dc2626; }
+.mui-stat-row b.is-muted { color: #64748b; }
+.mui-stat-empty {
+  padding: 22px 16px;
+  text-align: center;
+  border-left: 4px solid #128afa;
+  background: #f4f9ff;
+  color: #5f7494;
+  font-size: 13.5px;
+  margin-bottom: 12px;
+}
+
+/* Open Cyan Rating Line Chart (No clunky dark card or corner brackets) */
+.mui-chart-area {
+  border-top: 1.5px solid #dce8f6;
+  padding-top: 11px;
+  margin-top: 4px;
+}
+.mui-chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.mui-chart-head strong {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #182742;
+}
+.mui-chart-meta {
+  font-size: 12px;
+  color: #5f7494;
+  font-variant-numeric: tabular-nums;
+}
+.mui-chart-meta b {
+  color: #182742;
+}
+.mui-chart-meta em {
+  font-style: normal;
+  font-weight: 800;
+}
+.mui-chart-meta em.is-pos { color: #0b8a74; }
+.mui-chart-meta em.is-neg { color: #dc2626; }
+.mui-chart-empty {
+  padding: 14px 12px;
+  font-size: 12.5px;
+  color: #6b819e;
+  background: #f6faff;
+  border-left: 3px solid #bfd6ef;
+}
+.oms-rc-svg.is-modern {
+  width: 100%;
+  max-height: 122px;
+  display: block;
+}
+.oms-rc-svg.is-modern .oms-rc-grid {
+  stroke: #dce8f6;
+  stroke-width: 1;
+}
+.oms-rc-svg.is-modern .oms-rc-axis {
+  fill: #6b819e;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+.oms-rc-line.is-modern {
+  fill: none;
+  stroke: #128afa;
+  stroke-width: 2.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.oms-rc-svg.is-modern .oms-rc-halo {
+  fill: rgba(18, 138, 250, 0.22);
+}
+
+/* Bright Modern Yaku Leader List inside Profile & Stats Modal */
+.oms-panel.is-modern-ui .oms-banner-head {
+  border-bottom: 2px solid #243859;
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+}
+.oms-panel.is-modern-ui .oms-banner-title { color: #182742; }
+.oms-panel.is-modern-ui .oms-banner-sub { color: #5f7494; }
+.oms-panel.is-modern-ui .oms-mini-btn {
+  background: #f1f6fc;
+  border: 1px solid #cbd9ea;
+  border-radius: 3px;
+  transform: skewX(-8deg);
+  color: #182742;
+}
+.oms-panel.is-modern-ui .oms-mini-btn.is-active {
+  background: #182742;
+  border-color: #182742;
+  color: #ffffff;
+}
+.oms-panel.is-modern-ui .oms-yaku-row {
+  color: #182742;
+  border-bottom: 1px solid #edf3fa;
+}
+.oms-panel.is-modern-ui .oms-yr-zh { color: #6b819e; }
+.oms-panel.is-modern-ui .oms-yr-line { border-bottom-color: #d4e3f3; }
+.oms-panel.is-modern-ui .oms-yr-cnt { color: #0b63c5; }
+
+/* 7C. Rules, Tier Ladder Modal & ALL Online Sub-Scenes — Architectural Non-Rounded Geometry */
+.ol-shell.is-modern-ui .ol-scene-card {
+  border-radius: 5px;
+  border-top: 3px solid #128afa;
+}
+.ol-shell.is-modern-ui .ol-scene-title-row {
+  position: relative;
+  padding-bottom: 9px;
+  margin-bottom: 14px;
+  border-bottom: 2.5px solid #243859;
+}
+.ol-shell.is-modern-ui .ol-scene-title-row::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -2.5px;
+  width: 96px;
+  height: 2.5px;
+  background: #128afa;
+}
+.ol-shell.is-modern-ui .ol-rules-scene {
+  width: min(1020px, 100%);
+  padding: 0 !important;
+  border-top: 0;
+  overflow: hidden;
+}
+.ol-rules-head {
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.ol-rules-head-sub {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: rgba(219, 238, 255, 0.88);
+}
+.ol-mui-start-btn.is-compact-cta {
+  flex: 0 0 auto;
+  max-width: none;
+  padding: 8px 18px;
+  font-size: 13.5px;
+  box-shadow: 0 3px 0 #b58506;
+}
+.ol-rules-body {
+  padding: 18px 24px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ol-shell.is-modern-ui .ol-rule-card {
+  border-radius: 0 !important;
+  background: linear-gradient(90deg, rgba(244, 249, 255, 0.72) 0%, rgba(255, 255, 255, 0.4) 100%) !important;
+  border: 0 !important;
+  border-left: 4px solid #128afa !important;
+  padding: 10px 14px 12px 16px !important;
+  color: #182742;
+}
+.ol-shell.is-modern-ui .ol-rule-card h4 {
+  color: #182742;
+  padding-bottom: 6px;
+  margin-bottom: 10px;
+  border-bottom: 1.5px solid #d4e3f3;
+  font-weight: 900;
+}
+.ol-shell.is-modern-ui .ol-formula-box {
+  border-radius: 0 !important;
+  background: #eaf3fe !important;
+  border: 0 !important;
+  border-left: 5px solid #182742 !important;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  color: #182742;
+}
+.ol-shell.is-modern-ui .ol-formula-box code {
+  color: #0b63c5;
+  font-weight: 800;
+}
+.ol-shell.is-modern-ui .ol-rule-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.ol-shell.is-modern-ui .ol-rule-table th {
+  background: #182742;
+  color: #ffffff;
+  font-weight: 800;
+}
+.ol-shell.is-modern-ui .ol-rule-table td {
+  border-bottom: 1px solid #d8e5f4;
+  color: #182742;
+}
+.ol-shell.is-modern-ui .ol-rule-table tr.is-highlight td {
+  background: #eaf4ff;
+}
+
+/* Chamfered Tier Ladder Tiles & Modern Tier/Friend/Stats Modals */
+#mp-tier-ladder-modal .mp-tier-ladder-modal,
+.fp-modal.mui-modal,
+.oms-modal.is-modern-ui {
+  --bg: #eef5fd;
+  --bg-elev: #ffffff;
+  --bg-panel: #f1f6fc;
+  --border: #d4e3f3;
+  --text: #182742;
+  --text-sub: #5f7494;
+  --accent: #128afa;
+  background: #ffffff !important;
+  color: #182742 !important;
+  border: 2px solid #ffffff !important;
+  border-radius: 5px !important;
+  padding: 0 !important;
+  box-shadow: 0 10px 0 rgba(24, 39, 66, 0.16), 0 28px 66px rgba(15, 30, 58, 0.36) !important;
+  font-family: 'Noto Serif KR', 'Gowun Batang', 'Malgun Gothic', serif;
+}
+#mp-tier-ladder-modal .mp-modal-body,
+.fp-modal.mui-modal .mp-modal-body,
+.oms-modal.is-modern-ui .oms-modal-body {
+  padding: 16px 22px;
+  color: #182742;
+}
+#mp-tier-ladder-modal .mp-modal-foot {
+  padding: 0 22px 16px;
+}
+.ol-tier-row-card {
+  border-radius: 0 !important;
+  background: #f5faff !important;
+  border: 1px solid #d4e3f3 !important;
+  border-left: 5px solid #128afa !important;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+  color: #182742 !important;
+}
+.ol-tier-row-card.is-mine {
+  background: linear-gradient(100deg, #182742 0%, #16529c 64%, #128afa 100%) !important;
+  border-color: #38bdf8 !important;
+  border-left: 6px solid #ffe249 !important;
+  color: #ffffff !important;
+}
+.ol-tier-row-card.is-mine .otrc-meta,
+.ol-tier-row-card.is-mine .otrc-meta small,
+.ol-tier-row-card.is-mine .otrc-meta b {
+  color: #dbeeff !important;
+}
+
+/* Friends, Ranking, Paipu, Spectate, Friend Room — Architectural Non-Rounded Rows */
+.ol-shell.is-modern-ui .of-row,
+.ol-shell.is-modern-ui .olb-row,
+.ol-shell.is-modern-ui .os-card,
+.ol-shell.is-modern-ui .ol-sub-box,
+.ol-shell.is-modern-ui .ofr-seat-card {
+  border-radius: 2px !important;
+  background: #f7fbff;
+  border: 1px solid #d4e3f3;
+  border-left: 4px solid #128afa;
+  color: #182742;
+}
+.ol-shell.is-modern-ui .ol-sub-box {
+  border-left-width: 5px;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+}
+.ol-shell.is-modern-ui .mp-friend-code-chip {
+  border-radius: 2px !important;
+  transform: skewX(-10deg);
+  background: #182742 !important;
+  color: #ffe249 !important;
+  border: 0 !important;
+  border-left: 4px solid #128afa !important;
+  padding: 4px 12px;
+}
+.ol-shell.is-modern-ui .mp-friend-code-chip > * {
+  transform: skewX(10deg);
+}
+
+/* 7D. Spacious Settlement Modal + Large Flush Hand Tiles + Dedicated Final Standings Modal */
+.settle-overlay .settle-modal {
+  width: min(880px, 94vw);
+  max-width: 880px;
+}
+.settle-modal .settle-tiles {
+  gap: 0 !important;
+}
+.settle-modal .settle-tiles > .mj-tile.ml + .mj-tile.ml {
+  margin-left: -1px !important;
+}
+.settle-modal .settle-win-slot {
+  margin-left: 9px;
+}
+@media (min-width: 901px) and (min-height: 561px) {
+  .settle-modal .settle-hand-row {
+    padding: 13px 16px;
+    justify-content: center;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .settle-modal .settle-hand-row .mj-tile.ml {
+    width: 40px !important;
+    height: 55px !important;
+  }
+  .settle-modal .settle-hand-row .mj-tile.ml.is-side {
+    width: 55px !important;
+    height: 40px !important;
+  }
+  .settle-modal .settle-hand-row .mj-tile.ml.is-side img {
+    width: 40px !important;
+    height: 55px !important;
+  }
+  .settle-modal .settle-hand-row .mj-tile.fl {
+    width: 34px !important;
+    height: 47px !important;
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .settle-modal > .settle-hand-row {
+    --st-tw: clamp(22px, 3.5vw, 31px) !important;
+    --st-th: clamp(30px, 4.8vw, 42px) !important;
+  }
+}
+
+/* Dedicated Match-End Final Standings Modal (4 / 2 / 1 / 0 MP) */
+.settle-modal .settle-head-sub {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #ffe249;
+  background: rgba(255, 226, 73, 0.14);
+  border: 1px solid rgba(255, 226, 73, 0.42);
+  padding: 2px 10px;
+  border-radius: 3px;
+  transform: skewX(-10deg);
+}
+.settle-final-hero {
+  position: relative;
+  margin: 0 22px 14px;
+  padding: 14px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  color: #ffffff;
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.06) 0 9px, transparent 9px 18px),
+    linear-gradient(108deg, #182742 0%, #16529c 58%, #128afa 100%);
+  border-left: 8px solid #ffe249;
+  box-shadow: 0 5px 0 #0d1c34;
+  transform: skewX(-8deg);
+}
+.settle-final-hero > * {
+  transform: skewX(8deg);
+}
+.sfh-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sfh-tag {
+  padding: 3px 10px;
+  background: #ffe249;
+  color: #182742;
+  font-size: 12px;
+  font-weight: 900;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+.sfh-winner {
+  font-size: 22px;
+  font-weight: 900;
+}
+.sfh-right {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.sfh-mp {
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffe249;
+  padding: 2px 9px;
+  border: 1.5px solid rgba(255, 226, 73, 0.72);
+  background: rgba(24, 39, 66, 0.45);
+}
+.sfh-score {
+  font-size: 26px;
+  font-weight: 900;
+  color: #ffe249;
+  font-variant-numeric: tabular-nums;
+}
+.ss-mp-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+  width: auto;
+  min-width: 64px;
+  padding: 3px 12px;
+  font-size: 12.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  transform: skewX(-10deg);
+  background: #e6effa;
+  color: #182742;
+  border-left: 3.5px solid #64748b;
+}
+.ss-mp-badge.pos {
+  background: #dff8f0;
+  color: #066353;
+  border-left-color: #12b89d;
+}
+.ss-mp-badge.neg {
+  background: #feecec;
+  color: #b91c1c;
+  border-left-color: #ef4444;
+}
+.settle-score-row.is-rank-1 .ss-mp-badge {
+  background: #ffe249;
+  color: #182742;
+  border-left-color: #b58506;
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .settle-overlay .settle-modal.is-final-standings {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+  }
+  .settle-modal.is-final-standings .settle-final-hero {
+    margin: 0 !important;
+    padding: 8px 14px !important;
+  }
+  .settle-modal.is-final-standings .sfh-winner { font-size: 16px; }
+  .settle-modal.is-final-standings .sfh-score { font-size: 19px; }
+  .settle-modal.is-final-standings > .settle-scores {
+    flex: 1 1 auto;
+    margin: 0 !important;
+    justify-content: center;
+  }
+  .settle-modal.is-final-standings > .settle-foot {
+    margin-top: auto !important;
+  }
+}
+
+/* Paipu Review Clickable End Chip -> Opens Settlement Modal */
+.rv-end-chip.is-clickable {
+  appearance: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: inherit;
+  transition: transform 110ms ease, filter 110ms ease;
+}
+.rv-end-chip.is-clickable:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+.rv-end-open-tag {
+  margin-left: 4px;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: #ffe249;
+  color: #182742;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+/* Mobile Landscape 667x375 Compact Profile Stats Fit */
+@media (max-width: 920px) and (max-height: 480px) {
+  .mui-pm-mode-row {
+    margin-bottom: 6px;
+  }
+  .mui-mode-tab {
+    font-size: 11px;
+    padding: 3px 1px 5px;
+  }
+  .mui-len-chip,
+  .mui-sub-chip {
+    font-size: 10px;
+    padding: 2px 7px;
+  }
+  .mui-stat-grid {
+    gap: 4px 8px;
+    margin-bottom: 6px;
+  }
+  .mui-stat-row {
+    padding: 4px 6px 4px 8px;
+    font-size: 10.5px;
+  }
+  .mui-stat-row b {
+    font-size: 12px;
+  }
+  .mui-chart-area {
+    padding-top: 6px;
+  }
+  .mui-chart-head strong { font-size: 11px; }
+  .mui-chart-meta { font-size: 10px; }
+  .oms-rc-svg.is-modern { max-height: 68px; }
+  .mui-fc-spine { width: 22px; font-size: 9px; }
+  .mui-fc-mid { padding: 4px 5px 4px 7px; }
+  .mui-fc-val { font-size: 11px; }
+  .mui-fc-copy { padding: 2px 7px !important; font-size: 9.5px; margin-right: 6px; }
 }
