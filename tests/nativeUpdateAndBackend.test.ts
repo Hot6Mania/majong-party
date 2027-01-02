@@ -77,7 +77,7 @@ describe('clean per-tab SPA URL routing (paipu-review style)', () => {
     expect(resolveRouteFromPath('/models/')).toEqual({ tab: 'models', isExplicitPath: true });
     expect(resolveRouteFromPath('/history')).toEqual({ tab: 'history', isExplicitPath: true });
     expect(resolveRouteFromPath('/yaku')).toEqual({ tab: 'play', openYakuModal: true, isExplicitPath: true });
-    expect(resolveRouteFromPath('/studio')).toEqual({ tab: 'play', openStudioModal: true, isExplicitPath: true });
+    expect(resolveRouteFromPath('/studio')).toEqual({ tab: 'studio', isExplicitPath: true });
     expect(resolveRouteFromPath('/paipu/1700000000')).toEqual({
       tab: 'paipu',
       matchId: '1700000000',
@@ -88,6 +88,7 @@ describe('clean per-tab SPA URL routing (paipu-review style)', () => {
 
   it('builds canonical tab paths cleanly', () => {
     expect(pathForRoute('play')).toBe('/play');
+    expect(pathForRoute('studio')).toBe('/studio');
     expect(pathForRoute('models')).toBe('/models');
     expect(pathForRoute('history')).toBe('/history');
     expect(pathForRoute('paipu', '12345')).toBe('/paipu/12345');

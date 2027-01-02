@@ -49,6 +49,7 @@ import {
   type ScenarioStudioSeed,
   createRandomFullTableSeed,
   listInstalledNeuralModels,
+  synthesizeStudioRoundEvents,
 } from './scenarioStudioModal.ts';
 
 function esc(s: unknown): string {
@@ -269,7 +270,7 @@ function buildDecisionCtx(st: EditorState): AiDecisionContext {
     lastDiscardedTile: null,
     phase: 'turn',
     legalActions,
-    roundEvents: st.roundEvents,
+    roundEvents: st.roundEvents.length > 0 ? st.roundEvents : synthesizeStudioRoundEvents(st),
   };
 }
 
@@ -326,7 +327,7 @@ export function openFullTableEditorModal(options: {
   root.className = 'mp-editor-fullscreen';
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
-  root.setAttribute('aria-label', '입체 나니키루 국면 제작기');
+  root.setAttribute('aria-label', '전체 화면 국면 편집기');
 
   const invalidateEval = () => {
     evalResults = [];
@@ -1013,8 +1014,8 @@ export function openFullTableEditorModal(options: {
     root.innerHTML = `
       <header class="fte-topbar">
         <div class="fte-tb-left">
-          ${options.onSwitchToFlat ? `<button type="button" class="mp-btn mp-btn-sm" id="fte-to-flat">← 평면으로</button>` : ''}
-          <strong class="fte-title">입체 나니키루</strong>
+          ${options.onSwitchToFlat ? `<button type="button" class="mp-btn mp-btn-sm" id="fte-to-flat">← 돌아가기</button>` : ''}
+          <strong class="fte-title">국면 편집 (전체 화면)</strong>
           <button type="button" class="fte-pill is-clickable" id="fte-round-pill" title="클릭하면 장풍·국·순목·남은 패를 변경해요">
             ${WIND_CHARS[state.roundWind]}${state.roundNumber}국 · ${WIND_NAMES_KO[state.viewerSeat]}가 · ${state.turnNumber}순 · 남은 ${state.wallRemaining}장 ✎
           </button>
@@ -1070,7 +1071,7 @@ export function openFullTableEditorModal(options: {
           </div>
         </div>
 
-        <aside class="fte-side-col" aria-label="입체 나니키루 편집 패널">
+        <aside class="fte-side-col" aria-label="국면 편집 패널">
           <div class="fte-dock-tabs is-2col" role="tablist">
             <button type="button" class="fte-dock-tab ${dockTab === 'place' ? 'is-active' : ''}" data-fte-tab="place">패 팔레트 · 배치</button>
             <button type="button" class="fte-dock-tab ${dockTab === 'ai' ? 'is-active' : ''}" data-fte-tab="ai">AI 분석 · 텐파이</button>

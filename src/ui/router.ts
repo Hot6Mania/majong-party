@@ -3,7 +3,7 @@
  * (matching paipu-review's per-tab `/play`, `/models`, `/history`, `/paipu`, `/yaku` URL convention).
  */
 
-export type AppRouteTab = 'play' | 'online' | 'models' | 'arena' | 'history' | 'paipu' | 'settings';
+export type AppRouteTab = 'play' | 'online' | 'models' | 'arena' | 'studio' | 'history' | 'paipu' | 'settings';
 
 export interface ParsedAppRoute {
   tab: AppRouteTab;
@@ -12,26 +12,26 @@ export interface ParsedAppRoute {
   onlineRoomCode?: string;
   onlinePaipuId?: string;
   openYakuModal?: boolean;
-  openStudioModal?: boolean;
   isExplicitPath: boolean;
 }
 
-export const ROUTE_TITLES: Record<AppRouteTab | 'yaku' | 'studio', string> = {
+export const ROUTE_TITLES: Record<AppRouteTab | 'yaku', string> = {
   play: 'AI 대국 · 작연',
   online: '작연 · 국표마작 온라인 대전',
   models: '모델 보관함 · 작연',
   arena: 'AI 실측 벤치마크 · 작연',
+  studio: '국면 분석 · 작연',
   history: '대국 기록 · 작연',
   paipu: '패보 복기 · 작연',
   settings: '설정 · 작연',
   yaku: '역 도감 · 작연',
-  studio: '국면 스튜디오 · 작연',
 };
 
 export function pathForRoute(tab: AppRouteTab, matchId?: string): string {
   if (tab === 'online') return '/online';
   if (tab === 'models') return '/models';
   if (tab === 'arena') return '/arena';
+  if (tab === 'studio') return '/studio';
   if (tab === 'history') return '/history';
   if (tab === 'settings') return '/settings';
   if (tab === 'paipu') {
@@ -50,7 +50,7 @@ export function resolveRouteFromPath(pathname: string, search = ''): ParsedAppRo
   if (!norm || norm === '/index.html') {
     try {
       const urlTab = new URLSearchParams(search).get('tab');
-      if (urlTab === 'models' || urlTab === 'arena' || urlTab === 'history' || urlTab === 'play' || urlTab === 'online') {
+      if (urlTab === 'models' || urlTab === 'arena' || urlTab === 'studio' || urlTab === 'history' || urlTab === 'play' || urlTab === 'online') {
         return { tab: urlTab, isExplicitPath: true };
       }
     } catch {
@@ -74,7 +74,7 @@ export function resolveRouteFromPath(pathname: string, search = ''): ParsedAppRo
   if (norm === '/history') return { tab: 'history', isExplicitPath: true };
   if (norm === '/settings' || norm === '/account') return { tab: 'settings', isExplicitPath: true };
   if (norm === '/yaku') return { tab: 'play', openYakuModal: true, isExplicitPath: true };
-  if (norm === '/studio') return { tab: 'play', openStudioModal: true, isExplicitPath: true };
+  if (norm === '/studio') return { tab: 'studio', isExplicitPath: true };
   if (norm === '/paipu' || norm === '/viewer') {
     return { tab: 'paipu', isExplicitPath: true };
   }
@@ -118,7 +118,7 @@ export function syncBrowserUrl(targetPath: string, mode: 'push' | 'replace' = 'p
   }
 }
 
-export function syncDocumentTitle(key: AppRouteTab | 'yaku' | 'studio'): void {
+export function syncDocumentTitle(key: AppRouteTab | 'yaku'): void {
   if (typeof document === 'undefined') return;
   document.title = ROUTE_TITLES[key] || ROUTE_TITLES.play;
 }

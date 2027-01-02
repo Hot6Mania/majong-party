@@ -82,7 +82,10 @@ import { OnlineLobbyController } from './onlineLobbyView.ts';
 import { openOnlineReportModal } from './onlineSocialModals.ts';
 import { PaipuViewerController } from './paipuViewerView.ts';
 import { initPwaPullToRefresh } from './pullToRefresh.ts';
-import { openScenarioStudioModal } from './scenarioStudioModal.ts';
+import {
+  type ScenarioStudioMountHandle,
+  mountScenarioStudioPage,
+} from './scenarioStudioModal.ts';
 import { renderSettingsView, setActiveSettingsSubTab } from './settingsView.ts';
 import { McrTableViewController } from './tableView.ts';
 import { openYakuGuideModal } from './yakuGuideModal.ts';
@@ -110,6 +113,7 @@ export class MahjongPartyApp {
   private activeTableCtrl: McrTableViewController | null = null;
   private activePaipuCtrl: PaipuViewerController | null = null;
   private activeOnlineLobbyCtrl: OnlineLobbyController | null = null;
+  private activeStudioHandle: ScenarioStudioMountHandle | null = null;
   private pendingOnlineRoomCode?: string;
   private activePayload: StartMatchPayload | null = null;
   private activeMatchRecordId: string | null = null;
@@ -192,7 +196,7 @@ export class MahjongPartyApp {
     this.pendingOnlineRoomCode = initRoute.onlineRoomCode;
 
     // Auto-resume an in-progress match ONLY when landing on `/` or `/play`
-    if (initRoute.tab === 'play' && !initRoute.openYakuModal && !initRoute.openStudioModal) {
+    if (initRoute.tab === 'play' && !initRoute.openYakuModal) {
       const savedCp = loadActiveMatchCheckpoint();
       if (savedCp?.inTable) {
         this.restoreFromCheckpoint(savedCp, false);
@@ -202,16 +206,12 @@ export class MahjongPartyApp {
     syncBrowserUrl(
       initRoute.openYakuModal
         ? '/yaku'
-        : initRoute.openStudioModal
-          ? '/studio'
-          : initRoute.shareId
-            ? `/share/${encodeURIComponent(initRoute.shareId)}`
-            : pathForRoute(initRoute.tab === 'paipu' ? 'paipu' : this.activeTab, initRoute.matchId),
+        : initRoute.shareId
+          ? `/share/${encodeURIComponent(initRoute.shareId)}`
+          : pathForRoute(initRoute.tab === 'paipu' ? 'paipu' : this.activeTab, initRoute.matchId),
       'replace',
     );
-    syncDocumentTitle(
-      initRoute.openYakuModal ? 'yaku' : initRoute.openStudioModal ? 'studio' : this.activeTab,
-    );
+    syncDocumentTitle(initRoute.openYakuModal ? 'yaku' : this.activeTab);
     if (this.activeTab === 'online') {
       setPreferredScreenOrientation('landscape');
     }
@@ -243,7 +243,7 @@ export class MahjongPartyApp {
     this.renderShell();
     void this.renderActiveTab();
 
-    // Handle direct deep-link to `/share/<shareId>`, `/paipu/<matchId>`, `/online/paipu/<id>`, `/yaku`, or `/studio`
+    // Handle direct deep-link to `/share/<shareId>`, `/paipu/<matchId>`, `/online/paipu/<id>`, or `/yaku`
     if (initRoute.shareId) {
       void this.openSharedPaipuFromDeepLink(initRoute.shareId);
     } else if (initRoute.tab === 'paipu') {
@@ -252,25 +252,7 @@ export class MahjongPartyApp {
       void this.openOnlinePaipuById(initRoute.onlinePaipuId);
     } else if (initRoute.openYakuModal) {
       this.openYakuModalWithRoute('replace');
-    } else if (initRoute.openStudioModal) {
-      this.openStudioModalWithRoute('replace');
     }
-  }
-
-  private openStudioModalWithRoute(mode: 'push' | 'replace' = 'push'): void {
-    const returnPath = pathForRoute(this.activeTab, this.viewedPaipuRecord?.id);
-    const returnTab = this.activeTab;
-    syncBrowserUrl('/studio', mode);
-    syncDocumentTitle('studio');
-    openScenarioStudioModal({
-      aiProvider: this.aiPool,
-      onClose: () => {
-        if (window.location.pathname.replace(/\/+$/, '').toLowerCase() === '/studio') {
-          syncBrowserUrl(returnPath, 'replace');
-        }
-        syncDocumentTitle(returnTab);
-      },
-    });
   }
 
   private openYakuModalWithRoute(mode: 'push' | 'replace' = 'push'): void {
@@ -394,10 +376,6 @@ export class MahjongPartyApp {
     document.getElementById('mp-studio-modal')?.remove();
     if (route.openYakuModal) {
       this.openYakuModalWithRoute('replace');
-      return;
-    }
-    if (route.openStudioModal) {
-      this.openStudioModalWithRoute('replace');
       return;
     }
     if (route.shareId) {
@@ -580,9 +558,9 @@ export class MahjongPartyApp {
                 <span class="mp-nav-lbl-full">대국 기록</span>
                 <span class="mp-nav-lbl-short">기록</span>
               </button>
-              <button class="mp-nav-btn" id="nav-studio-btn" title="국면 생성">
+              <button class="mp-nav-btn ${this.activeTab === 'studio' ? 'is-active' : ''}" data-tab="studio" title="국면 분석 · 손패 및 4인 국면 AI 분석">
                 <span class="mp-nav-ico">${SVG_NAV_STUDIO}</span>
-                <span class="mp-nav-lbl-full">국면 생성</span>
+                <span class="mp-nav-lbl-full">국면 분석</span>
                 <span class="mp-nav-lbl-short">국면</span>
               </button>
               <button class="mp-nav-btn" id="nav-yaku-btn" title="역 도감">
@@ -654,9 +632,6 @@ export class MahjongPartyApp {
     this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => {
       b.addEventListener('click', () => this.switchTab(b.dataset.tab as AppTab));
     });
-    this.root.querySelector('#nav-studio-btn')?.addEventListener('click', () => {
-      this.openStudioModalWithRoute('push');
-    });
     this.root.querySelector('#nav-yaku-btn')?.addEventListener('click', () => {
       this.openYakuModalWithRoute('push');
     });
@@ -706,6 +681,10 @@ export class MahjongPartyApp {
     if (resolvedTab !== 'paipu' && this.activePaipuCtrl) {
       this.activePaipuCtrl.dispose();
       this.activePaipuCtrl = null;
+    }
+    if (resolvedTab !== 'studio' && this.activeStudioHandle) {
+      this.activeStudioHandle.dispose();
+      this.activeStudioHandle = null;
     }
     const mode = opts?.historyMode ?? 'push';
     if (mode !== 'none') {
@@ -1050,6 +1029,14 @@ export class MahjongPartyApp {
       await renderArenaView(main, {
         onGoPlay: () => this.switchTab('play'),
         onGoModels: () => this.switchTab('models'),
+      });
+      return;
+    }
+
+    if (this.activeTab === 'studio') {
+      this.activeStudioHandle?.dispose();
+      this.activeStudioHandle = mountScenarioStudioPage(main, {
+        aiProvider: this.aiPool,
       });
       return;
     }

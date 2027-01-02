@@ -355,9 +355,51 @@ function computePublicVisibleCounts(st: StudioState): number[] {
   return vis;
 }
 
+export function synthesizeStudioRoundEvents(st: Pick<
+  ScenarioStudioSeed,
+  'viewerSeat' | 'drawnTile' | 'flowers' | 'rivers' | 'melds'
+>): BotzoneStepEvent[] {
+  const events: BotzoneStepEvent[] = [];
+  let seq = 1;
+  for (let s = 0; s < 4; s++) {
+    for (const fl of st.flowers[s]) {
+      events.push({ seq: seq++, type: 'flower', seat: s, tile: fl });
+    }
+  }
+  const maxRiver = Math.max(
+    st.rivers[0].length,
+    st.rivers[1].length,
+    st.rivers[2].length,
+    st.rivers[3].length,
+  );
+  for (let turn = 0; turn < maxRiver; turn++) {
+    for (let s = 0; s < 4; s++) {
+      const rv = st.rivers[s][turn];
+      if (!rv) continue;
+      events.push({ seq: seq++, type: 'draw', seat: s });
+      events.push({ seq: seq++, type: 'play', seat: s, tile: rv.tile });
+    }
+  }
+  for (let s = 0; s < 4; s++) {
+    for (const m of st.melds[s]) {
+      events.push({
+        seq: seq++,
+        type: m.type,
+        seat: s,
+        tile: m.calledTile ?? m.tiles[0],
+        midTile: m.type === 'chi' ? m.tiles[1] : undefined,
+      });
+    }
+  }
+  events.push({ seq: seq++, type: 'draw', seat: st.viewerSeat, tile: st.drawnTile ?? undefined });
+  return events;
+}
+
 function buildStudioDecisionContext(st: StudioState): AiDecisionContext {
   const uniqueTiles = Array.from(new Set(st.hand.filter((t) => t >= 0 && t < 34)));
   const legalActions: McrLegalAction[] = uniqueTiles.map((tile) => ({ type: 'discard', tile }));
+  const roundEvents =
+    st.roundEvents.length > 0 ? st.roundEvents : synthesizeStudioRoundEvents(st);
   return {
     seat: st.viewerSeat,
     roundWind: st.roundWind,
@@ -372,7 +414,7 @@ function buildStudioDecisionContext(st: StudioState): AiDecisionContext {
     lastDiscardedTile: null,
     phase: 'turn',
     legalActions,
-    roundEvents: st.roundEvents,
+    roundEvents,
   };
 }
 
@@ -422,20 +464,34 @@ export async function listInstalledNeuralModels(): Promise<NeuralModelOption[]> 
   return out;
 }
 
-export function openScenarioStudioModal(options: {
+export interface ScenarioStudioMountHandle {
+  dispose: () => void;
+}
+
+function mountScenarioStudioInternal(options: {
   aiProvider: McrAiDecisionProvider;
   seed?: ScenarioStudioSeed;
+  container?: HTMLElement;
   onClose?: () => void;
-}): void {
-  document.getElementById('mp-studio-modal')?.remove();
+}): ScenarioStudioMountHandle {
+  const isPage = Boolean(options.container);
+  if (!isPage) {
+    document.getElementById('mp-studio-modal')?.remove();
+  }
 
   const initialSeed: StudioState = cloneStudioState({
     ...(options.seed ?? createBlankStudioSeed()),
     roundEvents: options.seed?.roundEvents ?? [],
   });
 
+  const hasFullTableData =
+    initialSeed.rivers.some((r, idx) => idx !== initialSeed.viewerSeat && r.length > 0) ||
+    initialSeed.melds.some((m, idx) => idx !== initialSeed.viewerSeat && m.length > 0) ||
+    initialSeed.flowers.some((f) => f.length > 0);
+
   let state: StudioState = cloneStudioState(initialSeed);
-  let mode: 'edit' | 'table3d' | 'playthrough' = 'edit';
+  let workspace: 'hand' | 'table' = hasFullTableData ? 'table' : 'hand';
+  let actionMode: 'edit' | 'playthrough' = 'edit';
   let addMode: 'hand' | 'river' | 'chi' | 'pon' | 'ankan' = 'hand';
   let editSeatIdx: number = state.viewerSeat;
   let riverTsumogiri = false;
@@ -449,6 +505,7 @@ export function openScenarioStudioModal(options: {
   let evalResults: ModelEvalEntry[] = [];
   let evaluating = false;
   let evalStatus = '';
+  let disposed = false;
 
   const disposePreviewRenderers = () => {
     cleanup2dScaler?.();
@@ -459,20 +516,31 @@ export function openScenarioStudioModal(options: {
     renderer3d = null;
   };
 
-  const overlay = document.createElement('div');
-  overlay.id = 'mp-studio-modal';
-  overlay.className = 'mp-modal-overlay';
-  overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-label', '국면 편집 · 이어치기 · 나니키루 스튜디오');
+  let overlay: HTMLElement;
+  if (isPage) {
+    overlay = options.container!;
+  } else {
+    const modalOverlay = document.createElement('div');
+    modalOverlay.id = 'mp-studio-modal';
+    modalOverlay.className = 'mp-modal-overlay';
+    modalOverlay.setAttribute('role', 'dialog');
+    modalOverlay.setAttribute('aria-modal', 'true');
+    modalOverlay.setAttribute('aria-label', '국면 스튜디오 · 손패 편집 · 국면 편집 · 이어치기');
+    overlay = modalOverlay;
+  }
 
   const close = () => {
+    if (disposed) return;
+    disposed = true;
     disposePreviewRenderers();
-    overlay.remove();
-    options.onClose?.();
+    if (!isPage) {
+      overlay.remove();
+      options.onClose?.();
+    }
   };
 
   const invalidateEval = () => {
+    state.roundEvents = [];
     evalResults = [];
     evalStatus = '';
   };
@@ -533,24 +601,46 @@ export function openScenarioStudioModal(options: {
     const isTsumogiri = state.drawnTile !== null && handIdx === state.hand.length - 1;
     state.rivers[state.viewerSeat].push({ tile: discarded, tsumogiri: isTsumogiri });
     state.turnNumber += 1;
-    state.wallRemaining = Math.max(0, state.wallRemaining - 4);
 
-    // Draw a random remaining tile from unseen tiles
+    // Build legal remaining unseen tile pool (strict 4-of-a-kind conservation)
     const used = computeUsedCounts({ ...state, hand: nextHand });
     const pool: number[] = [];
     for (let t = 0; t < 34; t++) {
       const rem = Math.max(0, 4 - used[t]);
       for (let k = 0; k < rem; k++) pool.push(t);
     }
+    const takeRandomFromPool = (): number | null => {
+      if (pool.length === 0) return null;
+      const pick = Math.floor(Math.random() * pool.length);
+      const tile = pool[pick];
+      pool.splice(pick, 1);
+      return tile;
+    };
+
+    // In 4-seat table mode (`국면 편집`), also advance the other 3 seats' rivers by 1 discard each
+    let drawnCount = 0;
+    if (workspace === 'table') {
+      for (let offset = 1; offset <= 3; offset++) {
+        const oppSeat = (state.viewerSeat + offset) % 4;
+        if (state.rivers[oppSeat].length >= 24) continue;
+        const oppTile = takeRandomFromPool();
+        if (oppTile === null) break;
+        state.rivers[oppSeat].push({ tile: oppTile, tsumogiri: Math.random() < 0.45 });
+        drawnCount += 1;
+      }
+    }
+
     const sorted = sortTileIds(nextHand);
-    if (pool.length > 0) {
-      const drawn = pool[Math.floor(Math.random() * pool.length)];
+    const drawn = takeRandomFromPool();
+    if (drawn !== null) {
       state.hand = [...sorted, drawn];
       state.drawnTile = drawn;
+      drawnCount += 1;
     } else {
       state.hand = sorted;
       state.drawnTile = null;
     }
+    state.wallRemaining = Math.max(0, state.wallRemaining - (workspace === 'table' ? Math.max(1, drawnCount) : 4));
     invalidateEval();
     render();
   };
@@ -847,7 +937,7 @@ export function openScenarioStudioModal(options: {
             ? `<span class="rv-hand-prob-col ${isBest ? 'is-best' : ''}"><span class="rv-hp-pct">${Math.round(prob * 100)}%</span><span class="rv-hp-bar" style="height:${barH}px"></span></span>`
             : `<span class="rv-hand-prob-col is-empty"></span>`;
         return `
-          <button type="button" class="st-hand-tile-btn ${isDrawnGap ? 'is-drawn-gap' : ''} ${isBest ? 'is-ai-best' : ''}" data-st-hand-idx="${idx}" title="${mode === 'playthrough' ? `${tileNameKo(tid)} 버리고 다음 순 진행` : `${tileNameKo(tid)} 제거`}">
+          <button type="button" class="st-hand-tile-btn ${isDrawnGap ? 'is-drawn-gap' : ''} ${isBest ? 'is-ai-best' : ''}" data-st-hand-idx="${idx}" title="${actionMode === 'playthrough' ? `${tileNameKo(tid)} 버리고 다음 순 진행` : `${tileNameKo(tid)} 제거`}">
             ${barHtml}
             ${renderTileSvg(tid, 'hd')}
           </button>
@@ -872,7 +962,8 @@ export function openScenarioStudioModal(options: {
       .join('');
 
     // 4-row MCR tile palette (만 / 통 / 삭 / 자패)
-    const isTableMode = mode === 'table3d';
+    const isTableMode = workspace === 'table';
+    const isPlaythrough = actionMode === 'playthrough';
     const targetSeat = isTableMode ? editSeatIdx : state.viewerSeat;
     const targetMelds = state.melds[targetSeat] ?? [];
     const targetIsSelf = targetSeat === state.viewerSeat;
@@ -961,13 +1052,14 @@ export function openScenarioStudioModal(options: {
         <div class="st-full-table-wrap">
           <div class="st-ft-board-col">
             <div class="st-ft-board-head">
-              <b>실시간 4인 입체 탁자 미리보기</b>
-              <div style="display:flex;gap:6px;align-items:center">
+              <b>실시간 4인 탁자 미리보기</b>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                 <div class="mp-seg-group">
                   <button type="button" class="mp-seg-btn ${tablePreviewKind === '2d' ? 'is-active' : ''}" data-st-tview="2d">2D 탁자</button>
                   <button type="button" class="mp-seg-btn ${tablePreviewKind === '3d' ? 'is-active' : ''}" data-st-tview="3d">3D 입체</button>
                 </div>
-                <button type="button" class="mp-btn mp-btn-sm" id="st-rand-table-btn">랜덤 입체 국면</button>
+                <button type="button" class="mp-btn mp-btn-sm" id="st-open-fulltable-btn" title="전체 화면 국면 편집기 열기">전체 화면 편집 ↗</button>
+                <button type="button" class="mp-btn mp-btn-sm" id="st-rand-table-btn">랜덤 국면</button>
               </div>
             </div>
             <div class="st-ft-stage pr-play-stage ${tablePreviewKind === '3d' ? 'is-3d is-tilt-3d' : 'is-2d'}" id="st-ft-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
@@ -1034,24 +1126,66 @@ export function openScenarioStudioModal(options: {
       `
         : '';
 
-    overlay.innerHTML = `
-      <div class="mp-modal mp-studio-dialog ${isTableMode ? 'is-full-table' : ''}">
+    const totalTableDiscards =
+      state.rivers[0].length + state.rivers[1].length + state.rivers[2].length + state.rivers[3].length;
+    const totalTableMelds =
+      state.melds[0].length + state.melds[1].length + state.melds[2].length + state.melds[3].length;
+    const aiContextTag = isTableMode
+      ? `4인 국면 컨텍스트 반영 · 버림패 ${totalTableDiscards}장 · 후로 ${totalTableMelds}개`
+      : `손패 컨텍스트 반영 · ${WIND_NAMES_KO[state.roundWind]}장 ${WIND_NAMES_KO[state.viewerSeat]}가 · 남은 ${state.wallRemaining}장`;
+
+    const headerHtml = isPage
+      ? `
+        <div class="st-page-head">
+          <div class="st-page-head-copy">
+            <span class="st-page-kicker">MCR AI SCENARIO ANALYZER</span>
+            <h1>국면 분석</h1>
+            <p>손패 또는 4인 탁자 국면을 구성해 다중 딥러닝 AI 분석과 이어치기(What-If)를 진행합니다.</p>
+          </div>
+          <div class="st-page-head-actions">
+            ${
+              neuralModels.length > 0
+                ? `<button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="st-head-eval-all" ${evaluating ? 'disabled' : ''}>전체 AI 분석 (${neuralModels.length})</button>`
+                : ''
+            }
+            <button type="button" class="mp-btn mp-btn-sm" id="st-nanikiru-btn">${isTableMode ? '국면 이미지 PNG' : '손패 이미지 PNG'}</button>
+          </div>
+        </div>
+      `
+      : `
         <div class="mp-modal-head">
           <div>
-            <h3>국면 스튜디오 · 평면 · 입체 나니키루 · 이어치기</h3>
-            <p class="mp-sub" style="margin:3px 0 0">평면 손패 편집과 4인 입체 나니키루 국면 생성, What-If 이어치기, 다중 딥러닝 AI 비교를 한 곳에서 할 수 있어요.</p>
+            <h3>국면 분석 · 손패 편집 · 국면 편집 · 이어치기</h3>
+            <p class="mp-sub" style="margin:3px 0 0">손패 또는 4인 탁자 국면을 구성해 다중 딥러닝 AI 분석과 이어치기(What-If)를 진행합니다.</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
-            <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="st-nanikiru-btn">${isTableMode ? '입체 나니키루 PNG' : '나니키루 PNG'}</button>
+            ${
+              neuralModels.length > 0
+                ? `<button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="st-head-eval-all" ${evaluating ? 'disabled' : ''}>전체 AI 분석 (${neuralModels.length})</button>`
+                : ''
+            }
+            <button type="button" class="mp-btn mp-btn-sm" id="st-nanikiru-btn">${isTableMode ? '국면 이미지 PNG' : '손패 이미지 PNG'}</button>
             <button type="button" class="mp-btn mp-btn-sm" id="st-close-btn">닫기</button>
           </div>
         </div>
+      `;
+
+    if (disposed) return;
+
+    overlay.innerHTML = `
+      <div class="${isPage ? 'mp-studio-page' : 'mp-modal mp-studio-dialog'} ${isTableMode ? 'is-full-table' : ''}">
+        ${headerHtml}
 
         <div class="st-top-bar">
-          <div class="mp-seg-group">
-            <button type="button" class="mp-seg-btn ${mode === 'edit' ? 'is-active' : ''}" data-st-mode="edit">평면 나니키루</button>
-            <button type="button" class="mp-seg-btn" id="st-open-fulltable-btn" title="전용 전체 화면 창에서 4인 입체 나니키루 편집">입체 나니키루 (전용 창) ↗</button>
-            <button type="button" class="mp-seg-btn ${mode === 'playthrough' ? 'is-active' : ''}" data-st-mode="playthrough">이어치기 (What-If)</button>
+          <div class="st-mode-groups">
+            <div class="mp-seg-group" role="tablist" aria-label="작업 영역 선택">
+              <button type="button" class="mp-seg-btn ${workspace === 'hand' ? 'is-active' : ''}" data-st-ws="hand">손패 편집</button>
+              <button type="button" class="mp-seg-btn ${workspace === 'table' ? 'is-active' : ''}" data-st-ws="table">국면 편집</button>
+            </div>
+            <div class="mp-seg-group" role="tablist" aria-label="동작 모드 선택">
+              <button type="button" class="mp-seg-btn ${actionMode === 'edit' ? 'is-active' : ''}" data-st-act="edit">편집</button>
+              <button type="button" class="mp-seg-btn ${actionMode === 'playthrough' ? 'is-active' : ''}" data-st-act="playthrough">이어치기 (What-If)</button>
+            </div>
           </div>
 
           <div class="st-ctx-pills">
@@ -1068,7 +1202,7 @@ export function openScenarioStudioModal(options: {
             <label class="st-mini-sel">남은 패
               <input type="number" id="st-wall-rem" min="0" max="92" value="${state.wallRemaining}" />
             </label>
-            <button type="button" class="mp-btn mp-btn-sm" id="st-random-btn">${isTableMode ? '랜덤 입체' : '랜덤 14장'}</button>
+            <button type="button" class="mp-btn mp-btn-sm" id="st-random-btn">${isTableMode ? '랜덤 국면' : '랜덤 14장'}</button>
             <button type="button" class="mp-btn mp-btn-sm" id="st-reset-btn">초기 복원</button>
           </div>
         </div>
@@ -1079,8 +1213,10 @@ export function openScenarioStudioModal(options: {
           <div class="st-hand-meta">
             <span><b>${WIND_CHARS[state.roundWind]}${state.roundNumber}국 ${state.turnNumber}순</b> · 자풍 ${WIND_NAMES_KO[state.viewerSeat]}가 · 내 손패 <b>${state.hand.length}/${expected14}장</b></span>
             <span class="mp-sub">${
-              mode === 'playthrough'
-                ? '손패의 패를 클릭하면 타패하고 다음 순을 이어서 칩니다.'
+              isPlaythrough
+                ? isTableMode
+                  ? '손패를 클릭하면 타패 후 4인 탁자 버림패가 함께 진행되며 다음 패를 쯔모합니다.'
+                  : '손패를 클릭하면 타패하고 다음 순을 이어서 칩니다.'
                 : '손패를 클릭하면 제거되고, 아래 패 팔레트에서 클릭해 추가할 수 있어요.'
             }</span>
           </div>
@@ -1098,7 +1234,7 @@ export function openScenarioStudioModal(options: {
         </div>
 
         ${
-          mode === 'edit' || mode === 'table3d'
+          !isPlaythrough
             ? `
           <div class="st-palette-card">
             <div class="st-pal-head">
@@ -1128,16 +1264,21 @@ export function openScenarioStudioModal(options: {
             : `
           <div class="st-playthrough-bar">
             <button type="button" class="mp-btn mp-btn-sm" id="st-undo-btn" ${undoStack.length === 0 ? 'disabled' : ''}>◀ 한 수 되돌리기 (${undoStack.length})</button>
-            <span class="mp-sub">타패 시 남은 미공개 패산에서 무작위로 다음 패를 쯔모해 What-If 시뮬레이션을 이어갑니다.</span>
+            <span class="mp-sub">${
+              isTableMode
+                ? '입체 이어치기: 자가 타패 시 하가·대면·상가의 버림패와 남은 패가 함께 진행되며, 언제든 「편집」으로 전환해 4좌석을 직접 수정할 수 있습니다.'
+                : '평면 이어치기: 타패 시 남은 미공개 패산에서 무작위로 다음 패를 쯔모해 What-If 시뮬레이션을 이어갑니다.'
+            }</span>
           </div>
         `
         }
 
-        ${renderAssistSection(usedCounts)}
-
-        <div class="st-ai-card">
+        <div class="st-ai-card" id="st-ai-card">
           <div class="st-ai-head">
-            <b>딥러닝 AI 분석 · 모델별 비교</b>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <b>딥러닝 AI 국면 분석 · 모델별 비교</b>
+              <span class="st-meta-pill">${esc(aiContextTag)}</span>
+            </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               ${
                 neuralModels.length > 0
@@ -1155,6 +1296,8 @@ export function openScenarioStudioModal(options: {
           <div class="rv-prog-txt" id="st-eval-status">${esc(evalStatus)}</div>
           ${renderCompareSection()}
         </div>
+
+        ${renderAssistSection(usedCounts)}
       </div>
     `;
 
@@ -1194,33 +1337,55 @@ export function openScenarioStudioModal(options: {
     overlay.querySelector('#st-open-fulltable-btn')?.addEventListener('click', () => {
       const curSeed = cloneStudioState(state);
       disposePreviewRenderers();
-      overlay.remove();
-      openFullTableEditorModal({
-        aiProvider: options.aiProvider,
-        seed: curSeed,
-        onSwitchToFlat: (editedSeed) => {
-          openScenarioStudioModal({
-            aiProvider: options.aiProvider,
-            seed: editedSeed,
-            onClose: options.onClose,
-          });
-        },
-        onClose: options.onClose,
-      });
+      if (isPage) {
+        openFullTableEditorModal({
+          aiProvider: options.aiProvider,
+          seed: curSeed,
+          onSwitchToFlat: (editedSeed) => {
+            if (disposed) return;
+            state = cloneStudioState({ ...editedSeed, roundEvents: editedSeed.roundEvents ?? [] });
+            invalidateEval();
+            render();
+          },
+          onClose: () => {
+            if (!disposed) render();
+          },
+        });
+      } else {
+        overlay.remove();
+        openFullTableEditorModal({
+          aiProvider: options.aiProvider,
+          seed: curSeed,
+          onSwitchToFlat: (editedSeed) => {
+            openScenarioStudioModal({
+              aiProvider: options.aiProvider,
+              seed: editedSeed,
+              onClose: options.onClose,
+            });
+          },
+          onClose: options.onClose,
+        });
+      }
     });
 
     // Bind events
     overlay.querySelector('#st-close-btn')?.addEventListener('click', close);
-    overlay.querySelectorAll<HTMLButtonElement>('[data-st-mode]').forEach((b) => {
+    overlay.querySelectorAll<HTMLButtonElement>('[data-st-ws]').forEach((b) => {
       b.addEventListener('click', () => {
-        const nextMode = b.dataset.stMode as 'edit' | 'table3d' | 'playthrough';
-        mode = nextMode;
-        if (mode === 'table3d') {
+        const nextWs = b.dataset.stWs as 'hand' | 'table';
+        workspace = nextWs;
+        if (workspace === 'table') {
           editSeatIdx = state.viewerSeat;
           if (addMode === 'hand') addMode = 'river';
-        } else if (mode === 'edit' && addMode === 'river') {
+        } else if (addMode === 'river') {
           addMode = 'hand';
         }
+        render();
+      });
+    });
+    overlay.querySelectorAll<HTMLButtonElement>('[data-st-act]').forEach((b) => {
+      b.addEventListener('click', () => {
+        actionMode = b.dataset.stAct === 'playthrough' ? 'playthrough' : 'edit';
         render();
       });
     });
@@ -1338,7 +1503,7 @@ export function openScenarioStudioModal(options: {
     overlay.querySelector('#st-random-btn')?.addEventListener('click', () => {
       undoStack = [];
       const fresh =
-        mode === 'table3d'
+        workspace === 'table'
           ? createRandomFullTableSeed(state.roundWind, state.viewerSeat)
           : createBlankStudioSeed();
       fresh.roundWind = state.roundWind;
@@ -1380,7 +1545,7 @@ export function openScenarioStudioModal(options: {
       b.addEventListener('click', () => {
         const idx = Number(b.dataset.stHandIdx);
         if (Number.isNaN(idx)) return;
-        if (mode === 'playthrough') {
+        if (actionMode === 'playthrough') {
           handlePlaythroughDiscard(idx);
         } else {
           state.hand.splice(idx, 1);
@@ -1446,6 +1611,10 @@ export function openScenarioStudioModal(options: {
     });
 
     // AI evaluation controls
+    overlay.querySelector('#st-head-eval-all')?.addEventListener('click', () => {
+      overlay.querySelector('#st-ai-card')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      void runEvaluation(true);
+    });
     overlay.querySelector<HTMLSelectElement>('#st-model-sel')?.addEventListener('change', (e) => {
       activeModelId = (e.target as HTMLSelectElement).value;
       render();
@@ -1509,22 +1678,51 @@ export function openScenarioStudioModal(options: {
         models: modelsForImg,
       };
       const defaultLayout: McrNanikiruLayout =
-        mode === 'table3d' ? (tablePreviewKind === '3d' ? 'table3d' : 'table2d') : 'flat';
+        workspace === 'table' ? (tablePreviewKind === '3d' ? 'table3d' : 'table2d') : 'flat';
       openMcrNanikiruModal(snapForImg, undefined, defaultLayout);
     });
   };
 
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
-  });
-  document.body.appendChild(overlay);
+  if (!isPage) {
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) close();
+    });
+    document.body.appendChild(overlay);
+  }
   render();
 
   void listInstalledNeuralModels().then((list) => {
+    if (disposed) return;
     neuralModels = list;
     activeModelId = list[0]?.id ?? '';
     render();
   });
+
+  return {
+    dispose: close,
+  };
+}
+
+export function mountScenarioStudioPage(
+  container: HTMLElement,
+  options: {
+    aiProvider: McrAiDecisionProvider;
+    seed?: ScenarioStudioSeed;
+  },
+): ScenarioStudioMountHandle {
+  return mountScenarioStudioInternal({
+    aiProvider: options.aiProvider,
+    seed: options.seed,
+    container,
+  });
+}
+
+export function openScenarioStudioModal(options: {
+  aiProvider: McrAiDecisionProvider;
+  seed?: ScenarioStudioSeed;
+  onClose?: () => void;
+}): void {
+  mountScenarioStudioInternal(options);
 }
 
 export function getModelAccentColor(modelId: string): string {
