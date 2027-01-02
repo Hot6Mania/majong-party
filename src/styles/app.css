@@ -1,6 +1,7 @@
 :root {
   --bg: #0d1729;
   --bg-elev: #14223b;
+  --bg-card: #14223b;
   --bg-panel: #1a2c4a;
   --bg-hover: #21365a;
   --border: #2a4066;
@@ -17,6 +18,7 @@
 :root[data-theme='light'] {
   --bg: #edf4fc;
   --bg-elev: #ffffff;
+  --bg-card: #ffffff;
   --bg-panel: #f1f6fc;
   --bg-hover: #e5effb;
   --border: #d4e3f3;
@@ -7599,6 +7601,21 @@ body.is-in-table.is-mobile-browser {
 .mp-upd-dialog {
   max-width: 520px;
   width: min(94vw, 520px);
+  max-height: min(88dvh, 540px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+  padding: 15px 18px;
+}
+
+.mp-upd-dialog .mp-modal-head {
+  flex-shrink: 0;
+  margin-bottom: 6px;
+  align-items: center;
+}
+
+.mp-upd-dialog .mp-modal-head h3 {
+  font-size: 16.5px;
 }
 
 .mp-upd-ver-pill {
@@ -7614,11 +7631,12 @@ body.is-in-table.is-mobile-browser {
 }
 
 .mp-upd-subrow {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 8px 0 12px;
+  margin: 0 0 10px;
 }
 
 .mp-upd-priority-hint {
@@ -7629,12 +7647,16 @@ body.is-in-table.is-mobile-browser {
 }
 
 .mp-upd-changelog {
+  flex: 1 1 auto;
+  min-height: 48px;
+  max-height: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 260px;
   overflow-y: auto;
-  margin-bottom: 14px;
+  overscroll-behavior: contain;
+  margin-bottom: 10px;
+  padding-right: 2px;
 }
 
 .mp-upd-ver-card {
@@ -7707,10 +7729,11 @@ body.is-in-table.is-mobile-browser {
 }
 
 .mp-upd-prog {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .mp-upd-track,
@@ -7718,7 +7741,7 @@ body.is-in-table.is-mobile-browser {
   width: 100%;
   height: 6px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.22);
+  background: rgba(148, 163, 184, 0.28);
   overflow: hidden;
 }
 
@@ -7726,14 +7749,36 @@ body.is-in-table.is-mobile-browser {
 .mp-bg-upd-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #3b82f6, #6366f1);
+  background: linear-gradient(90deg, #38bdf8, #12b89d);
   transition: width 0.18s ease;
 }
 
 .mp-upd-actions {
+  flex-shrink: 0;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-height: 460px) {
+  .mp-upd-dialog {
+    max-height: calc(100dvh - 16px);
+    padding: 10px 14px;
+  }
+  .mp-upd-dialog .mp-modal-head {
+    margin-bottom: 4px;
+  }
+  .mp-upd-subrow {
+    margin-bottom: 6px;
+  }
+  .mp-upd-changelog {
+    margin-bottom: 8px;
+  }
+  .mp-upd-actions {
+    padding-top: 8px;
+  }
 }
 
 .mp-bg-upd-banner {
@@ -7744,10 +7789,12 @@ body.is-in-table.is-mobile-browser {
   z-index: 9500;
   width: min(92vw, 440px);
   padding: 10px 14px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--bg-card) 94%, #0f172a);
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+  border-radius: 12px;
+  background: rgba(15, 25, 44, 0.96);
+  color: #f8fafc;
+  border: 1.5px solid #38bdf8;
+  border-left: 5px solid #ffe249;
+  box-shadow: 0 12px 30px rgba(8, 15, 30, 0.44);
   backdrop-filter: blur(12px);
 }
 
@@ -7760,13 +7807,25 @@ body.is-in-table.is-mobile-browser {
 
 .mp-bg-upd-text {
   font-size: 12.5px;
-  font-weight: 700;
-  color: var(--text);
+  font-weight: 800;
+  color: #f8fafc;
   flex: 1 1 auto;
 }
 
+.mp-bg-upd-banner .mp-btn {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #f8fafc;
+}
+
+.mp-bg-upd-banner .mp-btn.mp-btn-primary {
+  background: linear-gradient(135deg, #0ea5e9, #128afa);
+  border-color: transparent;
+  color: #ffffff;
+}
+
 .mp-bg-upd-text.is-err {
-  color: #f87171;
+  color: #fca5a5;
 }
 
 /* Random 3-Opponent Filter Bar (Toss-style compact tier toggles) */
