@@ -246,9 +246,9 @@ export async function renderArenaView(
 
   const getDuelPresets = (): Array<{ label: string; a: string; b: string }> =>
     [
-      { label: '최강전 · HZL-RLV6 vs KDens3', a: 'hzl-rlv6-m250', b: 'kdens3-master' },
+      { label: '선두 대조 · HZL-RLV6 vs KDens3', a: 'hzl-rlv6-m250', b: 'kdens3-master' },
       { label: '증류 vs 앙상블 · KD10 vs KDens3', a: 'kd10-s8', b: 'kdens3-master' },
-      { label: '3강 맞대결 · HZL-RLV6 vs KD10', a: 'hzl-rlv6-m250', b: 'kd10-s8' },
+      { label: '상위권 대조 · HZL-RLV6 vs KD10', a: 'hzl-rlv6-m250', b: 'kd10-s8' },
       { label: '공방 대결 · KDens-Fold vs HZL-RLV6', a: 'kdens3-fold', b: 'hzl-rlv6-m250' },
       { label: '원조 Bot(Easy) · Zashiki vs KDens3', a: 'arthals-resnet20', b: 'kdens3-master' },
       { label: '원조 Bot(Easy) · Zashiki vs Aug-BC', a: 'arthals-resnet20', b: 'aug-bc-s0' },
@@ -834,7 +834,7 @@ export async function renderArenaView(
         badge: '혼합 탁 Elo · 1:3 강세',
         headline: 'HZL-RLV6 — SE-FiLM ResNet + 공간 어텐션 RL 모델',
         summary: `화료율 ${((byId('hzl-rlv6-m250').p?.winRate ?? 0) * 100).toFixed(1)}%, 방총률 ${((byId('hzl-rlv6-m250').p?.dealInRate ?? 0) * 100).toFixed(1)}%, 1:3 평균 ${fmtSigned(byId('hzl-rlv6-m250').h2h, 2)}점을 기록했습니다.`,
-        tradeoff: '93.4 MB 대형 모델이라 PC 환경에 적합하며, 5강 전용 탁 성적은 10만국 추가 검증 예정입니다.',
+        tradeoff: '93.4 MB 대형 모델이라 PC 환경에 적합하며, 상위 5종 전용 탁 성적은 10만국 추가 검증 예정입니다.',
       },
       {
         id: 'kdens3-fold',
@@ -897,7 +897,7 @@ export async function renderArenaView(
       },
       {
         q: '데이터의 통계적 한계와 향후 10만국 추가 검증 계획은 어떻게 되나요?',
-        a: '모든 수치는 동일 144장 패산을 4좌석 순환 대국하는 복식 마작 AI 시뮬레이션 결과입니다. 현재 9종 10,656국 리그와 상위 5강 6,880국 결승전 실측을 공개하고 있으며, 최상위 5강 간 미세 격차와 탁 구성 차이를 좁히기 위한 10만국 추가 검증이 예정되어 있습니다.',
+        a: '모든 수치는 동일 144장 패산을 4좌석 순환 대국하는 복식 마작 AI 시뮬레이션 결과입니다. 현재 전체 9종 10,656국 통합 평가와 상위 5종 6,880국 집중 평가를 공개하고 있으며, 상위 5종 간 미세 격차와 탁 구성 차이를 좁히기 위한 10만국 추가 검증이 예정되어 있습니다.',
       },
     ];
 
@@ -931,11 +931,11 @@ export async function renderArenaView(
       ? `
         <div class="ar-dataset-switch" role="tablist" aria-label="벤치마크 데이터셋 선택">
           <button type="button" role="tab" aria-selected="${!isFinals}" class="ar-ds-btn ${!isFinals ? 'is-active' : ''}" data-dataset="league">
-            <span class="ar-ds-title">전체 ${leagueData.standings.length}종 리그</span>
+            <span class="ar-ds-title">전체 ${leagueData.standings.length}종 통합 평가</span>
             <span class="ar-ds-meta">${leagueData.totalRounds.toLocaleString()}국 · 전체 서열</span>
           </button>
           <button type="button" role="tab" aria-selected="${isFinals}" class="ar-ds-btn ${isFinals ? 'is-active' : ''}" data-dataset="finals">
-            <span class="ar-ds-title">상위 ${finalsData.standings.length}강 결승전</span>
+            <span class="ar-ds-title">상위 ${finalsData.standings.length}종 집중 평가</span>
             <span class="ar-ds-meta">${finalsData.totalRounds.toLocaleString()}국 · 10만국 추가 검증 예정</span>
           </button>
         </div>
@@ -949,17 +949,17 @@ export async function renderArenaView(
           <div class="ar-hero-body">
             ${datasetSwitchHtml}
             <div class="ar-hero-kicker">
-              <span class="ar-live-pill">${isFinals ? '상위 5강 결승전' : '실측 벤치마크'} · ${formatIsoDateKo(data.generatedAt)}</span>
-              <span class="ar-run-tag">상위 5강 10만국 추가 검증 예정</span>
+              <span class="ar-live-pill">${isFinals ? '상위 5종 집중 평가' : '실측 벤치마크'} · ${formatIsoDateKo(data.generatedAt)}</span>
+              <span class="ar-run-tag">상위 5종 10만국 추가 검증 예정</span>
             </div>
             <h1>${
               isFinals
-                ? `상위 ${data.standings.length}강 결승전 실측 리포트 · ${data.totalRounds.toLocaleString()}국`
+                ? `상위 ${data.standings.length}종 집중 평가 리포트 · ${data.totalRounds.toLocaleString()}국`
                 : `작연 ${data.standings.length}종 국표마작 AI 실측 리포트`
             }</h1>
             <p class="ar-hero-lead">
               동일한 144장 패산을 4좌석 순환 대국하는 <strong>${data.totalRounds.toLocaleString()}국 복식 마작</strong> 실측 데이터입니다.
-              95% 신뢰구간과 1:3 상성, 기풍 지표를 함께 공개하며, 최상위 5강 간 정밀 격차 확인을 위한 <strong>10만국 추가 검증</strong>이 예정되어 있습니다.
+              95% 신뢰구간과 1:3 상성, 기풍 지표를 함께 공개하며, 상위 5종 간 정밀 격차 확인을 위한 <strong>10만국 추가 검증</strong>이 예정되어 있습니다.
             </p>
             <div class="ar-hero-stats">
               <div class="ar-stat-tick">
