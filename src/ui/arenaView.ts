@@ -106,6 +106,12 @@ export interface ArenaViewCallbacks {
   onGoModels: () => void;
 }
 
+export interface ArenaViewOptions {
+  initialDataset?: 'finals' | 'league';
+  embedded?: boolean;
+  initialSection?: 'standings' | 'style' | 'h2h' | 'duel';
+}
+
 type SortKey = 'mp' | 'pts' | 'elo' | 'h2h';
 type ScatterMode = 'offense_defense' | 'fan_meld' | 'speed_mp';
 type MatrixMode = 'dir_1v3' | 'pure_edge' | 'direct_ron';
@@ -203,6 +209,7 @@ export async function loadFinalsArenaSummary(): Promise<ArenaSummaryJson | null>
 export async function renderArenaView(
   container: HTMLElement,
   callbacks: ArenaViewCallbacks,
+  options?: ArenaViewOptions,
 ): Promise<void> {
   container.innerHTML = `<div class="mp-loading">실측 AI 아레나 벤치마크 데이터를 불러오고 있어요…</div>`;
 
@@ -215,7 +222,7 @@ export async function renderArenaView(
     ]);
   } catch (err) {
     container.innerHTML = `
-      <div class="ar-page">
+      <div class="ar-page${options?.embedded ? ' is-embedded' : ''}">
         <div class="ar-empty-card">
           <h3>실측 벤치마크 데이터를 불러오지 못했어요</h3>
           <p>${esc(err instanceof Error ? err.message : String(err))}</p>
@@ -225,8 +232,9 @@ export async function renderArenaView(
     return;
   }
 
-  let activeDataset: 'league' | 'finals' = finalsData ? 'finals' : 'league';
-  let data: ArenaSummaryJson = finalsData ?? leagueData;
+  const preferFinals = options?.initialDataset !== 'league';
+  let activeDataset: 'league' | 'finals' = preferFinals && finalsData ? 'finals' : 'league';
+  let data: ArenaSummaryJson = activeDataset === 'finals' && finalsData ? finalsData : leagueData;
   let standingsById = new Map(data.standings.map((s) => [s.modelId, s]));
   let h2hAvgById = new Map(data.standings.map((s) => [s.modelId, computeH2hAvg(data, s.modelId)]));
 
@@ -807,6 +815,13 @@ export async function renderArenaView(
       p: data.styleProfiles[id],
       h2h: h2hAvgById.get(id) ?? 0,
     });
+    const isFinalsMode = activeDataset === 'finals';
+    const hzl = byId('hzl-rlv6-m250');
+    const kd3 = byId('kdens3-master');
+    const kd10 = byId('kd10-s8');
+    const kdf = byId('kdens3-fold');
+    const zsk = byId('arthals-resnet20');
+    const mars = byId('mars-transformer-bc');
 
     const cards: Array<{
       id: string;
@@ -817,44 +832,46 @@ export async function renderArenaView(
     }> = [
       {
         id: 'hzl-rlv6-m250',
-        badge: '10만국 종합 1위 · 1:3 전승',
+        badge: isFinalsMode
+          ? '10만국 종합 1위 · 1:3 전승'
+          : `Elo ${Math.round(hzl.s?.elo ?? 0)} · 1:3 ${fmtSigned(hzl.h2h, 2)}`,
         headline: 'HZL-RLV6 — SE-FiLM ResNet + 공간 어텐션 RL 모델',
-        summary: `일장전 ${(byId('hzl-rlv6-m250').s?.fullMatchAvgMp.mean ?? 0).toFixed(2)} MP, 화료율 ${((byId('hzl-rlv6-m250').p?.winRate ?? 0) * 100).toFixed(1)}%, 1:3 평균 ${fmtSigned(byId('hzl-rlv6-m250').h2h, 2)}점으로 종합 1위와 1:3 전승을 기록했습니다.`,
-        tradeoff: '93.4 MB 대형 모델이며 수당 약 35ms가 걸려 PC 환경에서 가장 쾌적합니다.',
+        summary: `일장전 ${(hzl.s?.fullMatchAvgMp.mean ?? 0).toFixed(2)} MP, 화료율 ${((hzl.p?.winRate ?? 0) * 100).toFixed(1)}%, 1:3 평균 ${fmtSigned(hzl.h2h, 2)}점을 기록한 최상위 공격·돌파형 모델입니다.`,
+        tradeoff: `93.4 MB 대형 모델이며 수당 약 ${(hzl.p?.avgInferMs ?? 35).toFixed(0)}ms가 걸려 PC 환경에서 가장 쾌적합니다.`,
       },
       {
         id: 'kdens3-master',
-        badge: 'Elo 1525 1위 · 최저 4위율',
+        badge: `Elo ${Math.round(kd3.s?.elo ?? 0)} · 4위율 ${Math.round((kd3.s?.fullMatchRankRates[3] ?? 0) * 100)}% 최저`,
         headline: 'KDens3 — 순위 방어력이 높은 안정형 3모델 앙상블',
-        summary: `일장전 평균 ${(byId('kdens3-master').s?.fullMatchAvgMp.mean ?? 0).toFixed(2)} MP, 4위율 ${Math.round((byId('kdens3-master').s?.fullMatchRankRates[3] ?? 0) * 100)}%로 기복이 가장 적고 평균 역점도 가장 높습니다.`,
-        tradeoff: '3개 모델을 함께 추론하므로 용량 79.5 MB와 수당 약 33ms가 필요합니다.',
+        summary: `일장전 평균 ${(kd3.s?.fullMatchAvgMp.mean ?? 0).toFixed(2)} MP, 4위율 ${Math.round((kd3.s?.fullMatchRankRates[3] ?? 0) * 100)}%로 기복이 가장 적고 평균 역점(${(kd3.p?.avgPureFanOnWin ?? 0).toFixed(1)}점)도 안정적입니다.`,
+        tradeoff: `3개 모델을 함께 추론하므로 용량 79.5 MB와 수당 약 ${(kd3.p?.avgInferMs ?? 33).toFixed(0)}ms가 필요합니다.`,
       },
       {
         id: 'kd10-s8',
-        badge: '기본 코치 · 12.6ms 최속',
+        badge: `기본 코치 · ${(kd10.p?.avgInferMs ?? 12.6).toFixed(1)}ms 고속`,
         headline: 'KD10 — 10교사 압축 증류 단일 모델',
-        summary: `국당 ${fmtSigned(byId('kd10-s8').s?.netPtsPerRound.mean ?? 0, 2)}점, 일장전 ${(byId('kd10-s8').s?.fullMatchAvgMp.mean ?? 0).toFixed(2)} MP를 28.7 MB 단일 모델로 ${(byId('kd10-s8').p?.avgInferMs ?? 0).toFixed(1)}ms에 처리합니다.`,
+        summary: `국당 ${fmtSigned(kd10.s?.netPtsPerRound.mean ?? 0, 2)}점, 일장전 ${(kd10.s?.fullMatchAvgMp.mean ?? 0).toFixed(2)} MP를 28.7 MB 단일 모델로 ${(kd10.p?.avgInferMs ?? 0).toFixed(1)}ms에 처리합니다.`,
         tradeoff: '속도와 기력 균형이 좋아 실시간 코칭, 기본 복기, 모바일 대국에 가장 적합합니다.',
       },
       {
         id: 'kdens3-fold',
-        badge: '최저 방총 17.1% · 추가 0 MB',
+        badge: `방총률 ${((kdf.p?.dealInRate ?? 0) * 100).toFixed(1)}% · 추가 0 MB`,
         headline: 'KDens-Fold — 10순 이후 현물 하차 수비형',
-        summary: `방총률 ${((byId('kdens3-fold').p?.dealInRate ?? 0) * 100).toFixed(1)}%로 상위 5종 중 가장 낮으며 후반 위협 시 안전패 위주로 방총을 억제합니다.`,
+        summary: `방총률 ${((kdf.p?.dealInRate ?? 0) * 100).toFixed(1)}%로 방총 억제에 특화돼 있으며 후반 위협 시 안전패 위주로 손실을 줄입니다.`,
         tradeoff: 'KDens3 설치 시 추가 용량 없이 바로 실행되며, 후반 하차 타이밍 연습에 유용합니다.',
       },
       {
         id: 'arthals-resnet20',
-        badge: '원조 Bot(Easy) · 15.5ms 고속',
+        badge: `원조 Bot(Easy) · ${(zsk.p?.avgInferMs ?? 15.5).toFixed(1)}ms 고속`,
         headline: 'Zashiki — 60채널 보드맵 + 117차원 샹텐 벡터',
-        summary: `1:3 평균 ${fmtSigned(byId('arthals-resnet20').h2h, 2)}점, 방총률 ${((byId('arthals-resnet20').p?.dealInRate ?? 0) * 100).toFixed(1)}%를 기록한 패 효율 중심 모델입니다.`,
-        tradeoff: 'ResFused 계열과 다른 아키텍처로 수당 15.5ms에 동작해 교차 복기 참고 가치가 큽니다.',
+        summary: `1:3 평균 ${fmtSigned(zsk.h2h, 2)}점, 방총률 ${((zsk.p?.dealInRate ?? 0) * 100).toFixed(1)}%를 기록한 패 효율 중심 모델입니다.`,
+        tradeoff: `ResFused 계열과 다른 아키텍처로 수당 ${(zsk.p?.avgInferMs ?? 15.5).toFixed(1)}ms에 동작해 교차 복기 참고 가치가 큽니다.`,
       },
       {
         id: 'mars-transformer-bc',
         badge: '9.8 MB 경량 · 7-헤드 보조 지표',
         headline: 'Mars-BC — 기대 점수와 8점 달성률 동시 산출',
-        summary: `9.8 MB 경량 Transformer로 24점 이상 비중 ${((byId('mars-transformer-bc').p?.highFan24Rate ?? 0) * 100).toFixed(1)}%와 7개 보조 지표를 함께 출력합니다.`,
+        summary: `9.8 MB 경량 Transformer로 24점 이상 비중 ${((mars.p?.highFan24Rate ?? 0) * 100).toFixed(1)}%와 7개 보조 지표를 함께 출력합니다.`,
         tradeoff: '순수 대국 기력은 상위 8종보다 낮지만, 복기 시 EV와 8점 달성률 확인에 활용하기 좋습니다.',
       },
     ].filter((c) => standingsById.has(c.id));
@@ -943,7 +960,7 @@ export async function renderArenaView(
       : '';
 
     container.innerHTML = `
-      <div class="ar-page">
+      <div class="ar-page${options?.embedded ? ' is-embedded' : ''}">
         <section class="ar-hero">
           <div class="ar-hero-accent"></div>
           <div class="ar-hero-body">
@@ -1161,4 +1178,18 @@ export async function renderArenaView(
   };
 
   renderFull();
+
+  if (options?.initialSection) {
+    const secId =
+      options.initialSection === 'style'
+        ? '#ar-sec-style'
+        : options.initialSection === 'h2h'
+          ? '#ar-sec-matrix'
+          : options.initialSection === 'duel'
+            ? '#ar-sec-duel'
+            : '#ar-sec-standings';
+    requestAnimationFrame(() => {
+      container.querySelector(secId)?.scrollIntoView({ behavior: 'auto', block: 'start' });
+    });
+  }
 }
