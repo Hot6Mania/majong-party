@@ -105,10 +105,10 @@ function renderCompactTileLaneLabel(tid: number): { html: string; suitCls: strin
   if (tid >= 18 && tid <= 26) {
     return { html: `<b class="hl-num">${tid - 17}</b><em class="hl-suit">삭</em>`, suitCls: 'is-sou' };
   }
-  const honors = ['동', '남', '서', '북', '중', '발', '백'];
+  const honors = ['동', '남', '서', '북', '백', '발', '중'];
   const ch = honors[tid - 27] ?? '?';
   const honorCls =
-    tid === 31 ? 'is-zhong' : tid === 32 ? 'is-fa' : tid === 33 ? 'is-white' : 'is-wind';
+    tid === 31 ? 'is-white' : tid === 32 ? 'is-fa' : tid === 33 ? 'is-zhong' : 'is-wind';
   return { html: `<b class="hl-honor">${ch}</b>`, suitCls: honorCls };
 }
 
