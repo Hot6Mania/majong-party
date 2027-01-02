@@ -2615,8 +2615,8 @@ export class PaipuViewerController {
           const pts = y.score;
           return `
             <div class="settle-yaku-row ${tierClass(pts)} is-revealed is-scored">
+              <span class="sy-ripple-node" aria-hidden="true"><span class="sy-ring"></span><span class="sy-dot"></span></span>
               <span class="sy-name">
-                <span class="sy-ripple-node" aria-hidden="true"><span class="sy-ring"></span><span class="sy-dot"></span></span>
                 <strong>${esc(info?.nameKo ?? String(y.yaku))}</strong>
                 <small>${esc(info?.nameZh ?? '')}</small>
                 ${y.count > 1 ? `<em class="sy-mult">×${y.count}</em>` : ''}
@@ -2634,8 +2634,8 @@ export class PaipuViewerController {
       const flowerRow =
         flowerCnt > 0
           ? `<div class="settle-yaku-row is-flower is-revealed is-scored">
+              <span class="sy-ripple-node" aria-hidden="true"><span class="sy-ring"></span><span class="sy-dot"></span></span>
               <span class="sy-name">
-                <span class="sy-ripple-node" aria-hidden="true"><span class="sy-ring"></span><span class="sy-dot"></span></span>
                 <strong>화패</strong> <small>花牌</small> <span class="sy-flower-cnt"><img class="mcr-flower-ico" src="/brand/flower-icon-red.png" alt="화패" />×${flowerCnt}</span>
               </span>
               <span class="sy-leader" aria-hidden="true">

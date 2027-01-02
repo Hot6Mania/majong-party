@@ -5514,6 +5514,7 @@ body.is-in-table.is-mobile-browser {
   top: 22px;
   width: 0;
   height: 0;
+  z-index: 12;
   pointer-events: none;
 }
 
@@ -5696,7 +5697,7 @@ body.is-in-table.is-mobile-browser {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px 10px;
-  padding: 2px 6px;
+  padding: 6px 10px;
   cursor: pointer;
 }
 
@@ -5717,6 +5718,7 @@ body.is-in-table.is-mobile-browser {
   --yt-glow: rgba(148, 163, 184, 0.45);
 
   position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -5730,6 +5732,10 @@ body.is-in-table.is-mobile-browser {
   overflow: visible;
   font-size: 12.5px;
   transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.settle-yaku-row.is-speaking {
+  z-index: 30;
 }
 
 /* 6-Tier MCR Yaku Score Color System (1~2 / 4~6 / 8~12 / 16~24 / 32~48 / 64~88 pts) */
@@ -5815,7 +5821,7 @@ body.is-in-table.is-mobile-browser {
   position: absolute;
   inset: 0 3px;
   transform: skewX(-10deg);
-  border-radius: 5px;
+  border-radius: 0;
   background: var(--yt-bg);
   border: 1px solid var(--yt-border);
   border-left: 3.5px solid var(--yt-bar);
@@ -5928,23 +5934,28 @@ body.is-in-table.is-mobile-browser {
 
 .settle-yaku-row .sy-ripple-node {
   position: relative;
+  z-index: 10;
   width: 11px;
   height: 11px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  overflow: visible;
+  pointer-events: none;
 }
 
 .settle-yaku-row .sy-ring {
   position: absolute;
   left: 50%;
   top: 50%;
+  z-index: 11;
   width: 10px;
   height: 10px;
   border-radius: 50%;
   border: 1.5px solid var(--yt-bar);
   opacity: 0;
+  pointer-events: none;
 }
 
 .settle-yaku-row.is-revealed .sy-ring {
@@ -6153,7 +6164,7 @@ body.is-in-table.is-mobile-browser {
   width: 0;
   height: 0;
   pointer-events: none;
-  z-index: 0;
+  z-index: 12;
 }
 
 .ss-first-burst .fb-ring {
@@ -6286,6 +6297,8 @@ body.is-in-table.is-mobile-browser {
 }
 
 .settle-yaku-row .sy-dot {
+  position: relative;
+  z-index: 12;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -20145,7 +20158,7 @@ html[data-theme='light'] .dr-clk-num {
     overflow-x: hidden;
     align-content: start;
     margin: 0 !important;
-    padding: 2px 4px !important;
+    padding: 6px 8px !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 5px 6px !important;
   }
@@ -20322,7 +20335,7 @@ html[data-theme='light'] .dr-clk-num {
     overflow-x: hidden;
     align-content: start;
     margin: 0 !important;
-    padding: 2px 4px !important;
+    padding: 6px 8px !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 4px 6px !important;
   }
@@ -27747,7 +27760,7 @@ html.is-online-forced-landscape .settle-modal > .settle-yaku-grid {
   min-height: 0;
   overflow-y: auto;
   margin: 0 !important;
-  padding: 2px 4px !important;
+  padding: 6px 8px !important;
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   gap: 4px 6px !important;
 }
