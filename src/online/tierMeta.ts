@@ -78,13 +78,13 @@ export const CALIBRATED_AI_MODELS: readonly CalibratedAiModelMeta[] = [
   { modelId: 'kdens3-master', shortName: 'KDens3', roomLabel: '최상급 AI · KDens3', tierLabel: '최상급', calibratedRating: 2015, isNeural: true },
   { modelId: 'kd10-s8', shortName: 'KD10', roomLabel: '최상급 AI · KD10', tierLabel: '최상급', calibratedRating: 2010, isNeural: true },
   { modelId: 'hzl-rlv6-m250', shortName: 'HZL-RLV6', roomLabel: '최상급 AI · HZL-RLV6', tierLabel: '최상급', calibratedRating: 2005, isNeural: true },
-  // Upper-elite Neural AIs (4th~8th pack; Zashiki & KDens-Fold top-5 finalists)
+  // Upper-elite Neural AIs (Top-5 finalists: KDens-Fold & Zashiki)
   { modelId: 'kdens3-fold', shortName: 'KDens-Fold', roomLabel: '최상급 AI · KDens-Fold', tierLabel: '최상급', calibratedRating: 1965, isNeural: true },
   { modelId: 'arthals-resnet20', shortName: 'Zashiki', roomLabel: '최상급 AI · Zashiki', tierLabel: '최상급', calibratedRating: 1960, isNeural: true },
-  { modelId: 'kdens-s0', shortName: 'KDens-S0', roomLabel: '최상급 AI · KDens-S0', tierLabel: '최상급', calibratedRating: 1930, isNeural: true },
-  { modelId: 'rl-league-l7b', shortName: 'RL-League', roomLabel: '최상급 AI · RL-League', tierLabel: '최상급', calibratedRating: 1920, isNeural: true },
-  { modelId: 'aug-bc-s0', shortName: 'Aug-BC', roomLabel: '최상급 AI · Aug-BC', tierLabel: '최상급', calibratedRating: 1915, isNeural: true },
-  // Lightweight 고급 Neural AI (9.8MB 7-head Transformer)
+  // 고급 Neural AIs (9-model league 5th~9th)
+  { modelId: 'kdens-s0', shortName: 'KDens-S0', roomLabel: '고급 AI · KDens-S0', tierLabel: '고급', calibratedRating: 1930, isNeural: true },
+  { modelId: 'rl-league-l7b', shortName: 'RL-League', roomLabel: '고급 AI · RL-League', tierLabel: '고급', calibratedRating: 1920, isNeural: true },
+  { modelId: 'aug-bc-s0', shortName: 'Aug-BC', roomLabel: '고급 AI · Aug-BC', tierLabel: '고급', calibratedRating: 1915, isNeural: true },
   { modelId: 'mars-transformer-bc', shortName: 'Mars-BC', roomLabel: '고급 AI · Mars-BC', tierLabel: '고급', calibratedRating: 1780, isNeural: true },
   // Practice-level entry Neural AI (Friend Room / casual practice ONLY — excluded from Ranked)
   { modelId: 'fieldclone-def', shortName: 'FieldClone', roomLabel: '연습 AI · FieldClone', tierLabel: '연습', calibratedRating: 1420, isNeural: true },

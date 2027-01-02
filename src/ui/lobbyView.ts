@@ -83,6 +83,8 @@ export interface LobbyMatchPrefs {
   aiPace: AiPaceMode;
   coachModelId: string | null;
   coachModelExplicit?: boolean;
+  /** One-time migration flag from legacy Aug-BC default coach to KD10 */
+  coachMigratedToKd10?: boolean;
   shuffleSeatsOnStart?: boolean;
 }
 
@@ -165,12 +167,16 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
                 ? 'normal'
                 : 'slow'
           : DEFAULT_LOBBY_PREFS.aiPace;
-    // Migrate retired Mars-PPO to Mars-BC (or Aug-BC default coach when not explicitly chosen)
+    // Migrate retired Mars-PPO to Mars-BC, and one-time upgrade legacy Aug-BC default coach to KD10
     const migrateModelId = (id: string): string =>
       id === 'mars-transformer-ppo' ? 'mars-transformer-bc' : id;
-    const rawCoach = parsed.coachModelExplicit
+    const rawCoachSaved = parsed.coachModelExplicit
       ? migrateModelId(parsed.coachModelId ?? DEFAULT_LOBBY_PREFS.coachModelId ?? DEFAULT_COACH_MODEL_ID)
       : DEFAULT_COACH_MODEL_ID;
+    const rawCoach =
+      !parsed.coachMigratedToKd10 && rawCoachSaved === 'aug-bc-s0'
+        ? DEFAULT_COACH_MODEL_ID
+        : rawCoachSaved;
     const coachModelId =
       rawCoach && isCoachAndReviewAllowedModelId(rawCoach) ? rawCoach : DEFAULT_COACH_MODEL_ID;
     const oneClickDiscard = parsed.oneClickDiscardExplicit
@@ -207,6 +213,7 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
       aiPace,
       aiDelayMs: aiPaceToBaseDelayMs(aiPace),
       coachModelId,
+      coachMigratedToKd10: true,
       oneClickDiscard,
       tableUiLayout,
       seatModels: (parsed.seatModels ?? [...DEFAULT_LOBBY_PREFS.seatModels]).map(migrateModelId) as [string, string, string],
@@ -220,7 +227,7 @@ export function loadLobbyPrefs(): LobbyMatchPrefs {
 export function saveLobbyPrefs(p: LobbyMatchPrefs): void {
   try {
     // Never persist `noCallForHuman: true` across matches/reloads
-    localStorage.setItem(LOBBY_PREF_KEY, JSON.stringify({ ...p, noCallForHuman: false }));
+    localStorage.setItem(LOBBY_PREF_KEY, JSON.stringify({ ...p, coachMigratedToKd10: true, noCallForHuman: false }));
   } catch {
     // ignore
   }
@@ -384,15 +391,14 @@ export async function renderLobbyView(
     const readyIds = new Set(getInstalledNeuralIds());
     for (const pref of [
       DEFAULT_COACH_MODEL_ID,
-      'hzl-rlv6-m250',
-      'kd10-s8',
-      'rl-league-l7b',
-      'kdens-s0',
       'kdens3-master',
+      'hzl-rlv6-m250',
       'kdens3-fold',
-      'mars-transformer-bc',
       'arthals-resnet20',
+      'kdens-s0',
+      'rl-league-l7b',
       'aug-bc-s0',
+      'mars-transformer-bc',
       'fieldclone-def',
     ]) {
       if (readyIds.has(pref)) return pref;
@@ -445,7 +451,7 @@ export async function renderLobbyView(
         : `data-seat-pill="${opts.seatIdx}" data-model-id="${esc(m.id)}"`;
       const recMark =
         (opts.coachOnly && (m.id === DEFAULT_COACH_MODEL_ID || m.id === 'kdens3-master')) ||
-        (!opts.coachOnly && (m.id === 'aug-bc-s0' || m.id === 'kdens3-master'))
+        (!opts.coachOnly && (m.id === 'kdens3-master' || m.id === 'kd10-s8' || m.id === 'hzl-rlv6-m250'))
           ? `<span class="tc-star" aria-hidden="true">추천 ★</span>`
           : '';
       const dlMark = !m.ready && !m.isHeur && !m.isBridge ? `<span class="tc-dl" aria-hidden="true">⬇</span>` : '';
@@ -466,7 +472,10 @@ export async function renderLobbyView(
       { label: '고급', items: allBriefs.filter((m) => m.tier === '고급') },
     ];
     if (!opts.coachOnly) {
-      groups.push({ label: '연습', items: allBriefs.filter((m) => m.isHeur) });
+      groups.push({
+        label: '연습',
+        items: allBriefs.filter((m) => m.isHeur || m.tier === '중급' || m.tier === '초급'),
+      });
       const devItems = [...allBriefs.filter((m) => m.isBridge), ...customBriefs];
       if (devItems.length > 0) groups.push({ label: '기타', items: devItems });
     } else if (customBriefs.length > 0) {
@@ -771,7 +780,7 @@ export async function renderLobbyView(
               <p>기초 휴리스틱 봇으로 대체되지 않아요. 실제 국표마작 딥러닝 AI 대국과 실시간 코칭·패보 복기를 위해 모델을 한 번 내려받아 주세요. 브라우저에 영구 저장되어 다음부터 바로 시작돼요.</p>
             </div>
             <div class="mp-notice-actions">
-              <button class="mp-btn mp-btn-primary mp-btn-sm" id="lobby-quick-dl-btn">${SVG_BOLT} 추천 코치 Aug-BC 바로 받기 (28.7 MB)</button>
+              <button class="mp-btn mp-btn-primary mp-btn-sm" id="lobby-quick-dl-btn">${SVG_BOLT} 추천 코치 KD10 바로 받기 (28.7 MB)</button>
               <button class="mp-btn mp-btn-sm" id="lobby-all-dl-btn">선택 AI 모두 받기 (${fmtMb(missingBytes)})</button>
               <button class="mp-btn mp-btn-sm" id="lobby-install-ai-btn">모델 보관함</button>
             </div>

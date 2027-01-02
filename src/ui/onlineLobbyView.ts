@@ -1103,8 +1103,8 @@ export class OnlineLobbyController {
           : `최상급 딥러닝 AI 추가 설치 추천 (${installedTopCount}/${totalTop} 설치됨)`;
       const desc =
         installedTopCount === 0
-          ? `기본 제공되는 <b>연습 봇(초심자·전술형·고득점형)</b>은 단순 규칙 기반의 <b>약한 입문용 상대</b>예요. 실제 딥러닝 <b>최상급 AI(Aug-BC · KDens3 · KDens-S0)</b>를 내려받으면 우인전 빈 자리에 고수급 AI를 배치해 실전처럼 대국할 수 있어요!`
-          : `연습 봇은 약한 입문용 상대예요. 미설치된 최상급 AI(<b>${esc(missingNames)}</b>)까지 받아두면 우인전에서 다양한 최상급 딥러닝 AI를 섞어 대국할 수 있어요.`;
+          ? `기본 연습 봇은 규칙 기반 입문용 상대입니다. 최상급 딥러닝 AI인 <b>KDens3 · KD10 · HZL-RLV6</b>를 설치하면 우인전 빈 자리에 실전 수준 AI를 배치할 수 있습니다.`
+          : `미설치된 최상급 AI <b>${esc(missingNames)}</b>를 추가 설치하면 우인전에서 다양한 최상급 AI를 배치할 수 있습니다.`;
 
       return `
         <div class="ofr-ai-promo ${opts.compact ? 'is-compact' : ''}">
@@ -1131,7 +1131,7 @@ export class OnlineLobbyController {
               <span class="oap-badge is-warn">약한 연습 봇 감지</span>
               <strong>현재 배치된 연습 봇은 약한 입문용 상대예요</strong>
             </div>
-            <p class="oap-desc">이미 설치된 <b>최상급 딥러닝 AI(Aug-BC · KDens3 · KDens-S0)</b>로 교체하면 실제 고수 수준의 우인전을 즐길 수 있어요.</p>
+            <p class="oap-desc">이미 설치된 <b>최상급 딥러닝 AI</b>로 교체하면 실전 수준의 우인전을 진행할 수 있습니다.</p>
           </div>
           ${
             opts.isHost
@@ -1667,7 +1667,7 @@ export class OnlineLobbyController {
               <div class="ofr-seat-stack">
                 ${(() => {
                   const readySet = new Set(this.rankedReadiness.readyIds);
-                  const preferredMix = ['aug-bc-s0', 'kdens3-master'].filter((id) => readySet.has(id));
+                  const preferredMix = ['kdens3-master', 'kd10-s8', 'hzl-rlv6-m250', 'arthals-resnet20'].filter((id) => readySet.has(id));
                   const fallbackNeural = CALIBRATED_AI_MODELS.find((m) => m.isNeural && readySet.has(m.modelId))?.modelId;
                   const defaultMixPool =
                     preferredMix.length > 0
@@ -3073,7 +3073,7 @@ export class OnlineLobbyController {
       b.addEventListener('click', async () => {
         const slot = Number(b.dataset.frAddAi);
         const sel = this.container.querySelector<HTMLSelectElement>(`[data-fr-ai-sel="${slot}"]`);
-        const mid = sel?.value || b.dataset.aiMid || 'aug-bc-s0';
+        const mid = sel?.value || b.dataset.aiMid || 'kd10-s8';
         const r = await onlineClient.setFriendRoomAi(slot, mid);
         if (r.ok && r.room) {
           applyFriendRoomIfChanged(r.room);
@@ -3107,7 +3107,7 @@ export class OnlineLobbyController {
         }
         this.rankedReadiness = await inspectRankedNeuralReadiness();
         this.cb.onModelsDownloaded?.();
-        this.showToast('최상급 딥러닝 AI(Aug-BC · KDens3 · KDens-S0) 설치 완료! 이제 우인전에서 바로 배치할 수 있어요.');
+        this.showToast('최상급 딥러닝 AI 설치가 완료되었습니다. 이제 우인전에서 바로 배치할 수 있습니다.');
       } catch (err) {
         this.showToast(err instanceof Error ? err.message : '최상급 AI 모델 다운로드에 실패했어요.');
       } finally {
@@ -3119,7 +3119,7 @@ export class OnlineLobbyController {
     this.container.querySelector('#ol-fr-upgrade-practice-ai')?.addEventListener('click', async () => {
       if (!this.currentFriendRoom) return;
       const readySet = new Set(this.rankedReadiness.readyIds);
-      const topPool = ['aug-bc-s0', 'kdens3-master', 'kdens-s0'].filter((id) => readySet.has(id));
+      const topPool = ['kdens3-master', 'kd10-s8', 'hzl-rlv6-m250', 'kdens3-fold', 'arthals-resnet20'].filter((id) => readySet.has(id));
       if (topPool.length === 0) {
         this.showToast('먼저 최상급 딥러닝 AI 모델을 다운로드해 주세요.');
         return;

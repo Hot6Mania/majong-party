@@ -573,7 +573,7 @@ export class MahjongPartyApp {
               <button class="mp-nav-btn ${this.activeTab === 'play' ? 'is-active' : ''}" data-tab="play" title="AI 대국">
                 <span class="mp-nav-ico">${SVG_NAV_PLAY}</span>
                 <span class="mp-nav-lbl-full">AI 대국</span>
-                <span class="mp-nav-lbl-short">AI 대국</span>
+                <span class="mp-nav-lbl-short">AI대국</span>
               </button>
               <button class="mp-nav-btn ${this.activeTab === 'history' ? 'is-active' : ''}" data-tab="history" title="대국 기록">
                 <span class="mp-nav-ico">${SVG_NAV_HISTORY}</span>
@@ -588,7 +588,7 @@ export class MahjongPartyApp {
               <button class="mp-nav-btn" id="nav-yaku-btn" title="역 도감">
                 <span class="mp-nav-ico">${SVG_NAV_YAKU}</span>
                 <span class="mp-nav-lbl-full">역 도감</span>
-                <span class="mp-nav-lbl-short">역 도감</span>
+                <span class="mp-nav-lbl-short">역도감</span>
               </button>
               <button class="mp-nav-btn ${this.activeTab === 'arena' ? 'is-active' : ''}" data-tab="arena" title="AI 실측 벤치마크 · 모델 비교">
                 <span class="mp-nav-ico">${SVG_NAV_ARENA}</span>
@@ -649,7 +649,7 @@ export class MahjongPartyApp {
     `;
 
     this.root.querySelector('#nav-brand')?.addEventListener('click', () => {
-      this.switchTab('online');
+      this.switchTab('play');
     });
     this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => {
       b.addEventListener('click', () => this.switchTab(b.dataset.tab as AppTab));

@@ -457,7 +457,10 @@ export async function renderArenaView(
                         <div>
                           <strong>${esc(s.shortName)}</strong>
                           <span class="ar-abbr">${esc(s.abbr)}</span>
-                          <span class="ar-tier-pill ${s.tier === '최상급' ? 'is-s' : 'is-a'}">${esc(s.tier)}</span>
+                          ${(() => {
+                            const liveTier = MCR_MODEL_MAP.get(s.modelId)?.tier ?? s.tier;
+                            return `<span class="ar-tier-pill ${liveTier === '최상급' ? 'is-s' : 'is-a'}">${esc(liveTier)}</span>`;
+                          })()}
                         </div>
                       </div>
                     </td>

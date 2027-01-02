@@ -196,7 +196,7 @@ select {
     order: 3;
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 2px;
     padding: 3px;
     overflow: hidden;
@@ -231,7 +231,8 @@ select {
   }
 
   .mp-nav-btn {
-    font-size: 10px;
+    font-size: 9.5px;
+    letter-spacing: -0.04em;
     padding: 5px 1px;
     gap: 2px;
   }
