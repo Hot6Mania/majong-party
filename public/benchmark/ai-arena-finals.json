@@ -1,16 +1,16 @@
 {
-  "runId": "finals_top5_20270102",
-  "generatedAt": "2027-01-01T23:42:35.902Z",
+  "runId": "finals_top5_100k",
+  "generatedAt": "2027-01-02T05:59:39.856Z",
   "preset": "deep",
   "h2hMode": "1v3",
-  "totalBoards": 1720,
-  "totalRounds": 6880,
-  "ffaBoards": 1000,
-  "ffaRounds": 4000,
-  "ffaFullMatches": 250,
-  "h2hBoards": 720,
-  "h2hRounds": 2880,
-  "h2hFullMatches": 180,
+  "totalBoards": 25040,
+  "totalRounds": 100160,
+  "ffaBoards": 16000,
+  "ffaRounds": 64000,
+  "ffaFullMatches": 4000,
+  "h2hBoards": 9040,
+  "h2hRounds": 36160,
+  "h2hFullMatches": 2260,
   "models": [
     {
       "id": "kdens3-master",
@@ -79,52 +79,52 @@
   ],
   "standings": [
     {
-      "modelId": "arthals-resnet20",
-      "name": "Zashiki",
-      "shortName": "Zashiki",
-      "abbr": "ZSK",
-      "tier": "고급",
-      "color": "#0ea5e9",
-      "ffaBoards": 800,
-      "ffaRounds": 3200,
-      "elo": 1491.3395238889555,
-      "eloCiLow": 1477.5158827918535,
-      "eloCiHigh": 1506.0401578151593,
+      "modelId": "hzl-rlv6-m250",
+      "name": "HZL RLV6 m250",
+      "shortName": "HZL-RLV6",
+      "abbr": "HZL",
+      "tier": "최상급",
+      "color": "#e11d48",
+      "ffaBoards": 12800,
+      "ffaRounds": 51200,
+      "elo": 1493.7873454708745,
+      "eloCiLow": 1490.1709702770415,
+      "eloCiHigh": 1496.967489493784,
       "netPtsPerRound": {
-        "mean": 0.2178125,
-        "se": 0.45621616350926586,
-        "ciLow": -0.69625,
-        "ciHigh": 1.1403125,
-        "pValue": 0.6225943514121469,
-        "n": 800
+        "mean": 0.18599609375,
+        "se": 0.111127490497154,
+        "ciLow": -0.0355078125,
+        "ciHigh": 0.40525390625,
+        "pValue": 0.09222694326418396,
+        "n": 12800
       },
-      "expected16RoundPts": 3.485,
-      "avgRank": 2.48828125,
-      "firstRate": 0.245625,
-      "fourthRate": 0.1678125,
-      "fullMatchCount": 200,
+      "expected16RoundPts": 2.9759375,
+      "avgRank": 2.496962890625,
+      "firstRate": 0.24900390625,
+      "fourthRate": 0.177734375,
+      "fullMatchCount": 3200,
       "fullMatchAvgMp": {
-        "mean": 1.8425,
-        "se": 0.10730700216466685,
-        "ciLow": 1.6325,
-        "ciHigh": 2.0475,
-        "pValue": 0.39015246188452885,
-        "n": 200
+        "mean": 1.7996875,
+        "se": 0.026519911199145093,
+        "ciLow": 1.7490625,
+        "ciHigh": 1.85140625,
+        "pValue": 0.05573606598350413,
+        "n": 3200
       },
       "fullMatchRawPts": {
-        "mean": 3.485,
-        "se": 7.473487401790655,
-        "ciLow": -11.33,
-        "ciHigh": 17.975,
-        "pValue": 0.6390902274431393,
-        "n": 200
+        "mean": 2.9759375,
+        "se": 1.7673315928836817,
+        "ciLow": -0.6753125,
+        "ciHigh": 6.2834375,
+        "pValue": 0.10472381904523868,
+        "n": 3200
       },
-      "fullMatchAvgRank": 2.4425,
+      "fullMatchAvgRank": 2.46625,
       "fullMatchRankRates": [
-        0.285,
-        0.21,
-        0.28,
-        0.225
+        0.2646875,
+        0.2503125,
+        0.2353125,
+        0.2496875
       ]
     },
     {
@@ -134,46 +134,46 @@
       "abbr": "KD3",
       "tier": "최상급",
       "color": "#ef4444",
-      "ffaBoards": 800,
-      "ffaRounds": 3200,
-      "elo": 1527.4847236369405,
-      "eloCiLow": 1513.064321540084,
-      "eloCiHigh": 1542.0954782997526,
+      "ffaBoards": 12800,
+      "ffaRounds": 51200,
+      "elo": 1525.17903333842,
+      "eloCiLow": 1521.957652559969,
+      "eloCiHigh": 1528.9976596864549,
       "netPtsPerRound": {
-        "mean": 0.2571875,
-        "se": 0.42209888530980394,
-        "ciLow": -0.5903125,
-        "ciHigh": 1.0815625,
-        "pValue": 0.5701074731317171,
-        "n": 800
+        "mean": 0.0230859375,
+        "se": 0.10824972325634019,
+        "ciLow": -0.19109375,
+        "ciHigh": 0.24240234375,
+        "pValue": 0.8665333666583355,
+        "n": 12800
       },
-      "expected16RoundPts": 4.115,
-      "avgRank": 2.48859375,
-      "firstRate": 0.2496875,
-      "fourthRate": 0.1721875,
-      "fullMatchCount": 200,
+      "expected16RoundPts": 0.369375,
+      "avgRank": 2.502451171875,
+      "firstRate": 0.24412109375,
+      "fourthRate": 0.17595703125,
+      "fullMatchCount": 3200,
       "fullMatchAvgMp": {
-        "mean": 1.815,
-        "se": 0.10462363751867057,
-        "ciLow": 1.6125,
-        "ciHigh": 2.015,
-        "pValue": 0.5511122219445139,
-        "n": 200
+        "mean": 1.7590625,
+        "se": 0.026108095629942474,
+        "ciLow": 1.706875,
+        "ciHigh": 1.811875,
+        "pValue": 0.7435641089727568,
+        "n": 3200
       },
       "fullMatchRawPts": {
-        "mean": 4.115,
-        "se": 7.172932712180375,
-        "ciLow": -9.94,
-        "ciHigh": 18.19,
-        "pValue": 0.5586103474131467,
-        "n": 200
+        "mean": 0.369375,
+        "se": 1.7176883894598627,
+        "ciLow": -2.9678125,
+        "ciHigh": 3.7896875,
+        "pValue": 0.828542864283929,
+        "n": 3200
       },
-      "fullMatchAvgRank": 2.45,
+      "fullMatchAvgRank": 2.493125,
       "fullMatchRankRates": [
-        0.265,
-        0.235,
-        0.28,
-        0.22
+        0.25125,
+        0.24625,
+        0.258125,
+        0.244375
       ]
     },
     {
@@ -183,46 +183,46 @@
       "abbr": "K10",
       "tier": "최상급",
       "color": "#d97706",
-      "ffaBoards": 800,
-      "ffaRounds": 3200,
-      "elo": 1498.6358944539097,
-      "eloCiLow": 1483.9842860042324,
-      "eloCiHigh": 1511.3653424691024,
+      "ffaBoards": 12800,
+      "ffaRounds": 51200,
+      "elo": 1499.645717617888,
+      "eloCiLow": 1496.190121879795,
+      "eloCiHigh": 1503.0189483132556,
       "netPtsPerRound": {
-        "mean": 0.160625,
-        "se": 0.4431103437436709,
-        "ciLow": -0.6909375,
-        "ciHigh": 1.034375,
-        "pValue": 0.7460634841289677,
-        "n": 800
+        "mean": 0.054296875,
+        "se": 0.10691577028232664,
+        "ciLow": -0.1565234375,
+        "ciHigh": 0.264140625,
+        "pValue": 0.6060984753811547,
+        "n": 12800
       },
-      "expected16RoundPts": 2.57,
-      "avgRank": 2.49484375,
-      "firstRate": 0.2540625,
-      "fourthRate": 0.1825,
-      "fullMatchCount": 200,
+      "expected16RoundPts": 0.86875,
+      "avgRank": 2.49806640625,
+      "firstRate": 0.24658203125,
+      "fourthRate": 0.17525390625,
+      "fullMatchCount": 3200,
       "fullMatchAvgMp": {
-        "mean": 1.7675,
-        "se": 0.10573251901798912,
-        "ciLow": 1.5625,
-        "ciHigh": 1.975,
-        "pValue": 0.8955261184703824,
-        "n": 200
+        "mean": 1.75328125,
+        "se": 0.026061711296184686,
+        "ciLow": 1.70328125,
+        "ciHigh": 1.80359375,
+        "pValue": 0.8960259935016246,
+        "n": 3200
       },
       "fullMatchRawPts": {
-        "mean": 2.57,
-        "se": 7.113111645857401,
-        "ciLow": -11.48,
-        "ciHigh": 16.685,
-        "pValue": 0.7300674831292177,
-        "n": 200
+        "mean": 0.86875,
+        "se": 1.6855116153785457,
+        "ciLow": -2.46125,
+        "ciHigh": 4.0671875,
+        "pValue": 0.6175956010997251,
+        "n": 3200
       },
-      "fullMatchAvgRank": 2.4825,
+      "fullMatchAvgRank": 2.4959375,
       "fullMatchRankRates": [
+        0.2475,
+        0.254375,
         0.25,
-        0.29,
-        0.18,
-        0.28
+        0.248125
       ]
     },
     {
@@ -232,597 +232,597 @@
       "abbr": "KDF",
       "tier": "최상급",
       "color": "#0284c7",
-      "ffaBoards": 800,
-      "ffaRounds": 3200,
-      "elo": 1496.8681405556858,
-      "eloCiLow": 1483.489272750051,
-      "eloCiHigh": 1511.2898593538134,
+      "ffaBoards": 12800,
+      "ffaRounds": 51200,
+      "elo": 1492.7287494433806,
+      "eloCiLow": 1488.8915446385674,
+      "eloCiHigh": 1496.1538919216462,
       "netPtsPerRound": {
-        "mean": 0.181875,
-        "se": 0.4303549615976135,
-        "ciLow": -0.6740625,
-        "ciHigh": 1.050625,
-        "pValue": 0.6525868532866783,
-        "n": 800
+        "mean": -0.0890234375,
+        "se": 0.10558046361920591,
+        "ciLow": -0.29400390625,
+        "ciHigh": 0.1231640625,
+        "pValue": 0.3976505873531617,
+        "n": 12800
       },
-      "expected16RoundPts": 2.91,
-      "avgRank": 2.509375,
-      "firstRate": 0.2471875,
-      "fourthRate": 0.185625,
-      "fullMatchCount": 200,
+      "expected16RoundPts": -1.424375,
+      "avgRank": 2.497373046875,
+      "firstRate": 0.24365234375,
+      "fourthRate": 0.17138671875,
+      "fullMatchCount": 3200,
       "fullMatchAvgMp": {
-        "mean": 1.7575,
-        "se": 0.10603506933863083,
-        "ciLow": 1.5525,
-        "ciHigh": 1.9625,
-        "pValue": 0.9735066233441639,
-        "n": 200
+        "mean": 1.728125,
+        "se": 0.02591700651600306,
+        "ciLow": 1.67921875,
+        "ciHigh": 1.7775,
+        "pValue": 0.39615096225943514,
+        "n": 3200
       },
       "fullMatchRawPts": {
-        "mean": 2.91,
-        "se": 7.36154680463175,
-        "ciLow": -11.315,
-        "ciHigh": 17.69,
-        "pValue": 0.7060734816295926,
-        "n": 200
+        "mean": -1.424375,
+        "se": 1.685619841029168,
+        "ciLow": -4.755625,
+        "ciHigh": 1.9590625,
+        "pValue": 0.4106473381654586,
+        "n": 3200
       },
-      "fullMatchAvgRank": 2.4975,
+      "fullMatchAvgRank": 2.5146875,
       "fullMatchRankRates": [
-        0.255,
-        0.255,
-        0.225,
-        0.265
+        0.2415625,
+        0.24875,
+        0.2603125,
+        0.249375
       ]
     },
     {
-      "modelId": "hzl-rlv6-m250",
-      "name": "HZL RLV6 m250",
-      "shortName": "HZL-RLV6",
-      "abbr": "HZL",
-      "tier": "최상급",
-      "color": "#e11d48",
-      "ffaBoards": 800,
-      "ffaRounds": 3200,
-      "elo": 1485.6717174645082,
-      "eloCiLow": 1473.4695277159233,
-      "eloCiHigh": 1498.5334016125405,
+      "modelId": "arthals-resnet20",
+      "name": "Zashiki",
+      "shortName": "Zashiki",
+      "abbr": "ZSK",
+      "tier": "고급",
+      "color": "#0ea5e9",
+      "ffaBoards": 12800,
+      "ffaRounds": 51200,
+      "elo": 1488.659154129437,
+      "eloCiLow": 1485.4192846045833,
+      "eloCiHigh": 1491.9229214284537,
       "netPtsPerRound": {
-        "mean": -0.8175,
-        "se": 0.42451424423032347,
-        "ciLow": -1.6628125,
-        "ciHigh": 0.0196875,
-        "pValue": 0.05823544113971507,
-        "n": 800
+        "mean": -0.17435546875,
+        "se": 0.11082082937848278,
+        "ciLow": -0.3868359375,
+        "ciHigh": 0.04498046875,
+        "pValue": 0.11472131967008248,
+        "n": 12800
       },
-      "expected16RoundPts": -13.08,
-      "avgRank": 2.51890625,
-      "firstRate": 0.233125,
-      "fourthRate": 0.1740625,
-      "fullMatchCount": 200,
+      "expected16RoundPts": -2.7896875,
+      "avgRank": 2.505146484375,
+      "firstRate": 0.24248046875,
+      "fourthRate": 0.1755078125,
+      "fullMatchCount": 3200,
       "fullMatchAvgMp": {
-        "mean": 1.5675,
-        "se": 0.09890591819131113,
-        "ciLow": 1.38,
-        "ciHigh": 1.7625,
-        "pValue": 0.06923269182704324,
-        "n": 200
+        "mean": 1.70984375,
+        "se": 0.026013640863358323,
+        "ciLow": 1.6578125,
+        "ciHigh": 1.76015625,
+        "pValue": 0.11922019495126218,
+        "n": 3200
       },
       "fullMatchRawPts": {
-        "mean": -13.08,
-        "se": 6.781327303706849,
-        "ciLow": -25.855,
-        "ciHigh": -0.055,
-        "pValue": 0.048237940514871284,
-        "n": 200
+        "mean": -2.7896875,
+        "se": 1.7605602715845707,
+        "ciLow": -6.3225,
+        "ciHigh": 0.5953125,
+        "pValue": 0.09822544363909022,
+        "n": 3200
       },
-      "fullMatchAvgRank": 2.6275,
+      "fullMatchAvgRank": 2.53,
       "fullMatchRankRates": [
-        0.195,
-        0.245,
-        0.29,
-        0.27
+        0.239375,
+        0.2503125,
+        0.2478125,
+        0.2625
       ]
     }
   ],
   "h2hMatrix": {
+    "kdens3-master::hzl-rlv6-m250": {
+      "focalId": "kdens3-master",
+      "opponentId": "hzl-rlv6-m250",
+      "boards": 452,
+      "rounds": 1808,
+      "netPtsPerRound": {
+        "mean": 0.4911504424778761,
+        "se": 0.5617660597695822,
+        "ciLow": -0.6283185840707964,
+        "ciHigh": 1.5857300884955752,
+        "pValue": 0.38565358660334914,
+        "n": 452
+      },
+      "boardWinRate": 0.5121681415929203,
+      "avgRank": 2.487278761061947,
+      "fullMatchCount": 113,
+      "fullMatchAvgMp": {
+        "mean": 1.8672566371681416,
+        "se": 0.14900874789711985,
+        "ciLow": 1.575221238938053,
+        "ciHigh": 2.15929203539823,
+        "pValue": 0.44813796550862284,
+        "n": 113
+      }
+    },
     "kdens3-master::kd10-s8": {
       "focalId": "kdens3-master",
       "opponentId": "kd10-s8",
-      "boards": 36,
-      "rounds": 144,
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": 1.2708333333333333,
-        "se": 1.2471942717906064,
-        "ciLow": -1.0902777777777777,
-        "ciHigh": 3.701388888888889,
-        "pValue": 0.28217945513621595,
-        "n": 36
+        "mean": -0.19579646017699115,
+        "se": 0.3936309977463699,
+        "ciLow": -0.9762168141592921,
+        "ciHigh": 0.5807522123893806,
+        "pValue": 0.60959760059985,
+        "n": 452
       },
-      "boardWinRate": 0.6111111111111112,
-      "avgRank": 2.4930555555555554,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.4811946902654867,
+      "avgRank": 2.502765486725664,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 1.7777777777777777,
-        "se": 0.4648111258522642,
-        "ciLow": 1,
-        "ciHigh": 2.6666666666666665,
-        "pValue": 0.91552111972007,
-        "n": 9
-      }
-    },
-    "kdens3-master::arthals-resnet20": {
-      "focalId": "kdens3-master",
-      "opponentId": "arthals-resnet20",
-      "boards": 36,
-      "rounds": 144,
-      "netPtsPerRound": {
-        "mean": -1.0347222222222223,
-        "se": 2.1262053719031235,
-        "ciLow": -5.055555555555555,
-        "ciHigh": 3.125,
-        "pValue": 0.6425893526618346,
-        "n": 36
-      },
-      "boardWinRate": 0.4583333333333333,
-      "avgRank": 2.5,
-      "fullMatchCount": 9,
-      "fullMatchAvgMp": {
-        "mean": 1.8888888888888888,
-        "se": 0.56382730917179,
-        "ciLow": 0.8888888888888888,
-        "ciHigh": 3,
-        "pValue": 0.7815546113471632,
-        "n": 9
+        "mean": 1.7544247787610618,
+        "se": 0.136083465248771,
+        "ciLow": 1.497787610619469,
+        "ciHigh": 2.0088495575221237,
+        "pValue": 0.9570107473131717,
+        "n": 113
       }
     },
     "kd10-s8::arthals-resnet20": {
       "focalId": "kd10-s8",
       "opponentId": "arthals-resnet20",
-      "boards": 36,
-      "rounds": 144,
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": 0.24305555555555555,
-        "se": 1.326787731939854,
-        "ciLow": -2.2291666666666665,
-        "ciHigh": 2.8819444444444446,
-        "pValue": 0.8355411147213196,
-        "n": 36
+        "mean": -0.20741150442477876,
+        "se": 0.5051305688875017,
+        "ciLow": -1.1996681415929205,
+        "ciHigh": 0.7942477876106194,
+        "pValue": 0.6870782304423894,
+        "n": 452
       },
-      "boardWinRate": 0.4583333333333333,
-      "avgRank": 2.5104166666666665,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.5033185840707964,
+      "avgRank": 2.5110619469026547,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 1.7777777777777777,
-        "se": 0.3643021402390001,
-        "ciLow": 1.1111111111111112,
-        "ciHigh": 2.4444444444444446,
-        "pValue": 0.8775306173456636,
-        "n": 9
+        "mean": 1.7212389380530972,
+        "se": 0.1361114019050621,
+        "ciLow": 1.4601769911504425,
+        "ciHigh": 1.9823008849557522,
+        "pValue": 0.8430392401899525,
+        "n": 113
       }
     },
-    "hzl-rlv6-m250::kd10-s8": {
-      "focalId": "hzl-rlv6-m250",
-      "opponentId": "kd10-s8",
-      "boards": 36,
-      "rounds": 144,
-      "netPtsPerRound": {
-        "mean": 0.3888888888888889,
-        "se": 2.0760693468621416,
-        "ciLow": -3.5555555555555554,
-        "ciHigh": 4.340277777777778,
-        "pValue": 0.8570357410647338,
-        "n": 36
-      },
-      "boardWinRate": 0.5555555555555556,
-      "avgRank": 2.4722222222222223,
-      "fullMatchCount": 9,
-      "fullMatchAvgMp": {
-        "mean": 2.0555555555555554,
-        "se": 0.4444444444444445,
-        "ciLow": 1.2222222222222223,
-        "ciHigh": 2.888888888888889,
-        "pValue": 0.45763559110222446,
-        "n": 9
-      }
-    },
-    "kd10-s8::hzl-rlv6-m250": {
-      "focalId": "kd10-s8",
-      "opponentId": "hzl-rlv6-m250",
-      "boards": 36,
-      "rounds": 144,
-      "netPtsPerRound": {
-        "mean": -1.6388888888888888,
-        "se": 2.0858661851864824,
-        "ciLow": -5.715277777777778,
-        "ciHigh": 2.2708333333333335,
-        "pValue": 0.422144463884029,
-        "n": 36
-      },
-      "boardWinRate": 0.4444444444444444,
-      "avgRank": 2.5069444444444446,
-      "fullMatchCount": 9,
-      "fullMatchAvgMp": {
-        "mean": 1.6666666666666667,
-        "se": 0.6236095644623235,
-        "ciLow": 0.5555555555555556,
-        "ciHigh": 2.888888888888889,
-        "pValue": 0.913021744563859,
-        "n": 9
-      }
-    },
-    "kdens3-master::kdens3-fold": {
+    "kdens3-master::arthals-resnet20": {
       "focalId": "kdens3-master",
-      "opponentId": "kdens3-fold",
-      "boards": 36,
-      "rounds": 144,
+      "opponentId": "arthals-resnet20",
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": 1.0972222222222223,
-        "se": 0.8368543340192737,
-        "ciLow": -0.3402777777777778,
-        "ciHigh": 2.8472222222222223,
-        "pValue": 0.1562109472631842,
-        "n": 36
+        "mean": 0.702433628318584,
+        "se": 0.569133183286757,
+        "ciLow": -0.4225663716814159,
+        "ciHigh": 1.8407079646017699,
+        "pValue": 0.2221944513871532,
+        "n": 452
       },
-      "boardWinRate": 0.5277777777777778,
-      "avgRank": 2.4722222222222223,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.4856194690265487,
+      "avgRank": 2.494745575221239,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 2.1666666666666665,
-        "se": 0.4912427551063165,
-        "ciLow": 1.2777777777777777,
-        "ciHigh": 3.111111111111111,
-        "pValue": 0.39165208697825543,
-        "n": 9
+        "mean": 1.924778761061947,
+        "se": 0.14703415892158422,
+        "ciLow": 1.6460176991150441,
+        "ciHigh": 2.1991150442477876,
+        "pValue": 0.22469382654336417,
+        "n": 113
       }
     },
     "kd10-s8::kdens3-fold": {
       "focalId": "kd10-s8",
       "opponentId": "kdens3-fold",
-      "boards": 36,
-      "rounds": 144,
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": -0.8958333333333334,
-        "se": 1.0857288075992058,
-        "ciLow": -2.888888888888889,
-        "ciHigh": 1.2708333333333333,
-        "pValue": 0.41414646338415395,
-        "n": 36
+        "mean": -0.22842920353982302,
+        "se": 0.427684276491866,
+        "ciLow": -1.071349557522124,
+        "ciHigh": 0.577433628318584,
+        "pValue": 0.5816045988502875,
+        "n": 452
       },
-      "boardWinRate": 0.4722222222222222,
-      "avgRank": 2.5381944444444446,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.46017699115044247,
+      "avgRank": 2.497787610619469,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 1.7222222222222223,
-        "se": 0.4920274884421765,
-        "ciLow": 0.8333333333333334,
-        "ciHigh": 2.638888888888889,
-        "pValue": 0.9630092476880779,
-        "n": 9
+        "mean": 1.7146017699115044,
+        "se": 0.13962582262773837,
+        "ciLow": 1.4336283185840708,
+        "ciHigh": 1.9955752212389382,
+        "pValue": 0.7720569857535616,
+        "n": 113
       }
     },
-    "hzl-rlv6-m250::arthals-resnet20": {
+    "hzl-rlv6-m250::kd10-s8": {
       "focalId": "hzl-rlv6-m250",
-      "opponentId": "arthals-resnet20",
-      "boards": 36,
-      "rounds": 144,
+      "opponentId": "kd10-s8",
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": -1.4236111111111112,
-        "se": 1.5896434237673025,
-        "ciLow": -4.423611111111111,
-        "ciHigh": 1.6319444444444444,
-        "pValue": 0.3751562109472632,
-        "n": 36
+        "mean": 0.230641592920354,
+        "se": 0.5450990141589191,
+        "ciLow": -0.8478982300884956,
+        "ciHigh": 1.290929203539823,
+        "pValue": 0.6495876030992251,
+        "n": 452
       },
-      "boardWinRate": 0.4444444444444444,
-      "avgRank": 2.5034722222222223,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.4756637168141593,
+      "avgRank": 2.4952986725663715,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 1.7222222222222223,
-        "se": 0.5343162239353151,
-        "ciLow": 0.7777777777777778,
-        "ciHigh": 2.7222222222222223,
-        "pValue": 0.9420144963759061,
-        "n": 9
+        "mean": 1.8185840707964602,
+        "se": 0.1337875074278319,
+        "ciLow": 1.5575221238938053,
+        "ciHigh": 2.088495575221239,
+        "pValue": 0.6230942264433892,
+        "n": 113
       }
     },
     "kd10-s8::kdens3-master": {
       "focalId": "kd10-s8",
       "opponentId": "kdens3-master",
-      "boards": 36,
-      "rounds": 144,
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": -0.2986111111111111,
-        "se": 0.8442628185524476,
-        "ciLow": -1.8958333333333333,
-        "ciHigh": 1.3888888888888888,
-        "pValue": 0.7155711072231942,
-        "n": 36
+        "mean": 0.22676991150442477,
+        "se": 0.42428948263770483,
+        "ciLow": -0.5862831858407079,
+        "ciHigh": 1.0459070796460177,
+        "pValue": 0.5716070982254436,
+        "n": 452
       },
-      "boardWinRate": 0.4583333333333333,
-      "avgRank": 2.4930555555555554,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.5033185840707964,
+      "avgRank": 2.488108407079646,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 1.6111111111111112,
-        "se": 0.368252043987857,
-        "ciLow": 0.9722222222222222,
-        "ciHigh": 2.3333333333333335,
-        "pValue": 0.6825793551612097,
-        "n": 9
+        "mean": 1.8495575221238938,
+        "se": 0.14105701910488824,
+        "ciLow": 1.5685840707964602,
+        "ciHigh": 2.1216814159292037,
+        "pValue": 0.49112721819545113,
+        "n": 113
       }
     },
-    "kdens3-master::hzl-rlv6-m250": {
-      "focalId": "kdens3-master",
+    "hzl-rlv6-m250::arthals-resnet20": {
+      "focalId": "hzl-rlv6-m250",
+      "opponentId": "arthals-resnet20",
+      "boards": 452,
+      "rounds": 1808,
+      "netPtsPerRound": {
+        "mean": 0.38882743362831856,
+        "se": 0.5399840244779672,
+        "ciLow": -0.6216814159292036,
+        "ciHigh": 1.454646017699115,
+        "pValue": 0.49562609347663084,
+        "n": 452
+      },
+      "boardWinRate": 0.5,
+      "avgRank": 2.4878318584070795,
+      "fullMatchCount": 113,
+      "fullMatchAvgMp": {
+        "mean": 1.8185840707964602,
+        "se": 0.1385742638448298,
+        "ciLow": 1.5530973451327434,
+        "ciHigh": 2.0973451327433628,
+        "pValue": 0.6065983504123968,
+        "n": 113
+      }
+    },
+    "kd10-s8::hzl-rlv6-m250": {
+      "focalId": "kd10-s8",
       "opponentId": "hzl-rlv6-m250",
-      "boards": 36,
-      "rounds": 144,
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": 0.2638888888888889,
-        "se": 1.6797682794549789,
-        "ciLow": -2.9652777777777777,
-        "ciHigh": 3.4652777777777777,
-        "pValue": 0.8435391152211947,
-        "n": 36
+        "mean": 0.033185840707964605,
+        "se": 0.5059735887119958,
+        "ciLow": -0.9651548672566371,
+        "ciHigh": 1.0691371681415929,
+        "pValue": 0.9275181204698826,
+        "n": 452
       },
-      "boardWinRate": 0.5555555555555556,
-      "avgRank": 2.486111111111111,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.504424778761062,
+      "avgRank": 2.4964048672566372,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 1.6666666666666667,
-        "se": 0.3333333333333333,
-        "ciLow": 1.1111111111111112,
-        "ciHigh": 2.3333333333333335,
-        "pValue": 0.8255436140964759,
-        "n": 9
-      }
-    },
-    "arthals-resnet20::kd10-s8": {
-      "focalId": "arthals-resnet20",
-      "opponentId": "kd10-s8",
-      "boards": 36,
-      "rounds": 144,
-      "netPtsPerRound": {
-        "mean": -1.75,
-        "se": 1.8869066396265255,
-        "ciLow": -5.493055555555555,
-        "ciHigh": 1.9444444444444444,
-        "pValue": 0.33116720819795054,
-        "n": 36
-      },
-      "boardWinRate": 0.4305555555555556,
-      "avgRank": 2.5729166666666665,
-      "fullMatchCount": 9,
-      "fullMatchAvgMp": {
-        "mean": 1.2222222222222223,
-        "se": 0.43390275977259196,
-        "ciLow": 0.5555555555555556,
-        "ciHigh": 2.111111111111111,
-        "pValue": 0.24018995251187203,
-        "n": 9
-      }
-    },
-    "kdens3-fold::kd10-s8": {
-      "focalId": "kdens3-fold",
-      "opponentId": "kd10-s8",
-      "boards": 36,
-      "rounds": 144,
-      "netPtsPerRound": {
-        "mean": -1.7777777777777777,
-        "se": 0.8426136691357803,
-        "ciLow": -3.513888888888889,
-        "ciHigh": -0.3125,
-        "pValue": 0.01274681329667583,
-        "n": 36
-      },
-      "boardWinRate": 0.4166666666666667,
-      "avgRank": 2.5555555555555554,
-      "fullMatchCount": 9,
-      "fullMatchAvgMp": {
-        "mean": 0.8333333333333334,
-        "se": 0.2635231383473649,
-        "ciLow": 0.3333333333333333,
-        "ciHigh": 1.3333333333333333,
-        "pValue": 0.00024993751562109475,
-        "n": 9
+        "mean": 1.5619469026548674,
+        "se": 0.12682497485865904,
+        "ciLow": 1.323008849557522,
+        "ciHigh": 1.8141592920353982,
+        "pValue": 0.14571357160709822,
+        "n": 113
       }
     },
     "hzl-rlv6-m250::kdens3-master": {
       "focalId": "hzl-rlv6-m250",
       "opponentId": "kdens3-master",
-      "boards": 36,
-      "rounds": 144,
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": 0.3055555555555556,
-        "se": 1.8341208025006925,
-        "ciLow": -3.1180555555555554,
-        "ciHigh": 3.861111111111111,
-        "pValue": 0.8605348662834291,
-        "n": 36
+        "mean": 0.6493362831858407,
+        "se": 0.5551139311580717,
+        "ciLow": -0.43639380530973454,
+        "ciHigh": 1.6875,
+        "pValue": 0.2591852036990752,
+        "n": 452
       },
-      "boardWinRate": 0.4722222222222222,
-      "avgRank": 2.4340277777777777,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.5199115044247787,
+      "avgRank": 2.4958517699115044,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 2,
-        "se": 0.408248290463863,
-        "ciLow": 1.3333333333333333,
-        "ciHigh": 2.7777777777777777,
-        "pValue": 0.4936265933516621,
-        "n": 9
+        "mean": 1.8938053097345133,
+        "se": 0.14407977309215486,
+        "ciLow": 1.6106194690265487,
+        "ciHigh": 2.1769911504424777,
+        "pValue": 0.3096725818545364,
+        "n": 113
       }
     },
-    "arthals-resnet20::kdens3-fold": {
-      "focalId": "arthals-resnet20",
+    "kdens3-master::kdens3-fold": {
+      "focalId": "kdens3-master",
       "opponentId": "kdens3-fold",
-      "boards": 36,
-      "rounds": 144,
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": 1.375,
-        "se": 2.0313392837520485,
-        "ciLow": -2.5069444444444446,
-        "ciHigh": 5.333333333333333,
-        "pValue": 0.5226193451637091,
-        "n": 36
+        "mean": 0.09789823008849557,
+        "se": 0.09077417616917728,
+        "ciLow": -0.06637168141592921,
+        "ciHigh": 0.2853982300884956,
+        "pValue": 0.2831792051987003,
+        "n": 452
       },
-      "boardWinRate": 0.5,
-      "avgRank": 2.4930555555555554,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.4911504424778761,
+      "avgRank": 2.499446902654867,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 2,
-        "se": 0.28867513459481287,
-        "ciLow": 1.5555555555555556,
-        "ciHigh": 2.5555555555555554,
-        "pValue": 0.3126718320419895,
-        "n": 9
-      }
-    },
-    "kdens3-fold::kdens3-master": {
-      "focalId": "kdens3-fold",
-      "opponentId": "kdens3-master",
-      "boards": 36,
-      "rounds": 144,
-      "netPtsPerRound": {
-        "mean": -0.6527777777777778,
-        "se": 0.49664327383566576,
-        "ciLow": -1.7708333333333333,
-        "ciHigh": 0,
-        "pValue": 0.25868532866783306,
-        "n": 36
-      },
-      "boardWinRate": 0.4722222222222222,
-      "avgRank": 2.5243055555555554,
-      "fullMatchCount": 9,
-      "fullMatchAvgMp": {
-        "mean": 1.4722222222222223,
-        "se": 0.20174776453241597,
-        "ciLow": 1.0277777777777777,
-        "ciHigh": 1.75,
-        "pValue": 0.20219945013746563,
-        "n": 9
+        "mean": 1.6858407079646018,
+        "se": 0.07632228037350201,
+        "ciLow": 1.5420353982300885,
+        "ciHigh": 1.836283185840708,
+        "pValue": 0.3796550862284429,
+        "n": 113
       }
     },
     "hzl-rlv6-m250::kdens3-fold": {
       "focalId": "hzl-rlv6-m250",
       "opponentId": "kdens3-fold",
-      "boards": 36,
-      "rounds": 144,
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": -4.430555555555555,
-        "se": 1.730865089900315,
-        "ciLow": -7.743055555555555,
-        "ciHigh": -1.1805555555555556,
-        "pValue": 0.008747813046738315,
-        "n": 36
+        "mean": 0.6321902654867256,
+        "se": 0.5438636773719788,
+        "ciLow": -0.3860619469026549,
+        "ciHigh": 1.7217920353982301,
+        "pValue": 0.23969007748062984,
+        "n": 452
       },
-      "boardWinRate": 0.375,
-      "avgRank": 2.6493055555555554,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.5066371681415929,
+      "avgRank": 2.50912610619469,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 1.3333333333333333,
-        "se": 0.5527707983925667,
-        "ciLow": 0.3333333333333333,
-        "ciHigh": 2.4444444444444446,
-        "pValue": 0.46313421644588854,
-        "n": 9
+        "mean": 1.8716814159292035,
+        "se": 0.14065647190488798,
+        "ciLow": 1.592920353982301,
+        "ciHigh": 2.146017699115044,
+        "pValue": 0.38465383654086477,
+        "n": 113
+      }
+    },
+    "kdens3-fold::kd10-s8": {
+      "focalId": "kdens3-fold",
+      "opponentId": "kd10-s8",
+      "boards": 452,
+      "rounds": 1808,
+      "netPtsPerRound": {
+        "mean": 0.44026548672566373,
+        "se": 0.4282325329661345,
+        "ciLow": -0.3915929203539823,
+        "ciHigh": 1.2759955752212389,
+        "pValue": 0.30417395651087226,
+        "n": 452
+      },
+      "boardWinRate": 0.5199115044247787,
+      "avgRank": 2.4773230088495577,
+      "fullMatchCount": 113,
+      "fullMatchAvgMp": {
+        "mean": 1.9668141592920354,
+        "se": 0.13790468922583055,
+        "ciLow": 1.6902654867256637,
+        "ciHigh": 2.234513274336283,
+        "pValue": 0.12671832041989503,
+        "n": 113
+      }
+    },
+    "arthals-resnet20::kd10-s8": {
+      "focalId": "arthals-resnet20",
+      "opponentId": "kd10-s8",
+      "boards": 452,
+      "rounds": 1808,
+      "netPtsPerRound": {
+        "mean": 0.6316371681415929,
+        "se": 0.5223253320200995,
+        "ciLow": -0.37942477876106195,
+        "ciHigh": 1.6615044247787611,
+        "pValue": 0.22969257685578606,
+        "n": 452
+      },
+      "boardWinRate": 0.5342920353982301,
+      "avgRank": 2.4751106194690267,
+      "fullMatchCount": 113,
+      "fullMatchAvgMp": {
+        "mean": 1.8628318584070795,
+        "se": 0.13745585827640444,
+        "ciLow": 1.592920353982301,
+        "ciHigh": 2.1283185840707963,
+        "pValue": 0.42014496375906024,
+        "n": 113
       }
     },
     "kdens3-fold::arthals-resnet20": {
       "focalId": "kdens3-fold",
       "opponentId": "arthals-resnet20",
-      "boards": 36,
-      "rounds": 144,
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": 0.6597222222222222,
-        "se": 1.8865688804420997,
-        "ciLow": -2.9583333333333335,
-        "ciHigh": 4.298611111111111,
-        "pValue": 0.7215696075981005,
-        "n": 36
+        "mean": 0.10398230088495575,
+        "se": 0.5396307998915574,
+        "ciLow": -0.9529867256637168,
+        "ciHigh": 1.1626106194690264,
+        "pValue": 0.8280429892526868,
+        "n": 452
       },
-      "boardWinRate": 0.5416666666666666,
-      "avgRank": 2.5069444444444446,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.4889380530973451,
+      "avgRank": 2.495575221238938,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 1.7222222222222223,
-        "se": 0.4339027597725919,
-        "ciLow": 0.9444444444444444,
-        "ciHigh": 2.5,
-        "pValue": 0.9565108722819295,
-        "n": 9
-      }
-    },
-    "arthals-resnet20::hzl-rlv6-m250": {
-      "focalId": "arthals-resnet20",
-      "opponentId": "hzl-rlv6-m250",
-      "boards": 36,
-      "rounds": 144,
-      "netPtsPerRound": {
-        "mean": 1.7986111111111112,
-        "se": 2.340016352974258,
-        "ciLow": -2.5069444444444446,
-        "ciHigh": 6.6875,
-        "pValue": 0.43314171457135714,
-        "n": 36
-      },
-      "boardWinRate": 0.5694444444444444,
-      "avgRank": 2.423611111111111,
-      "fullMatchCount": 9,
-      "fullMatchAvgMp": {
-        "mean": 2.2222222222222223,
-        "se": 0.49378857873975496,
-        "ciLow": 1.3333333333333333,
-        "ciHigh": 3.111111111111111,
-        "pValue": 0.28167958010497374,
-        "n": 9
+        "mean": 1.7787610619469028,
+        "se": 0.13625645189048885,
+        "ciLow": 1.5221238938053097,
+        "ciHigh": 2.0530973451327434,
+        "pValue": 0.8140464883779055,
+        "n": 113
       }
     },
     "arthals-resnet20::kdens3-master": {
       "focalId": "arthals-resnet20",
       "opponentId": "kdens3-master",
-      "boards": 36,
-      "rounds": 144,
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": -0.7222222222222222,
-        "se": 1.7245535935429097,
-        "ciLow": -3.9166666666666665,
-        "ciHigh": 2.736111111111111,
-        "pValue": 0.6350912271932017,
-        "n": 36
+        "mean": 0.16924778761061948,
+        "se": 0.5411227162556351,
+        "ciLow": -0.9142699115044248,
+        "ciHigh": 1.2638274336283186,
+        "pValue": 0.7470632341914522,
+        "n": 452
       },
-      "boardWinRate": 0.4722222222222222,
-      "avgRank": 2.517361111111111,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.5088495575221239,
+      "avgRank": 2.4817477876106193,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 1.6111111111111112,
-        "se": 0.5255802202340139,
-        "ciLow": 0.6666666666666666,
-        "ciHigh": 2.611111111111111,
-        "pValue": 0.7675581104723819,
-        "n": 9
+        "mean": 1.8185840707964602,
+        "se": 0.14264826758017693,
+        "ciLow": 1.5353982300884956,
+        "ciHigh": 2.106194690265487,
+        "pValue": 0.6425893526618346,
+        "n": 113
       }
     },
     "kdens3-fold::hzl-rlv6-m250": {
       "focalId": "kdens3-fold",
       "opponentId": "hzl-rlv6-m250",
-      "boards": 36,
-      "rounds": 144,
+      "boards": 452,
+      "rounds": 1808,
       "netPtsPerRound": {
-        "mean": 0.4166666666666667,
-        "se": 1.6436204231020297,
-        "ciLow": -2.7222222222222223,
-        "ciHigh": 3.6319444444444446,
-        "pValue": 0.8355411147213196,
-        "n": 36
+        "mean": -0.4894911504424779,
+        "se": 0.4815917149879983,
+        "ciLow": -1.3938053097345133,
+        "ciHigh": 0.44026548672566373,
+        "pValue": 0.3156710822294426,
+        "n": 452
       },
-      "boardWinRate": 0.5138888888888888,
-      "avgRank": 2.4756944444444446,
-      "fullMatchCount": 9,
+      "boardWinRate": 0.47123893805309736,
+      "avgRank": 2.510232300884956,
+      "fullMatchCount": 113,
       "fullMatchAvgMp": {
-        "mean": 2.111111111111111,
-        "se": 0.5121969142940492,
-        "ciLow": 1.2222222222222223,
-        "ciHigh": 3.111111111111111,
-        "pValue": 0.430142464383904,
-        "n": 9
+        "mean": 1.6946902654867257,
+        "se": 0.1371949017573616,
+        "ciLow": 1.424778761061947,
+        "ciHigh": 1.9646017699115044,
+        "pValue": 0.6670832291927018,
+        "n": 113
+      }
+    },
+    "arthals-resnet20::hzl-rlv6-m250": {
+      "focalId": "arthals-resnet20",
+      "opponentId": "hzl-rlv6-m250",
+      "boards": 452,
+      "rounds": 1808,
+      "netPtsPerRound": {
+        "mean": 0.2997787610619469,
+        "se": 0.48800690733436175,
+        "ciLow": -0.6410398230088495,
+        "ciHigh": 1.2732300884955752,
+        "pValue": 0.546113471632092,
+        "n": 452
+      },
+      "boardWinRate": 0.49889380530973454,
+      "avgRank": 2.4917035398230087,
+      "fullMatchCount": 113,
+      "fullMatchAvgMp": {
+        "mean": 1.8849557522123894,
+        "se": 0.1398438109635886,
+        "ciLow": 1.6194690265486726,
+        "ciHigh": 2.15929203539823,
+        "pValue": 0.33566608347913024,
+        "n": 113
+      }
+    },
+    "arthals-resnet20::kdens3-fold": {
+      "focalId": "arthals-resnet20",
+      "opponentId": "kdens3-fold",
+      "boards": 452,
+      "rounds": 1808,
+      "netPtsPerRound": {
+        "mean": -0.5403761061946902,
+        "se": 0.4817034331375753,
+        "ciLow": -1.4751106194690264,
+        "ciHigh": 0.3766592920353982,
+        "pValue": 0.2471882029492627,
+        "n": 452
+      },
+      "boardWinRate": 0.4690265486725664,
+      "avgRank": 2.532909292035398,
+      "fullMatchCount": 113,
+      "fullMatchAvgMp": {
+        "mean": 1.6061946902654867,
+        "se": 0.13176260105600082,
+        "ciLow": 1.3584070796460177,
+        "ciHigh": 1.8584070796460177,
+        "pValue": 0.279680079980005,
+        "n": 113
+      }
+    },
+    "kdens3-fold::kdens3-master": {
+      "focalId": "kdens3-fold",
+      "opponentId": "kdens3-master",
+      "boards": 452,
+      "rounds": 1808,
+      "netPtsPerRound": {
+        "mean": -0.1670353982300885,
+        "se": 0.10032736937754334,
+        "ciLow": -0.3866150442477876,
+        "ciHigh": 0.00331858407079646,
+        "pValue": 0.05773556610847288,
+        "n": 452
+      },
+      "boardWinRate": 0.497787610619469,
+      "avgRank": 2.499446902654867,
+      "fullMatchCount": 113,
+      "fullMatchAvgMp": {
+        "mean": 1.7035398230088497,
+        "se": 0.054119623371864684,
+        "ciLow": 1.6039823008849559,
+        "ciHigh": 1.8075221238938053,
+        "pValue": 0.3891527118220445,
+        "n": 113
       }
     }
   },
@@ -830,419 +830,419 @@
     "kdens3-master::kd10-s8": {
       "winnerId": "kdens3-master",
       "loserId": "kd10-s8",
-      "ronCount": 188,
-      "totalPoints": 4158,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 6.9940476190476195
+      "ronCount": 2885,
+      "totalPoints": 64037,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.866431835491242
     },
     "kdens3-master::hzl-rlv6-m250": {
       "winnerId": "kdens3-master",
       "loserId": "hzl-rlv6-m250",
-      "ronCount": 183,
-      "totalPoints": 4129,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 6.8080357142857135
+      "ronCount": 2888,
+      "totalPoints": 64191,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.873571972581874
     },
     "kdens3-master::kdens3-fold": {
       "winnerId": "kdens3-master",
       "loserId": "kdens3-fold",
-      "ronCount": 216,
-      "totalPoints": 4753,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 8.035714285714286
+      "ronCount": 2755,
+      "totalPoints": 61664,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.5570258948971825
     },
     "kdens3-master::arthals-resnet20": {
       "winnerId": "kdens3-master",
       "loserId": "arthals-resnet20",
-      "ronCount": 194,
-      "totalPoints": 4392,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 7.217261904761904
+      "ronCount": 2850,
+      "totalPoints": 62601,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.783130236100534
     },
     "kd10-s8::kdens3-master": {
       "winnerId": "kd10-s8",
       "loserId": "kdens3-master",
-      "ronCount": 198,
-      "totalPoints": 4306,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 7.366071428571429
+      "ronCount": 2936,
+      "totalPoints": 65252,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.9878141660319875
     },
     "kd10-s8::hzl-rlv6-m250": {
       "winnerId": "kd10-s8",
       "loserId": "hzl-rlv6-m250",
-      "ronCount": 193,
-      "totalPoints": 4195,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 7.180059523809524
+      "ronCount": 3038,
+      "totalPoints": 67379,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 7.23057882711348
     },
     "kd10-s8::kdens3-fold": {
       "winnerId": "kd10-s8",
       "loserId": "kdens3-fold",
-      "ronCount": 213,
-      "totalPoints": 4675,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 7.924107142857142
+      "ronCount": 2778,
+      "totalPoints": 61520,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.611766945925361
     },
     "kd10-s8::arthals-resnet20": {
       "winnerId": "kd10-s8",
       "loserId": "arthals-resnet20",
-      "ronCount": 191,
-      "totalPoints": 4241,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 7.105654761904762
+      "ronCount": 2757,
+      "totalPoints": 61065,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.561785986290937
     },
     "hzl-rlv6-m250::kdens3-master": {
       "winnerId": "hzl-rlv6-m250",
       "loserId": "kdens3-master",
-      "ronCount": 196,
-      "totalPoints": 4356,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 7.291666666666667
+      "ronCount": 2924,
+      "totalPoints": 64743,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.959253617669459
     },
     "hzl-rlv6-m250::kd10-s8": {
       "winnerId": "hzl-rlv6-m250",
       "loserId": "kd10-s8",
-      "ronCount": 200,
-      "totalPoints": 4475,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 7.440476190476191
+      "ronCount": 2800,
+      "totalPoints": 61800,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.664127951256664
     },
     "hzl-rlv6-m250::kdens3-fold": {
       "winnerId": "hzl-rlv6-m250",
       "loserId": "kdens3-fold",
-      "ronCount": 184,
-      "totalPoints": 4027,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 6.845238095238096
+      "ronCount": 3010,
+      "totalPoints": 66726,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 7.163937547600914
     },
     "hzl-rlv6-m250::arthals-resnet20": {
       "winnerId": "hzl-rlv6-m250",
       "loserId": "arthals-resnet20",
-      "ronCount": 156,
-      "totalPoints": 3415,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 5.803571428571429
+      "ronCount": 2964,
+      "totalPoints": 65358,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 7.054455445544554
     },
     "kdens3-fold::kdens3-master": {
       "winnerId": "kdens3-fold",
       "loserId": "kdens3-master",
-      "ronCount": 177,
-      "totalPoints": 3939,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 6.584821428571429
+      "ronCount": 2816,
+      "totalPoints": 62360,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.7022086824067015
     },
     "kdens3-fold::kd10-s8": {
       "winnerId": "kdens3-fold",
       "loserId": "kd10-s8",
-      "ronCount": 186,
-      "totalPoints": 4239,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 6.919642857142858
+      "ronCount": 2954,
+      "totalPoints": 65567,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 7.030654988575781
     },
     "kdens3-fold::hzl-rlv6-m250": {
       "winnerId": "kdens3-fold",
       "loserId": "hzl-rlv6-m250",
-      "ronCount": 200,
-      "totalPoints": 4414,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 7.440476190476191
+      "ronCount": 2743,
+      "totalPoints": 60950,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.528465346534654
     },
     "kdens3-fold::arthals-resnet20": {
       "winnerId": "kdens3-fold",
       "loserId": "arthals-resnet20",
-      "ronCount": 200,
-      "totalPoints": 4378,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 7.440476190476191
+      "ronCount": 2970,
+      "totalPoints": 66425,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 7.068735719725819
     },
     "arthals-resnet20::kdens3-master": {
       "winnerId": "arthals-resnet20",
       "loserId": "kdens3-master",
-      "ronCount": 186,
-      "totalPoints": 4091,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 6.919642857142858
+      "ronCount": 2900,
+      "totalPoints": 64493,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.902132520944402
     },
     "arthals-resnet20::kd10-s8": {
       "winnerId": "arthals-resnet20",
       "loserId": "kd10-s8",
-      "ronCount": 205,
-      "totalPoints": 4448,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 7.626488095238096
+      "ronCount": 2890,
+      "totalPoints": 64173,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.878332063975629
     },
     "arthals-resnet20::hzl-rlv6-m250": {
       "winnerId": "arthals-resnet20",
       "loserId": "hzl-rlv6-m250",
-      "ronCount": 190,
-      "totalPoints": 4188,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 7.0684523809523805
+      "ronCount": 2967,
+      "totalPoints": 65754,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 7.061595582635187
     },
     "arthals-resnet20::kdens3-fold": {
       "winnerId": "arthals-resnet20",
       "loserId": "kdens3-fold",
-      "ronCount": 176,
-      "totalPoints": 3867,
-      "sharedRounds": 2688,
-      "ronPer100Rounds": 6.547619047619048
+      "ronCount": 2711,
+      "totalPoints": 60570,
+      "sharedRounds": 42016,
+      "ronPer100Rounds": 6.452303884234577
     }
   },
   "ffaPairwiseDelta": {
-    "kdens3-master::kdens3-fold": {
-      "mean": 0.45708333333333334,
-      "se": 0.7602338468761427,
-      "ciLow": -1.0408333333333333,
-      "ciHigh": 1.9425,
-      "pValue": 0.5542228885557221,
-      "n": 600
-    },
-    "kdens3-master::arthals-resnet20": {
-      "mean": -0.10208333333333333,
-      "se": 0.8443409360521129,
-      "ciLow": -1.6845833333333333,
-      "ciHigh": 1.5570833333333334,
-      "pValue": 0.9190404797601199,
-      "n": 600
-    },
     "kdens3-master::kd10-s8": {
-      "mean": -0.4116666666666667,
-      "se": 0.7985698094051727,
-      "ciLow": -1.975,
-      "ciHigh": 1.1154166666666667,
-      "pValue": 0.5802098950524738,
-      "n": 600
-    },
-    "kdens3-fold::kdens3-master": {
-      "mean": -0.45708333333333334,
-      "se": 0.7602338468761427,
-      "ciLow": -1.94125,
-      "ciHigh": 1.0420833333333333,
-      "pValue": 0.5542228885557221,
-      "n": 600
-    },
-    "kdens3-fold::arthals-resnet20": {
-      "mean": 0.05458333333333333,
-      "se": 0.8551883453359393,
-      "ciLow": -1.7108333333333334,
-      "ciHigh": 1.7291666666666667,
-      "pValue": 0.9480259870064968,
-      "n": 600
-    },
-    "kdens3-fold::kd10-s8": {
-      "mean": 0.23625,
-      "se": 0.8096976291130316,
-      "ciLow": -1.205,
-      "ciHigh": 1.8191666666666666,
-      "pValue": 0.7781109445277361,
-      "n": 600
-    },
-    "arthals-resnet20::kdens3-master": {
-      "mean": 0.10208333333333333,
-      "se": 0.8443409360521129,
-      "ciLow": -1.55,
-      "ciHigh": 1.68625,
-      "pValue": 0.9190404797601199,
-      "n": 600
-    },
-    "arthals-resnet20::kdens3-fold": {
-      "mean": -0.05458333333333333,
-      "se": 0.8551883453359393,
-      "ciLow": -1.7154166666666666,
-      "ciHigh": 1.71375,
-      "pValue": 0.9480259870064968,
-      "n": 600
-    },
-    "arthals-resnet20::kd10-s8": {
-      "mean": -0.2925,
-      "se": 0.878698822157635,
-      "ciLow": -1.9633333333333334,
-      "ciHigh": 1.4408333333333334,
-      "pValue": 0.7471264367816092,
-      "n": 600
-    },
-    "kd10-s8::kdens3-master": {
-      "mean": 0.4116666666666667,
-      "se": 0.7985698094051727,
-      "ciLow": -1.10375,
-      "ciHigh": 1.9795833333333333,
-      "pValue": 0.5802098950524738,
-      "n": 600
-    },
-    "kd10-s8::kdens3-fold": {
-      "mean": -0.23625,
-      "se": 0.8096976291130316,
-      "ciLow": -1.8120833333333333,
-      "ciHigh": 1.22625,
-      "pValue": 0.7781109445277361,
-      "n": 600
-    },
-    "kd10-s8::arthals-resnet20": {
-      "mean": 0.2925,
-      "se": 0.878698822157635,
-      "ciLow": -1.42875,
-      "ciHigh": 1.965,
-      "pValue": 0.7471264367816092,
-      "n": 600
+      "mean": -0.1059375,
+      "se": 0.20013988567502558,
+      "ciLow": -0.508984375,
+      "ciHigh": 0.3081770833333333,
+      "pValue": 0.6091954022988506,
+      "n": 9600
     },
     "kdens3-master::hzl-rlv6-m250": {
-      "mean": 1.4283333333333332,
-      "se": 0.8248046485183024,
-      "ciLow": -0.19458333333333333,
-      "ciHigh": 3.03125,
-      "pValue": 0.09245377311344327,
-      "n": 600
+      "mean": -0.11807291666666667,
+      "se": 0.2097933493225125,
+      "ciLow": -0.516953125,
+      "ciHigh": 0.2822135416666667,
+      "pValue": 0.5652173913043478,
+      "n": 9600
     },
-    "hzl-rlv6-m250::kdens3-master": {
-      "mean": -1.4283333333333332,
-      "se": 0.8248046485183024,
-      "ciLow": -3.0279166666666666,
-      "ciHigh": 0.19541666666666666,
-      "pValue": 0.09245377311344327,
-      "n": 600
+    "kdens3-master::kdens3-fold": {
+      "mean": 0.20192708333333334,
+      "se": 0.19317953920652178,
+      "ciLow": -0.162890625,
+      "ciHigh": 0.5920052083333334,
+      "pValue": 0.28535732133933034,
+      "n": 9600
     },
-    "hzl-rlv6-m250::arthals-resnet20": {
-      "mean": -1.4066666666666667,
-      "se": 0.7876772898159864,
-      "ciLow": -2.9741666666666666,
-      "ciHigh": 0.11041666666666666,
-      "pValue": 0.06646676661669165,
-      "n": 600
-    },
-    "hzl-rlv6-m250::kd10-s8": {
-      "mean": -0.38875,
-      "se": 0.8119608550028996,
-      "ciLow": -1.9691666666666667,
-      "ciHigh": 1.1758333333333333,
-      "pValue": 0.6431784107946027,
-      "n": 600
-    },
-    "arthals-resnet20::hzl-rlv6-m250": {
-      "mean": 1.4066666666666667,
-      "se": 0.7876772898159864,
-      "ciLow": -0.10125,
-      "ciHigh": 2.98125,
-      "pValue": 0.06646676661669165,
-      "n": 600
+    "kd10-s8::kdens3-master": {
+      "mean": 0.1059375,
+      "se": 0.20013988567502558,
+      "ciLow": -0.3067447916666667,
+      "ciHigh": 0.5112239583333333,
+      "pValue": 0.6091954022988506,
+      "n": 9600
     },
     "kd10-s8::hzl-rlv6-m250": {
-      "mean": 0.38875,
-      "se": 0.8119608550028996,
-      "ciLow": -1.1641666666666666,
-      "ciHigh": 1.9691666666666667,
-      "pValue": 0.6431784107946027,
-      "n": 600
+      "mean": -0.14427083333333332,
+      "se": 0.20597882035014756,
+      "ciLow": -0.5296875,
+      "ciHigh": 0.2671354166666667,
+      "pValue": 0.5162418790604698,
+      "n": 9600
     },
-    "kdens3-fold::hzl-rlv6-m250": {
-      "mean": 1.13625,
-      "se": 0.8333192943656064,
-      "ciLow": -0.42375,
-      "ciHigh": 2.72625,
-      "pValue": 0.16041979010494753,
-      "n": 600
+    "kd10-s8::kdens3-fold": {
+      "mean": 0.06291666666666666,
+      "se": 0.19901708156426037,
+      "ciLow": -0.34182291666666664,
+      "ciHigh": 0.438203125,
+      "pValue": 0.7721139430284858,
+      "n": 9600
+    },
+    "hzl-rlv6-m250::kdens3-master": {
+      "mean": 0.11807291666666667,
+      "se": 0.2097933493225125,
+      "ciLow": -0.2821875,
+      "ciHigh": 0.5177604166666666,
+      "pValue": 0.5652173913043478,
+      "n": 9600
+    },
+    "hzl-rlv6-m250::kd10-s8": {
+      "mean": 0.14427083333333332,
+      "se": 0.20597882035014756,
+      "ciLow": -0.2646354166666667,
+      "ciHigh": 0.5303125,
+      "pValue": 0.5162418790604698,
+      "n": 9600
     },
     "hzl-rlv6-m250::kdens3-fold": {
-      "mean": -1.13625,
-      "se": 0.8333192943656064,
-      "ciLow": -2.725,
-      "ciHigh": 0.42875,
-      "pValue": 0.16041979010494753,
-      "n": 600
+      "mean": 0.324375,
+      "se": 0.20676557745441798,
+      "ciLow": -0.03669270833333333,
+      "ciHigh": 0.7301041666666667,
+      "pValue": 0.08945527236381809,
+      "n": 9600
+    },
+    "kdens3-fold::kdens3-master": {
+      "mean": -0.20192708333333334,
+      "se": 0.19317953920652178,
+      "ciLow": -0.59125,
+      "ciHigh": 0.16299479166666667,
+      "pValue": 0.28535732133933034,
+      "n": 9600
+    },
+    "kdens3-fold::kd10-s8": {
+      "mean": -0.06291666666666666,
+      "se": 0.19901708156426037,
+      "ciLow": -0.43776041666666665,
+      "ciHigh": 0.34294270833333335,
+      "pValue": 0.7721139430284858,
+      "n": 9600
+    },
+    "kdens3-fold::hzl-rlv6-m250": {
+      "mean": -0.324375,
+      "se": 0.20676557745441798,
+      "ciLow": -0.72984375,
+      "ciHigh": 0.03697916666666667,
+      "pValue": 0.08945527236381809,
+      "n": 9600
+    },
+    "kd10-s8::arthals-resnet20": {
+      "mean": 0.265,
+      "se": 0.20653182244511786,
+      "ciLow": -0.13471354166666666,
+      "ciHigh": 0.6830989583333333,
+      "pValue": 0.20839580209895053,
+      "n": 9600
+    },
+    "hzl-rlv6-m250::arthals-resnet20": {
+      "mean": 0.4052604166666667,
+      "se": 0.20768640225318524,
+      "ciLow": 0.0046875,
+      "ciHigh": 0.8134114583333333,
+      "pValue": 0.046476761619190406,
+      "n": 9600
+    },
+    "kdens3-fold::arthals-resnet20": {
+      "mean": 0.11442708333333333,
+      "se": 0.20585238540508202,
+      "ciLow": -0.27122395833333335,
+      "ciHigh": 0.5318489583333333,
+      "pValue": 0.5492253873063468,
+      "n": 9600
+    },
+    "arthals-resnet20::kd10-s8": {
+      "mean": -0.265,
+      "se": 0.20653182244511786,
+      "ciLow": -0.6830729166666667,
+      "ciHigh": 0.13559895833333332,
+      "pValue": 0.20839580209895053,
+      "n": 9600
+    },
+    "arthals-resnet20::hzl-rlv6-m250": {
+      "mean": -0.4052604166666667,
+      "se": 0.20768640225318524,
+      "ciLow": -0.8131510416666666,
+      "ciHigh": -0.0023177083333333335,
+      "pValue": 0.046476761619190406,
+      "n": 9600
+    },
+    "arthals-resnet20::kdens3-fold": {
+      "mean": -0.11442708333333333,
+      "se": 0.20585238540508202,
+      "ciLow": -0.5318229166666667,
+      "ciHigh": 0.27361979166666667,
+      "pValue": 0.5492253873063468,
+      "n": 9600
+    },
+    "kdens3-master::arthals-resnet20": {
+      "mean": 0.14520833333333333,
+      "se": 0.21142627809851466,
+      "ciLow": -0.258828125,
+      "ciHigh": 0.5392447916666666,
+      "pValue": 0.49725137431284355,
+      "n": 9600
+    },
+    "arthals-resnet20::kdens3-master": {
+      "mean": -0.14520833333333333,
+      "se": 0.21142627809851466,
+      "ciLow": -0.53578125,
+      "ciHigh": 0.259453125,
+      "pValue": 0.49725137431284355,
+      "n": 9600
     }
   },
   "styleProfiles": {
     "kdens3-master": {
       "modelId": "kdens3-master",
-      "totalRounds": 5504,
-      "winRate": 0.2474563953488372,
-      "tsumoShareOfWins": 0.2834067547723935,
-      "dealInRate": 0.17296511627906977,
-      "drawRate": 0.01998546511627907,
-      "avgPureFanOnWin": 13.389867841409691,
-      "avgTotalFanOnWin": 14.757709251101321,
-      "highFan16Rate": 0.25844346549192365,
-      "highFan24Rate": 0.08370044052863436,
-      "openMeldRoundRate": 0.6019258720930233,
-      "avgMeldsPerRound": 0.9898255813953488,
-      "avgWinTurn": 11.92143906020558,
-      "avgInferMs": 42.35344479620094,
-      "totalDecisions": 80864
+      "totalRounds": 80128,
+      "winRate": 0.24422174520766773,
+      "tsumoShareOfWins": 0.2902038939138433,
+      "dealInRate": 0.17581869009584664,
+      "drawRate": 0.020766773162939296,
+      "avgPureFanOnWin": 13.156778578363738,
+      "avgTotalFanOnWin": 14.518319791506975,
+      "highFan16Rate": 0.2311308702539731,
+      "highFan24Rate": 0.09218662169758292,
+      "openMeldRoundRate": 0.6054313099041534,
+      "avgMeldsPerRound": 0.9956195087859425,
+      "avgWinTurn": 11.91701159997956,
+      "avgInferMs": 33.378966697375134,
+      "totalDecisions": 1184261
     },
     "kd10-s8": {
       "modelId": "kd10-s8",
-      "totalRounds": 5504,
-      "winRate": 0.25018168604651164,
-      "tsumoShareOfWins": 0.27959331880900506,
-      "dealInRate": 0.17732558139534885,
-      "drawRate": 0.01744186046511628,
-      "avgPureFanOnWin": 12.88888888888889,
-      "avgTotalFanOnWin": 14.255628177196805,
-      "highFan16Rate": 0.22294843863471314,
-      "highFan24Rate": 0.074800290486565,
-      "openMeldRoundRate": 0.5997456395348837,
-      "avgMeldsPerRound": 0.9760174418604651,
-      "avgWinTurn": 11.761801016702977,
-      "avgInferMs": 14.164597952031105,
-      "totalDecisions": 80177
+      "totalRounds": 80128,
+      "winRate": 0.24531998801916932,
+      "tsumoShareOfWins": 0.28468230147021417,
+      "dealInRate": 0.17573132987220447,
+      "drawRate": 0.020067891373801917,
+      "avgPureFanOnWin": 13.113801699140256,
+      "avgTotalFanOnWin": 14.470010683217174,
+      "highFan16Rate": 0.22765427074324668,
+      "highFan24Rate": 0.09243526479116854,
+      "openMeldRoundRate": 0.6038962659744409,
+      "avgMeldsPerRound": 0.9908521365814696,
+      "avgWinTurn": 11.89672890064608,
+      "avgInferMs": 12.636981404412833,
+      "totalDecisions": 1181248
     },
     "hzl-rlv6-m250": {
       "modelId": "hzl-rlv6-m250",
-      "totalRounds": 5504,
-      "winRate": 0.2376453488372093,
-      "tsumoShareOfWins": 0.2798165137614679,
-      "dealInRate": 0.17659883720930233,
-      "drawRate": 0.017623546511627907,
-      "avgPureFanOnWin": 13.0848623853211,
-      "avgTotalFanOnWin": 14.46788990825688,
-      "highFan16Rate": 0.2301223241590214,
-      "highFan24Rate": 0.07186544342507645,
-      "openMeldRoundRate": 0.6429869186046512,
-      "avgMeldsPerRound": 1.0753997093023255,
-      "avgWinTurn": 11.82262996941896,
-      "avgInferMs": 45.849960164767495,
-      "totalDecisions": 81084
+      "totalRounds": 80128,
+      "winRate": 0.24867711661341854,
+      "tsumoShareOfWins": 0.28269597510789923,
+      "dealInRate": 0.17760333466453673,
+      "drawRate": 0.018457967252396165,
+      "avgPureFanOnWin": 13.076733915487303,
+      "avgTotalFanOnWin": 14.449412827461607,
+      "highFan16Rate": 0.2272407909264278,
+      "highFan24Rate": 0.08566696778078892,
+      "openMeldRoundRate": 0.6418730031948882,
+      "avgMeldsPerRound": 1.074206269968051,
+      "avgWinTurn": 11.908712235270501,
+      "avgInferMs": 35.02690454732269,
+      "totalDecisions": 1175043
     },
     "kdens3-fold": {
       "modelId": "kdens3-fold",
-      "totalRounds": 5504,
-      "winRate": 0.24636627906976744,
-      "tsumoShareOfWins": 0.2942477876106195,
-      "dealInRate": 0.17859738372093023,
-      "drawRate": 0.019622093023255814,
-      "avgPureFanOnWin": 13.103982300884956,
-      "avgTotalFanOnWin": 14.498525073746313,
-      "highFan16Rate": 0.23303834808259588,
-      "highFan24Rate": 0.08185840707964602,
-      "openMeldRoundRate": 0.5935683139534884,
-      "avgMeldsPerRound": 0.9583938953488372,
-      "avgWinTurn": 12.078171091445428,
-      "avgInferMs": 43.81983011167321,
-      "totalDecisions": 79876
+      "totalRounds": 80128,
+      "winRate": 0.2435727835463259,
+      "tsumoShareOfWins": 0.28749295485986576,
+      "dealInRate": 0.17068939696485624,
+      "drawRate": 0.02140325479233227,
+      "avgPureFanOnWin": 13.119639288825127,
+      "avgTotalFanOnWin": 14.486345237485269,
+      "highFan16Rate": 0.2276989291386996,
+      "highFan24Rate": 0.08864067223446226,
+      "openMeldRoundRate": 0.6017996206070287,
+      "avgMeldsPerRound": 0.9827026757188498,
+      "avgWinTurn": 11.873392427114823,
+      "avgInferMs": 34.12175012573409,
+      "totalDecisions": 1153220
     },
     "arthals-resnet20": {
       "modelId": "arthals-resnet20",
-      "totalRounds": 5504,
-      "winRate": 0.24527616279069767,
-      "tsumoShareOfWins": 0.27555555555555555,
-      "dealInRate": 0.17478197674418605,
-      "drawRate": 0.017623546511627907,
-      "avgPureFanOnWin": 13.054814814814815,
-      "avgTotalFanOnWin": 14.411111111111111,
-      "highFan16Rate": 0.22740740740740742,
-      "highFan24Rate": 0.08148148148148149,
-      "openMeldRoundRate": 0.6271802325581395,
-      "avgMeldsPerRound": 1.042514534883721,
-      "avgWinTurn": 11.887407407407407,
-      "avgInferMs": 19.60985764372386,
-      "totalDecisions": 80432
+      "totalRounds": 80128,
+      "winRate": 0.24317342252396165,
+      "tsumoShareOfWins": 0.2823710546574288,
+      "dealInRate": 0.17541932907348243,
+      "drawRate": 0.019443889776357828,
+      "avgPureFanOnWin": 13.12050295098794,
+      "avgTotalFanOnWin": 14.504490633820888,
+      "highFan16Rate": 0.22935591480626122,
+      "highFan24Rate": 0.08570695406723121,
+      "openMeldRoundRate": 0.6322009784345048,
+      "avgMeldsPerRound": 1.055648462460064,
+      "avgWinTurn": 11.907775211701308,
+      "avgInferMs": 15.472527796608238,
+      "totalDecisions": 1178651
     }
   },
   "insights": [
-    "종합 1위: **Zashiki** (공식 16국 일장전 평균 **1.84 MP** (4·2·1·0 기준 1.75, 1위율 28.5%), 국당 +0.22점, 일장전 평균 +3.5점, Elo 1491)",
-    "1~2위 격차 (Zashiki vs KDens3): 공유 4인 패산 기준 국당 +0.10점 (오차범위 내 박빙, p=0.919)",
-    "최상위↔최하위 격차 (Zashiki vs HZL-RLV6): 일장전(16국) 환산 약 16.6점 차이",
-    "가장 압도적인 상성 (1v3): **Zashiki → HZL-RLV6** (국당 +1.80점, 패산 승률 56.9%)",
-    "가장 힘든 상성 (1v3): **HZL-RLV6 → KDens-Fold** (국당 -4.43점, 패산 승률 37.5%)",
-    "기풍 극단: 최고 화료율 **KD10** (25.0%) · 최저 방총률 **KDens3** (17.3%) · 최고 평균 역점 **KDens3** (13.4점) · 최고 추론 속도 **KD10** (14.2ms/수)"
+    "종합 1위: **HZL-RLV6** (공식 16국 일장전 평균 **1.80 MP** (4·2·1·0 기준 1.75, 1위율 26.5%), 국당 +0.19점, 일장전 평균 +3.0점, Elo 1494)",
+    "1~2위 격차 (HZL-RLV6 vs KDens3): 공유 4인 패산 기준 국당 +0.12점 (오차범위 내 박빙, p=0.565)",
+    "최상위↔최하위 격차 (HZL-RLV6 vs Zashiki): 일장전(16국) 환산 약 5.8점 차이",
+    "가장 압도적인 상성 (1v3): **KDens3 → Zashiki** (국당 +0.70점, 패산 승률 48.6%)",
+    "가장 힘든 상성 (1v3): **Zashiki → KDens-Fold** (국당 -0.54점, 패산 승률 46.9%)",
+    "기풍 극단: 최고 화료율 **HZL-RLV6** (24.9%) · 최저 방총률 **KDens-Fold** (17.1%) · 최고 평균 역점 **KDens3** (13.2점) · 최고 추론 속도 **KD10** (12.6ms/수)"
   ]
 }

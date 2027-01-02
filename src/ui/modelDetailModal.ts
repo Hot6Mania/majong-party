@@ -69,7 +69,7 @@ export function openModelDetailModal(
       ? `
       <div class="mdm-section mdm-bench-card">
         <div class="mdm-sec-head">
-          <h4>10,656국 9종 복식 리그 실측 성적표</h4>
+          <h4>10만국 정밀 평가 · 복식 리그 실측 성적표</h4>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span class="mdm-chip is-accent">9종 중 #${bm.rank} · 16국 일장전 ${bm.avgMp.toFixed(2)} MP</span>
             <button type="button" class="mp-btn mp-btn-xs" id="mdm-open-full-bench">전체 실측표 · 상성 보기 ↗</button>

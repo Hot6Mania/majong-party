@@ -69,17 +69,17 @@ export interface CalibratedAiModelMeta {
 }
 
 /**
- * Calibrated online strength ratings anchored to the verified 10,656-round (9-model)
- * MCR AI Arena benchmark (`tools/ai-arena/results/20270102-072758_deep_1v3`).
+ * Calibrated online strength ratings anchored to the verified 100,160-round Top-5 precision
+ * benchmark (`finals_top5_100k`) and 10,656-round 9-model league (`20270102-072758_deep_1v3`).
  * Shared identically by the authoritative server and frontend lobby UI.
  */
 export const CALIBRATED_AI_MODELS: readonly CalibratedAiModelMeta[] = [
-  // Top-3 최상급 Neural AIs (9종 10,656국 + 5강 6,880국 기준 · 10만국 추가 검증 예정)
+  // Top-3 최상급 Neural AIs (100,160국 정밀 평가 1~3위: HZL-RLV6 · KDens3 · KD10)
+  { modelId: 'hzl-rlv6-m250', shortName: 'HZL-RLV6', roomLabel: '최상급 AI · HZL-RLV6', tierLabel: '최상급', calibratedRating: 2020, isNeural: true },
   { modelId: 'kdens3-master', shortName: 'KDens3', roomLabel: '최상급 AI · KDens3', tierLabel: '최상급', calibratedRating: 2015, isNeural: true },
   { modelId: 'kd10-s8', shortName: 'KD10', roomLabel: '최상급 AI · KD10', tierLabel: '최상급', calibratedRating: 2010, isNeural: true },
-  { modelId: 'hzl-rlv6-m250', shortName: 'HZL-RLV6', roomLabel: '최상급 AI · HZL-RLV6', tierLabel: '최상급', calibratedRating: 2005, isNeural: true },
-  // Upper-elite Neural AIs (Top-5 finalists: KDens-Fold & Zashiki)
-  { modelId: 'kdens3-fold', shortName: 'KDens-Fold', roomLabel: '최상급 AI · KDens-Fold', tierLabel: '최상급', calibratedRating: 1965, isNeural: true },
+  // Upper-elite Neural AIs (100,160국 정밀 평가 4~5위: KDens-Fold · Zashiki)
+  { modelId: 'kdens3-fold', shortName: 'KDens-Fold', roomLabel: '최상급 AI · KDens-Fold', tierLabel: '최상급', calibratedRating: 1970, isNeural: true },
   { modelId: 'arthals-resnet20', shortName: 'Zashiki', roomLabel: '최상급 AI · Zashiki', tierLabel: '최상급', calibratedRating: 1960, isNeural: true },
   // 고급 Neural AIs (9-model league 5th~9th)
   { modelId: 'kdens-s0', shortName: 'KDens-S0', roomLabel: '고급 AI · KDens-S0', tierLabel: '고급', calibratedRating: 1930, isNeural: true },

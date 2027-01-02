@@ -1155,7 +1155,7 @@ export async function renderLobbyView(
                 <span class="mp-sub">하가·대면·상가 순서로 배치돼요 · 마우스를 올리면 모델 설명이 바로 나와요</span>
               </div>
               <div class="mp-opp-tools">
-                <button type="button" class="mp-btn mp-btn-sm mp-bench-open-btn" id="lobby-open-benchmark" title="9종 딥러닝 AI 10,656국 복식 리그 실측 서열·상성 매트릭스 보기">${SVG_CHART} <span>10,656국 실측 데이터</span></button>
+                <button type="button" class="mp-btn mp-btn-sm mp-bench-open-btn" id="lobby-open-benchmark" title="상위 5종 100,160국 정밀 평가 및 9종 통합 실측 서열·상성 매트릭스 보기">${SVG_CHART} <span>10만국 실측 데이터</span></button>
                 <button type="button" class="mp-btn mp-btn-sm" id="lobby-shuffle-seats" title="선택한 3명의 AI를 하가·대면·상가에 랜덤 재배치">${SVG_SHUFFLE} <span>자리 셔플</span></button>
                 <button type="button" class="mp-btn mp-btn-sm" id="lobby-random-pick" title="아래 필터 조건에 맞는 AI 3명을 랜덤으로 조합 (기본: 연습 봇 제외)">${SVG_DICE} <span>랜덤 3인</span></button>
                 <button type="button" class="mp-btn mp-btn-sm ${prefs.shuffleSeatsOnStart ? 'is-on' : ''}" id="lobby-auto-shuffle-toggle" title="대국 시작을 누를 때마다 3명의 좌석을 자동으로 랜덤 배치">${SVG_REPEAT} <span>시작 시 셔플 ${prefs.shuffleSeatsOnStart ? 'ON' : 'OFF'}</span></button>

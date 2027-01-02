@@ -176,7 +176,7 @@ export async function renderModelsView(
         <div class="mp-stat-group">
           <div class="mp-stat-pill">준비된 딥러닝 AI <b>${readyNeuralCount}/${totalNeuralCount}종</b> · ${fmtBytes(totalPublicBytes + totalVaultBytes)}</div>
           ${totalVaultBytes > 0 ? `<div class="mp-stat-pill">다운로드 보관함 <b>${vaultFiles.length}파일 · ${fmtBytes(totalVaultBytes)}</b></div>` : ''}
-          <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="models-open-benchmark">10,656국 실측 벤치마크 보기</button>
+          <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="models-open-benchmark">10만국 실측 벤치마크 보기</button>
           ${vaultFiles.length > 0 ? `<button type="button" class="mp-btn mp-btn-sm mp-btn-danger" id="models-clear-all-vault">다운받은 모델 전부 삭제</button>` : ''}
         </div>
       </div>
