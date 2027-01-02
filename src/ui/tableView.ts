@@ -352,6 +352,9 @@ export class McrTableViewController {
           this.immersiveMode = false;
         }
         this.render();
+      } else {
+        if (this.fxPortalHost) this.positionPortalToStage(this.fxPortalHost);
+        if (this.afterPortalHost && this.afterFeedback) this.positionPortalToStage(this.afterPortalHost);
       }
     };
     window.addEventListener('resize', this.orientResizeHandler);
@@ -1200,10 +1203,23 @@ export class McrTableViewController {
     const stageEl = this.container.querySelector<HTMLElement>('#mcr-stage');
     if (stageEl) {
       const r = stageEl.getBoundingClientRect();
-      host.style.left = `${Math.round(r.left)}px`;
-      host.style.top = `${Math.round(r.top)}px`;
-      host.style.width = `${Math.round(r.width)}px`;
-      host.style.height = `${Math.round(r.height)}px`;
+      if (isOnlineForcedLandscapeActive()) {
+        const sw = Math.round(stageEl.clientWidth || r.height);
+        const sh = Math.round(stageEl.clientHeight || r.width);
+        host.style.left = `${Math.round(r.right)}px`;
+        host.style.top = `${Math.round(r.top)}px`;
+        host.style.width = `${sw}px`;
+        host.style.height = `${sh}px`;
+        host.style.transformOrigin = 'top left';
+        host.style.transform = 'rotate(90deg)';
+      } else {
+        host.style.left = `${Math.round(r.left)}px`;
+        host.style.top = `${Math.round(r.top)}px`;
+        host.style.width = `${Math.round(r.width)}px`;
+        host.style.height = `${Math.round(r.height)}px`;
+        host.style.transformOrigin = '';
+        host.style.transform = '';
+      }
     }
   }
 
@@ -1503,9 +1519,10 @@ export class McrTableViewController {
     pos: 'bottom' | 'right' | 'top' | 'left',
     kind: 'tsumo' | 'ron',
   ): void {
+    const rotated = isOnlineForcedLandscapeActive();
     const rect = canvas.getBoundingClientRect();
-    const w = Math.max(240, rect.width || 640);
-    const h = Math.max(200, rect.height || 480);
+    const w = Math.max(240, canvas.clientWidth || (rotated ? rect.height : rect.width) || 640);
+    const h = Math.max(200, canvas.clientHeight || (rotated ? rect.width : rect.height) || 480);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -1525,8 +1542,13 @@ export class McrTableViewController {
     if (tileEl) {
       const tr = tileEl.getBoundingClientRect();
       if (tr.width > 0 && tr.height > 0) {
-        ox = Math.max(18, Math.min(w - 18, tr.left + tr.width * 0.5 - rect.left));
-        oy = Math.max(18, Math.min(h - 16, tr.top + tr.height * 0.5 - rect.top));
+        if (rotated) {
+          ox = Math.max(18, Math.min(w - 18, tr.top + tr.height * 0.5 - rect.top));
+          oy = Math.max(18, Math.min(h - 16, rect.right - (tr.left + tr.width * 0.5)));
+        } else {
+          ox = Math.max(18, Math.min(w - 18, tr.left + tr.width * 0.5 - rect.left));
+          oy = Math.max(18, Math.min(h - 16, tr.top + tr.height * 0.5 - rect.top));
+        }
       }
     }
 
@@ -3505,11 +3527,24 @@ export class McrTableViewController {
       const btn = this.container.querySelector<HTMLElement>('#tb-theme-btn');
       if (pop && btn) {
         const br = btn.getBoundingClientRect();
-        const pw = Math.min(370, window.innerWidth - 24);
-        const left = Math.max(12, Math.min(window.innerWidth - pw - 12, br.left + br.width * 0.5 - pw * 0.5));
-        pop.style.left = `${Math.round(left)}px`;
-        pop.style.right = 'auto';
-        pop.style.top = `${Math.round(br.bottom + 6)}px`;
+        if (isOnlineForcedLandscapeActive()) {
+          const shell = this.container.querySelector<HTMLElement>('.mcr-play-shell');
+          const shellW = shell?.clientWidth || Math.max(window.innerWidth, window.innerHeight);
+          const sr = shell?.getBoundingClientRect();
+          const pw = Math.min(370, shellW - 24);
+          const btnCenterX = br.top - (sr?.top ?? 0) + br.height * 0.5;
+          const btnBottomY = (sr?.right ?? window.innerWidth) - br.left;
+          const left = Math.max(12, Math.min(shellW - pw - 12, btnCenterX - pw * 0.5));
+          pop.style.left = `${Math.round(left)}px`;
+          pop.style.right = 'auto';
+          pop.style.top = `${Math.round(btnBottomY + 6)}px`;
+        } else {
+          const pw = Math.min(370, window.innerWidth - 24);
+          const left = Math.max(12, Math.min(window.innerWidth - pw - 12, br.left + br.width * 0.5 - pw * 0.5));
+          pop.style.left = `${Math.round(left)}px`;
+          pop.style.right = 'auto';
+          pop.style.top = `${Math.round(br.bottom + 6)}px`;
+        }
       }
     }
 
@@ -4523,16 +4558,20 @@ export class McrTableViewController {
         downEv.stopPropagation();
         this.cleanupActiveStampDrag?.();
         const pointerId = downEv.pointerId;
-        const startY = downEv.clientY;
+        const rotated = isOnlineForcedLandscapeActive();
+        const startAxis = rotated ? downEv.clientX : downEv.clientY;
         const startTopPct = this.stampHudTopPct;
         const liveStage = this.container.querySelector<HTMLElement>('#mcr-stage') ?? stageEl;
-        const stageH = Math.max(180, liveStage.getBoundingClientRect().height);
+        const stageH = Math.max(
+          180,
+          liveStage.clientHeight || (rotated ? liveStage.getBoundingClientRect().width : liveStage.getBoundingClientRect().height),
+        );
         const dragSlop = downEv.pointerType === 'mouse' ? 4 : 8;
         let dragging = false;
 
         const onMove = (ev: PointerEvent) => {
           if (ev.pointerId !== pointerId) return;
-          const dy = ev.clientY - startY;
+          const dy = rotated ? startAxis - ev.clientX : ev.clientY - startAxis;
           const liveHud = this.container.querySelector<HTMLElement>('#mcr-stamp-hud');
           if (!dragging) {
             if (Math.abs(dy) < dragSlop) return;

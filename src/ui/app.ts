@@ -952,6 +952,10 @@ export class MahjongPartyApp {
                 matchId: info.matchId,
                 roundIndex: info.roundIndex,
               }),
+            onMobileOrientationChange: (pref) => {
+              this.tableMobileLandscapePref = pref === 'landscape';
+              setOnlineForcedLandscapeEligible(pref === 'landscape');
+            },
           },
         );
       } else {

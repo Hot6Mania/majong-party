@@ -12,6 +12,7 @@
 import { MATCH_LENGTH_LABELS } from '../mcr/mcrGame.ts';
 import { WIND_CHARS, WIND_NAMES_KO, tileIdToCode, tileSvgUrl } from '../mcr/tiles.ts';
 import type { McrTableSnapshot, SeatSnapshot } from '../session/types.ts';
+import { isOnlineForcedLandscapeActive } from '../ui/mobileViewport.ts';
 
 export type TableMatThemeId = 'beige' | 'emerald' | 'navy' | 'sky' | 'charcoal' | 'sakura';
 export type TileBackThemeId = 'amber' | 'jade' | 'cobalt' | 'crimson' | 'slate';
@@ -2682,15 +2683,38 @@ export class McrTable3DRenderer {
   }
 
   /**
+   * Read true untransformed CSS layout width/height of the canvas.
+   * Under CSS 90° forced-landscape (`html.is-online-forced-landscape`), `getBoundingClientRect()`
+   * returns swapped portrait-axis dimensions (`width < height`), whereas `clientWidth/clientHeight`
+   * always reflect the true landscape layout box.
+   */
+  private getCanvasLayoutSize(minW: number, minH: number): { cssW: number; cssH: number } {
+    let w = this.canvas.clientWidth;
+    let h = this.canvas.clientHeight;
+    if (!(w > 0 && h > 0)) {
+      const rect = this.canvas.getBoundingClientRect();
+      if (isOnlineForcedLandscapeActive()) {
+        w = rect.height;
+        h = rect.width;
+      } else {
+        w = rect.width;
+        h = rect.height;
+      }
+    }
+    return {
+      cssW: Math.max(minW, w || 900),
+      cssH: Math.max(minH, h || 560),
+    };
+  }
+
+  /**
    * Project board-aligned nameplate anchors:
    *  - top (대면/서가): empty space to the RIGHT of Toimen's river (zero collision with melds/hand!)
    *  - left (상가) & right (하가): snugly beside left/right board rails
    *  - self (나/동가): empty space above-left of the self hand
    */
   getSeatPlateAnchors(): SeatPlateAnchors {
-    const rect = this.canvas.getBoundingClientRect();
-    const cssW = Math.max(300, rect.width || this.canvas.clientWidth || 900);
-    const cssH = Math.max(220, rect.height || this.canvas.clientHeight || 560);
+    const { cssW, cssH } = this.getCanvasLayoutSize(300, 220);
     const cam = createCamera(cssW, cssH);
     const b = computeCameraBasis(cam);
     const compact = cssW < 760 || cssH < 480;
@@ -3109,9 +3133,7 @@ export class McrTable3DRenderer {
 
   render(snap: McrTableSnapshot): void {
     this.lastSnap = snap;
-    const rect = this.canvas.getBoundingClientRect();
-    const cssW = Math.max(320, rect.width || this.canvas.clientWidth || 900);
-    const cssH = Math.max(240, rect.height || this.canvas.clientHeight || 560);
+    const { cssW, cssH } = this.getCanvasLayoutSize(320, 240);
     // Supersample up to 3x DPR on mobile/high-DPI screens so river tiles (`강`) look razor-sharp!
     const rawDpr = window.devicePixelRatio || 1;
     const dpr = Math.min(3, Math.max(cssW <= 960 ? 2.5 : 1.5, rawDpr));

@@ -29275,11 +29275,37 @@ html[data-theme='light'] .ar-page {
   }
 }
 
+html.is-online-forced-landscape .mp-app.is-in-table .mp-main {
+  position: relative !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  min-height: 0 !important;
+}
+
 html.is-online-forced-landscape .mcr-play-shell {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  min-height: 0 !important;
   --hand-tile-w: clamp(26px, min(4.6vh, 10.5vw), 44px);
   --hand-tile-h: clamp(35px, min(6.2vh, 14.0vw), 59px);
   --hand-gap: 1.5px;
   --hand-drawn-gap: 6px;
+}
+
+html.is-online-forced-landscape .mcr-play-shell.is-layout-sidebar {
+  --hand-tile-w: clamp(21px, min(4.0vh, 10.0vw), 38px);
+  --hand-tile-h: clamp(28px, min(5.4vh, 13.4vw), 51px);
+  --hand-gap: 1px;
+  --hand-drawn-gap: 5px;
+}
+
+html.is-online-forced-landscape .mcr-play-shell .mcr-theme-pop {
+  width: min(370px, calc(100% - 24px)) !important;
+  max-height: calc(100% - 42px) !important;
 }
 
 html.is-online-forced-landscape .mcr-play-shell .mcr-hud-bar {
