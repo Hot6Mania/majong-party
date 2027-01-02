@@ -5,7 +5,7 @@
  * seamlessly between the Lobby, Live Tabletop, and Paipu Replay Viewer.
  */
 
-import { isDesktopNativeApp } from '../native/androidBridge.ts';
+import { isDesktopNativeApp, isNativeApp } from '../native/androidBridge.ts';
 import {
   TABLE_MAT_THEMES,
   TILE_BACK_THEMES,
@@ -19,11 +19,23 @@ import {
 const APPEARANCE_KEY = 'mahjong_party_table_appearance_v1';
 const LEGACY_VIEW_PREF_KEY = 'mahjong_party_table_view_prefs_v2';
 const DESKTOP_2D_EXPLICIT_KEY = 'mp_desktop_2d_explicit';
+const MOBILE_WEB_2D_EXPLICIT_KEY = 'mp_mobile_web_2d_explicit';
+
+function isMobileWebBrowser(): boolean {
+  if (typeof window === 'undefined' || isNativeApp()) return false;
+  return (
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches) ||
+    /Android|iPhone|iPad|iPod|Mobile|SamsungBrowser/i.test(navigator.userAgent || '')
+  );
+}
 
 export function markTableModeExplicit(mode: '3d' | '2d'): void {
-  if (!isDesktopNativeApp()) return;
   try {
-    localStorage.setItem(DESKTOP_2D_EXPLICIT_KEY, mode === '2d' ? '1' : '0');
+    if (isDesktopNativeApp()) {
+      localStorage.setItem(DESKTOP_2D_EXPLICIT_KEY, mode === '2d' ? '1' : '0');
+    } else if (isMobileWebBrowser()) {
+      localStorage.setItem(MOBILE_WEB_2D_EXPLICIT_KEY, mode === '2d' ? '1' : '0');
+    }
   } catch {
     // ignore
   }
@@ -70,12 +82,17 @@ function esc(s: unknown): string {
 }
 
 export function loadTableAppearance(): TableAppearancePrefs {
-  const desktopForceDefault3d = (() => {
-    if (!isDesktopNativeApp()) return false;
+  const forceDefault3d = (() => {
     try {
-      return localStorage.getItem(DESKTOP_2D_EXPLICIT_KEY) !== '1';
+      if (isDesktopNativeApp()) {
+        return localStorage.getItem(DESKTOP_2D_EXPLICIT_KEY) !== '1';
+      }
+      if (isMobileWebBrowser()) {
+        return localStorage.getItem(MOBILE_WEB_2D_EXPLICIT_KEY) !== '1';
+      }
+      return false;
     } catch {
-      return true;
+      return isDesktopNativeApp() || isMobileWebBrowser();
     }
   })();
 
@@ -85,7 +102,7 @@ export function loadTableAppearance(): TableAppearancePrefs {
       const p = JSON.parse(raw) as Partial<TableAppearancePrefs>;
       const lib = Array.isArray(p.customMatLibrary) ? p.customMatLibrary.slice(0, 12) : [];
       return {
-        mode: desktopForceDefault3d ? '3d' : p.mode === '2d' ? '2d' : '3d',
+        mode: forceDefault3d ? '3d' : p.mode === '2d' ? '2d' : '3d',
         matTheme: p.matTheme && TABLE_MAT_THEMES[p.matTheme] ? p.matTheme : 'beige',
         customMatColor: typeof p.customMatColor === 'string' ? p.customMatColor : '',
         customSurroundColor: typeof p.customSurroundColor === 'string' ? p.customSurroundColor : '',
@@ -121,7 +138,7 @@ export function loadTableAppearance(): TableAppearancePrefs {
       }
       return {
         ...DEFAULT_APPEARANCE,
-        mode: desktopForceDefault3d ? '3d' : lp.mode === '2d' ? '2d' : '3d',
+        mode: forceDefault3d ? '3d' : lp.mode === '2d' ? '2d' : '3d',
         matTheme: lp.matTheme && TABLE_MAT_THEMES[lp.matTheme] ? lp.matTheme : 'beige',
         backTheme: lp.backTheme && TILE_BACK_THEMES[lp.backTheme] ? lp.backTheme : 'amber',
         customMatColor: lp.customMatColor || '',

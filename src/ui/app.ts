@@ -123,6 +123,7 @@ export class MahjongPartyApp {
   private paipuInitialRoundIdx: number | undefined = undefined;
   private paipuIsSharedPreview = false;
   private resumingActiveMatch = false;
+  private tableMobileLandscapePref = true;
   private darkTheme = true;
   private availableUpdate: NativeUpdateInfo | null = null;
   private nativeUpdateState: NativeUpdateDownloadState | null = null;
@@ -516,9 +517,11 @@ export class MahjongPartyApp {
       this.activeTab === 'online' ||
       this.activeTab === 'paipu';
     const inOnlineLobby = this.activeTab === 'online' && this.activeSession === null;
+    const inLiveTable =
+      (this.activeTab === 'play' || this.activeTab === 'online') && this.activeSession !== null;
     document.documentElement.classList.toggle('is-in-table', inFullStage);
     document.body.classList.toggle('is-in-table', inFullStage);
-    setOnlineForcedLandscapeEligible(inOnlineLobby);
+    setOnlineForcedLandscapeEligible(inOnlineLobby || (inLiveTable && this.tableMobileLandscapePref));
     if (inFullStage) {
       triggerMobileAddressBarHide();
     }
@@ -726,6 +729,9 @@ export class MahjongPartyApp {
     this.activePayload = null;
     this.activeMatchRecordId = null;
     this.resumingActiveMatch = false;
+    if (this.activeTab !== 'online') {
+      setPreferredScreenOrientation('auto');
+    }
   }
 
   private restoreFromCheckpoint(
@@ -765,8 +771,10 @@ export class MahjongPartyApp {
       },
     );
     this.persistCheckpoint(restoredEngine, true);
+    this.tableMobileLandscapePref = true;
     this.activeTab = 'play';
     if (shouldRender) {
+      setPreferredScreenOrientation('landscape', { fromUserGesture: true });
       this.renderShell();
       void this.renderActiveTab();
     }
@@ -776,6 +784,7 @@ export class MahjongPartyApp {
     this.closeActiveMatch({ keepCheckpoint: false });
     this.viewedPaipuRecord = null;
     this.activePayload = payload;
+    this.tableMobileLandscapePref = true;
     const rawCoachId = payload.prefs.coachModelId || DEFAULT_COACH_MODEL_ID;
     const coachModelId =
       payload.prefs.aiCoachMode !== 'off' && isCoachAndReviewAllowedModelId(rawCoachId)
@@ -799,6 +808,7 @@ export class MahjongPartyApp {
     this.activeSession = session;
     this.persistCheckpoint(session.engine, true);
     this.activeTab = 'play';
+    setPreferredScreenOrientation('landscape', { fromUserGesture: true });
     this.renderShell();
     enterImmersiveTableModeOnMobile();
     void this.renderActiveTab();
@@ -1003,7 +1013,13 @@ export class MahjongPartyApp {
               initialRoundIdx: Math.max(0, rec.rounds.length - 1),
             });
           },
-          { isResuming },
+          {
+            isResuming,
+            onMobileOrientationChange: (pref) => {
+              this.tableMobileLandscapePref = pref === 'landscape';
+              setOnlineForcedLandscapeEligible(pref === 'landscape');
+            },
+          },
         );
       } else {
         await renderLobbyView(

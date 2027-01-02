@@ -2041,10 +2041,9 @@ body.is-in-table.is-mobile-browser {
 .rv-board-outer::after {
   content: '';
   position: absolute;
-  inset: 8px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 248, 232, 0.09);
-  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.08);
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.1);
   pointer-events: none;
   z-index: 0;
 }
@@ -2073,9 +2072,7 @@ body.is-in-table.is-mobile-browser {
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  background:
-    radial-gradient(ellipse at 50% 45%, rgba(255, 252, 240, 0.04) 0%, rgba(10, 14, 24, 0.04) 68%, rgba(6, 10, 18, 0.22) 100%),
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0px, rgba(255, 255, 255, 0.025) 1px, transparent 1px, transparent 18px);
+  background: radial-gradient(ellipse at 50% 45%, rgba(255, 252, 240, 0.04) 0%, rgba(10, 14, 24, 0.04) 68%, rgba(6, 10, 18, 0.22) 100%);
 }
 
 .rv-board {
@@ -28957,6 +28954,193 @@ html[data-theme='light'] .ar-page {
   .ar-section { padding: 14px 12px 16px; }
   .ar-archetype-grid { grid-template-columns: 1fr; }
   .ar-hint-inline { margin-left: 0; width: 100%; }
+}
+
+/* High-Visibility 3D / 2D Segmented View Switch in Table HUD */
+.mcr-hud-bar .hud-view-switch {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 2px !important;
+  padding: 2px !important;
+  border-radius: 8px !important;
+  background: rgba(15, 23, 42, 0.86) !important;
+  border: 1.5px solid rgba(56, 189, 248, 0.72) !important;
+  box-shadow: 0 0 0 1px rgba(18, 138, 250, 0.22), 0 2px 8px rgba(14, 165, 233, 0.28) !important;
+  flex-shrink: 0;
+}
+
+.mcr-hud-bar .hud-view-switch.is-2d {
+  border-color: rgba(16, 185, 129, 0.78) !important;
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.22), 0 2px 8px rgba(16, 185, 129, 0.28) !important;
+}
+
+.mcr-hud-bar .hud-view-switch .hvs-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  color: rgba(226, 232, 240, 0.56);
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.mcr-hud-bar .hud-view-switch.is-3d .hvs-opt.is-active {
+  background: linear-gradient(135deg, #0ea5e9, #128afa);
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(18, 138, 250, 0.45);
+}
+
+.mcr-hud-bar .hud-view-switch.is-2d .hvs-opt.is-active {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(16, 185, 129, 0.45);
+}
+
+@media (max-width: 860px), (max-height: 540px) {
+  .mcr-hud-bar .hud-view-switch {
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 1.5px !important;
+  }
+  .mcr-hud-bar .hud-view-switch .hvs-opt {
+    padding: 1.5px 6px;
+    font-size: 10px;
+  }
+}
+
+/* Enlarged 2D Landscape Board + Forced-Landscape Mobile Web Live Table Support */
+@media (max-height: 560px) and (orientation: landscape) {
+  .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .mcr-stage.is-2d {
+    padding: 0 !important;
+  }
+  .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .rv-board-outer {
+    border-radius: 0 !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+    box-shadow: none !important;
+  }
+  .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .rv-board {
+    width: 820px !important;
+    height: 580px !important;
+  }
+  .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .rv-seat-group,
+  .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .rv-center-box {
+    left: 410px !important;
+    top: 304px !important;
+  }
+  .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .mcr-self-dock {
+    padding: 2px 8px calc(2px + env(safe-area-inset-bottom, 0px)) !important;
+    gap: 1px !important;
+  }
+  .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .mcr-self-dock .self-badge {
+    display: none !important;
+  }
+  .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d {
+    --hand-tile-w: clamp(24px, min(4.35vw, 9.6dvh), 42px);
+    --hand-tile-h: clamp(32px, min(5.8vw, 12.9dvh), 56px);
+  }
+}
+
+html.is-online-forced-landscape .mcr-play-shell {
+  --hand-tile-w: clamp(26px, min(4.6vh, 10.5vw), 44px);
+  --hand-tile-h: clamp(35px, min(6.2vh, 14.0vw), 59px);
+  --hand-gap: 1.5px;
+  --hand-drawn-gap: 6px;
+}
+
+html.is-online-forced-landscape .mcr-play-shell .mcr-hud-bar {
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px calc(8px + env(safe-area-inset-bottom, 0px)) 2px calc(8px + env(safe-area-inset-top, 0px)) !important;
+  gap: 4px !important;
+  min-height: 26px !important;
+}
+
+html.is-online-forced-landscape .mcr-play-shell .hud-left-grp,
+html.is-online-forced-landscape .mcr-play-shell .hud-right-grp {
+  flex-wrap: nowrap !important;
+  flex-shrink: 0;
+  gap: 3px !important;
+}
+
+html.is-online-forced-landscape .mcr-play-shell .hud-desk-only {
+  display: none !important;
+}
+
+html.is-online-forced-landscape .mcr-play-shell .mcr-hud-bar .mp-btn-sm {
+  height: 22px !important;
+  min-height: 22px !important;
+  padding: 0 6px !important;
+  font-size: 10.5px !important;
+  line-height: 1 !important;
+  white-space: nowrap;
+}
+
+html.is-online-forced-landscape .mcr-play-shell .mcr-hud-bar .hud-view-switch {
+  padding: 1.5px !important;
+}
+
+html.is-online-forced-landscape .mcr-play-shell .mcr-hud-bar .hud-view-switch .hvs-opt {
+  padding: 1.5px 6px;
+  font-size: 10px;
+}
+
+html.is-online-forced-landscape .mcr-play-shell.is-layout-sidebar .mcr-play-body {
+  flex-direction: row !important;
+}
+
+html.is-online-forced-landscape .mcr-play-shell.is-layout-sidebar .mcr-right-panel {
+  width: clamp(192px, 31vh, 244px) !important;
+  height: 100% !important;
+  max-height: none !important;
+  border-left: 1px solid var(--border) !important;
+  border-top: 0 !important;
+  flex-shrink: 0;
+}
+
+html.is-online-forced-landscape .mcr-play-shell .mcr-self-dock {
+  padding: 2px calc(8px + env(safe-area-inset-bottom, 0px)) 3px calc(8px + env(safe-area-inset-top, 0px)) !important;
+  gap: 2px !important;
+}
+
+html.is-online-forced-landscape .mcr-play-shell .mcr-yaku-roadmap {
+  display: none !important;
+}
+
+html.is-online-forced-landscape .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .mcr-stage.is-2d {
+  padding: 0 !important;
+}
+
+html.is-online-forced-landscape .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .rv-board-outer {
+  border-radius: 0 !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  box-shadow: none !important;
+}
+
+html.is-online-forced-landscape .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .rv-board {
+  width: 820px !important;
+  height: 580px !important;
+}
+
+html.is-online-forced-landscape .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .rv-seat-group,
+html.is-online-forced-landscape .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .rv-center-box {
+  left: 410px !important;
+  top: 304px !important;
+}
+
+html.is-online-forced-landscape .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d .mcr-self-dock .self-badge {
+  display: none !important;
+}
+
+html.is-online-forced-landscape .mcr-play-shell:not(.rv-viewer-shell).is-mode-2d {
+  --hand-tile-w: clamp(23px, min(4.1vh, 9.6vw), 40px);
+  --hand-tile-h: clamp(31px, min(5.5vh, 12.8vw), 54px);
 }
 
 /* Centered Modern UI Page/Tab Loading State */

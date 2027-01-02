@@ -55,6 +55,7 @@ import {
   enterImmersiveTableModeOnMobile,
   isFullscreenActive,
   isMobileOrientationControlDevice,
+  isOnlineForcedLandscapeActive,
   isStandalonePwa,
   setPreferredScreenOrientation,
   toggleAppFullscreen,
@@ -143,6 +144,7 @@ export class McrTableViewController {
   private onMatchCompleted: (snap: McrTableSnapshot) => void;
   private onOpenPaipu?: (snap: McrTableSnapshot) => void;
   private onReportSeat?: (info: { userId: string; name: string; matchId?: string; roundIndex: number }) => void;
+  private onMobileOrientationChange?: (pref: 'landscape' | 'portrait') => void;
 
   private onlineTimerTick: ReturnType<typeof setInterval> | null = null;
   private inspectedOnlineSeat: number | null = null;
@@ -263,6 +265,7 @@ export class McrTableViewController {
     options?: {
       isResuming?: boolean;
       onReportSeat?: (info: { userId: string; name: string; matchId?: string; roundIndex: number }) => void;
+      onMobileOrientationChange?: (pref: 'landscape' | 'portrait') => void;
     },
   ) {
     this.container = container;
@@ -293,6 +296,7 @@ export class McrTableViewController {
     this.onMatchCompleted = onMatchCompleted;
     this.onOpenPaipu = onOpenPaipu;
     this.onReportSeat = options?.onReportSeat;
+    this.onMobileOrientationChange = options?.onMobileOrientationChange;
     this.isResuming = Boolean(options?.isResuming);
 
     this.keyHandler = (e: KeyboardEvent) => {
@@ -3264,6 +3268,10 @@ export class McrTableViewController {
             </div>
           </div>
           <div class="hud-right-grp">
+            <button class="mp-btn mp-btn-sm hud-view-switch ${is3d ? 'is-3d' : 'is-2d'}" id="tb-toggle-3d" title="3D 입체 / 2D 평면 시점 전환" aria-label="3D 2D 시점 전환">
+              <span class="hvs-opt ${is3d ? 'is-active' : ''}">3D</span>
+              <span class="hvs-opt ${!is3d ? 'is-active' : ''}">2D</span>
+            </button>
             ${
               aiAssistAllowed
                 ? `<button class="mp-btn mp-btn-sm hud-ai-pill ${aiMode !== 'off' ? 'is-on' : ''}" id="tb-ai-mode" title="단축키 A">${aiHudLabel}</button>
@@ -3278,7 +3286,6 @@ export class McrTableViewController {
                 ? `<button class="mp-btn mp-btn-sm hud-orient-pill" id="tb-orient" title="가로·세로 화면 방향 전환">${svgOrient}<span>${this.mobileOrientationPref === 'landscape' ? '세로' : '가로'}</span></button>`
                 : ''
             }
-            <button class="mp-btn mp-btn-sm ${is3d ? 'mp-btn-primary' : ''}" id="tb-toggle-3d">${is3d ? '3D' : '2D'}</button>
             <button class="mp-btn mp-btn-sm ${isSidebarUi ? 'is-on' : ''}" id="tb-layout-btn" title="우측 AI·설정 패널 UI ↔ 전체 화면 UI 전환">${isSidebarUi ? '패널' : '전체'}</button>
             <button class="mp-btn mp-btn-sm mp-btn-yaku hud-desk-only" id="tb-yaku-guide" title="단축키 Y">역 도감</button>
             ${
@@ -3607,6 +3614,7 @@ export class McrTableViewController {
     this.container.querySelector('#tb-orient')?.addEventListener('click', () => {
       this.mobileOrientationPref = this.mobileOrientationPref === 'landscape' ? 'portrait' : 'landscape';
       setPreferredScreenOrientation(this.mobileOrientationPref, { fromUserGesture: true });
+      this.onMobileOrientationChange?.(this.mobileOrientationPref);
       this.render();
     });
 
@@ -3955,16 +3963,26 @@ export class McrTableViewController {
       ) {
         return null;
       }
+      const rotated = isOnlineForcedLandscapeActive();
       let best: HTMLButtonElement | null = null;
       let bestDist = Infinity;
       for (const b of handBtns) {
         if (b.classList.contains('is-tedashi-gap')) continue;
         const r = b.getBoundingClientRect();
-        if (clientX >= r.left - 2 && clientX <= r.right + 2) return b;
-        const d = Math.abs(clientX - (r.left + r.width * 0.5));
-        if (d < bestDist && d <= r.width * 0.75) {
-          bestDist = d;
-          best = b;
+        if (rotated) {
+          if (clientY >= r.top - 2 && clientY <= r.bottom + 2) return b;
+          const d = Math.abs(clientY - (r.top + r.height * 0.5));
+          if (d < bestDist && d <= r.height * 0.75) {
+            bestDist = d;
+            best = b;
+          }
+        } else {
+          if (clientX >= r.left - 2 && clientX <= r.right + 2) return b;
+          const d = Math.abs(clientX - (r.left + r.width * 0.5));
+          if (d < bestDist && d <= r.width * 0.75) {
+            bestDist = d;
+            best = b;
+          }
         }
       }
       return best;
@@ -4175,8 +4193,9 @@ export class McrTableViewController {
 
         const onMove = (ev: PointerEvent) => {
           if (ev.pointerId !== pointerId) return;
-          const dx = ev.clientX - startX;
-          const dy = ev.clientY - startY;
+          const rotated = isOnlineForcedLandscapeActive();
+          const dx = rotated ? ev.clientY - startY : ev.clientX - startX;
+          const dy = rotated ? -(ev.clientX - startX) : ev.clientY - startY;
           lastDx = dx;
           lastDy = dy;
 

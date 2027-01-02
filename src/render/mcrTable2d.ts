@@ -24,6 +24,7 @@ import {
   resolveMatTheme,
   resolveTileBackTheme,
 } from './mcrTable3dCanvas.ts';
+import { isOnlineForcedLandscapeActive } from '../ui/mobileViewport.ts';
 
 function esc(s: unknown): string {
   return String(s ?? '')
@@ -567,45 +568,6 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
 
   return `
     <div class="rv-board-outer" id="mcr-board-outer"${opts.outerStyleAttr || ''}>
-      <svg class="rv-mat-guides-svg" viewBox="0 0 820 640" preserveAspectRatio="none" aria-hidden="true">
-        <!-- Diagonal wooden miter seams (대각선 이음선) -->
-        <line x1="0" y1="0" x2="820" y2="640" class="rv-mg-shadow" />
-        <line x1="820" y1="0" x2="0" y2="640" class="rv-mg-shadow" />
-        <line x1="0" y1="0" x2="820" y2="640" class="rv-mg-line is-soft" />
-        <line x1="820" y1="0" x2="0" y2="640" class="rv-mg-line is-soft" />
-        <!-- Horizontal & Vertical center cross wooden hairlines (가로선 · 세로선) -->
-        <line x1="0" y1="320" x2="820" y2="320" class="rv-mg-shadow" />
-        <line x1="410" y1="0" x2="410" y2="640" class="rv-mg-shadow" />
-        <line x1="0" y1="320" x2="820" y2="320" class="rv-mg-line" />
-        <line x1="410" y1="0" x2="410" y2="640" class="rv-mg-line" />
-        <!-- Outer wooden inlay trim -->
-        <rect x="26" y="20" width="768" height="600" rx="10" class="rv-mg-shadow" fill="none" />
-        <rect x="26" y="20" width="768" height="600" rx="10" class="rv-mg-line" fill="none" />
-        <!-- Automatic table 4-way lift-door paired wooden slits (승강구 얇은 가로·세로 나무 홈선) -->
-        <rect x="172" y="128" width="476" height="384" rx="8" class="rv-mg-shadow" fill="none" />
-        <rect x="172" y="128" width="476" height="384" rx="8" class="rv-mg-line" fill="none" />
-        <rect x="182" y="138" width="456" height="364" rx="6" class="rv-mg-line is-soft" fill="none" />
-        <!-- Fine rail-extension horizontal & vertical wood alignment hairlines -->
-        <line x1="0" y1="128" x2="172" y2="128" class="rv-mg-shadow" />
-        <line x1="648" y1="128" x2="820" y2="128" class="rv-mg-shadow" />
-        <line x1="0" y1="512" x2="172" y2="512" class="rv-mg-shadow" />
-        <line x1="648" y1="512" x2="820" y2="512" class="rv-mg-shadow" />
-        <line x1="172" y1="0" x2="172" y2="128" class="rv-mg-shadow" />
-        <line x1="648" y1="0" x2="648" y2="128" class="rv-mg-shadow" />
-        <line x1="172" y1="512" x2="172" y2="640" class="rv-mg-shadow" />
-        <line x1="648" y1="512" x2="648" y2="640" class="rv-mg-shadow" />
-        <line x1="0" y1="128" x2="172" y2="128" class="rv-mg-line is-soft" />
-        <line x1="648" y1="128" x2="820" y2="128" class="rv-mg-line is-soft" />
-        <line x1="0" y1="512" x2="172" y2="512" class="rv-mg-line is-soft" />
-        <line x1="648" y1="512" x2="820" y2="512" class="rv-mg-line is-soft" />
-        <line x1="172" y1="0" x2="172" y2="128" class="rv-mg-line is-soft" />
-        <line x1="648" y1="0" x2="648" y2="128" class="rv-mg-line is-soft" />
-        <line x1="172" y1="512" x2="172" y2="640" class="rv-mg-line is-soft" />
-        <line x1="648" y1="512" x2="648" y2="640" class="rv-mg-line is-soft" />
-        <!-- Inner center lift-plate wooden rim -->
-        <rect x="312" y="222" width="196" height="196" rx="14" class="rv-mg-shadow" fill="none" />
-        <rect x="312" y="222" width="196" height="196" rx="14" class="rv-mg-line is-soft" fill="none" />
-      </svg>
       <div class="rv-board" id="mcr-board-2d"${scaleAttr}>
         ${seatGroupsHtml}
         <div class="rv-center-box${opts.showScoreDiff ? ' is-diff-pinned' : ''}${ed ? ' is-ed-center' : ''}" id="mcr-center-box" title="${ed ? '중앙 국면·각 좌석 점수를 클릭해 바로 변경하세요' : '호버: 내 점수와 차이 미리보기'}">
@@ -634,20 +596,26 @@ export function attachBoard2DScaler(root: ParentNode): () => void {
   const stage = outer.parentElement;
 
   const update = () => {
-    const isMobilePortrait = window.innerWidth <= 760 && window.innerHeight >= window.innerWidth;
+    const isForcedLandscape = isOnlineForcedLandscapeActive();
+    const isMobilePortrait =
+      !isForcedLandscape && window.innerWidth <= 760 && window.innerHeight >= window.innerWidth;
+    const isCompactLandscape =
+      Boolean(stage) &&
+      (isForcedLandscape ||
+        (stage!.clientHeight <= 480 && stage!.clientWidth >= stage!.clientHeight));
     if (stage) {
-      if (isMobilePortrait) {
-        // Mobile portrait: edge-to-edge full width & tight paipu-review crop (612×580) for maximum tile legibility!
-        const sw = Math.max(240, stage.clientWidth);
-        const sh = Math.max(180, stage.clientHeight);
+      if (isMobilePortrait || isCompactLandscape) {
+        // Fill 100% of available stage above the hand on mobile portrait AND mobile landscape
+        const sw = Math.max(220, stage.clientWidth);
+        const sh = Math.max(150, stage.clientHeight);
         outer.style.width = `${sw}px`;
         outer.style.height = `${sh}px`;
       } else {
-        const sw = Math.max(240, stage.clientWidth - 20);
-        const sh = Math.max(180, stage.clientHeight - 16);
-        // Desktop / tablet landscape: enforce genuine wide landscape proportion (never 1x1 / portrait!)
-        const minRatio = 1.28; // 820 / 640
-        const maxRatio = 1.54;
+        const sw = Math.max(240, stage.clientWidth - 12);
+        const sh = Math.max(180, stage.clientHeight - 10);
+        // Desktop / tablet landscape: enforce wide landscape proportion with minimal margin
+        const minRatio = 1.28;
+        const maxRatio = 1.68;
         let targetW = sw;
         let targetH = sh;
         if (targetW / targetH < minRatio) {
@@ -664,8 +632,8 @@ export function attachBoard2DScaler(root: ParentNode): () => void {
     if (w > 0 && h > 0) {
       const bw = board.offsetWidth || (isMobilePortrait ? 612 : 820);
       const bh = board.offsetHeight || (isMobilePortrait ? 580 : 640);
-      const pad = isMobilePortrait ? 2 : 6;
-      const scale = Math.min((w - pad) / bw, (h - pad) / bh, 1.42);
+      const pad = isMobilePortrait || isCompactLandscape ? 2 : 6;
+      const scale = Math.min((w - pad) / bw, (h - pad) / bh, 1.45);
       board.style.setProperty('--rv-scale', Math.max(0.24, scale).toFixed(4));
     }
   };
