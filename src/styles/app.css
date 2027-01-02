@@ -31501,3 +31501,166 @@ html.is-online-forced-landscape .mcr-play-shell:not(.rv-viewer-shell) .mcr-3d-le
     padding: 10px 12px;
   }
 }
+
+/* ============================================================================
+ * 11. MODERN UI SHARP GEOMETRY PASS FOR `/studio`, FULL-TABLE EDITOR, & IMAGE EXPORT
+ *     Eliminates all legacy rounded rectangles (`border-radius: 0` everywhere;
+ *     left accent bars, stepped shadows, crisp architectural tabs)
+ * ============================================================================ */
+.st-export-img-btn {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+}
+
+.mp-studio-page .mp-btn,
+.mp-studio-dialog .mp-btn,
+.mp-editor-fullscreen .mp-btn,
+.mp-nanikiru-dialog .mp-btn,
+.mp-studio-page .mp-seg-group,
+.mp-studio-dialog .mp-seg-group,
+.mp-editor-fullscreen .mp-seg-group,
+.mp-nanikiru-dialog .mp-seg-group,
+.mp-studio-page .mp-seg-btn,
+.mp-studio-dialog .mp-seg-btn,
+.mp-editor-fullscreen .mp-seg-btn,
+.mp-nanikiru-dialog .mp-seg-btn,
+.mp-studio-page .mp-select,
+.mp-studio-dialog .mp-select,
+.mp-editor-fullscreen .mp-select,
+.mp-studio-dialog,
+.mp-nanikiru-dialog,
+.nk-preview-box,
+.st-mini-sel,
+.st-hand-stage,
+.st-palette-card,
+.st-assist-box,
+.st-ai-card,
+.st-pal-btn,
+.st-playthrough-bar,
+.st-shanten-chip,
+.st-meta-pill,
+.st-route-pill,
+.st-tenpai-row,
+.st-wait-chip,
+.st-consensus-pill,
+.st-cmp-row,
+.st-cmp-chip,
+.st-ft-board-col,
+.st-ft-seat-col,
+.st-ft-stage,
+.st-seat-tab,
+.st-si-block,
+.st-river-edit-btn,
+.st-win-panel,
+.st-win-banner,
+.st-win-yaku-chip,
+.fte-pill,
+.fte-3d-hint,
+.fte-pop-card,
+.fte-pop-foot,
+.fte-target-banner,
+.fte-tip-card,
+.fte-fl-pick-btn,
+.ed-slot-tile,
+.ed-slot-meld,
+.ed-slot-flower,
+.ed-meld-del-btn,
+.ed-hand-plus-slot,
+.ed-hand-meld-plus,
+.rv-center-box.is-ed-center .rv-center-core.is-ed-clickable,
+.rv-center-box.is-ed-center .rv-edge-bar.is-ed-clickable {
+  border-radius: 0 !important;
+}
+
+.mp-studio-page .mp-seg-group,
+.mp-studio-dialog .mp-seg-group,
+.mp-editor-fullscreen .mp-seg-group,
+.mp-nanikiru-dialog .mp-seg-group {
+  border: 1.5px solid var(--border);
+  padding: 2px;
+  gap: 2px;
+}
+
+.mp-studio-page .mp-seg-btn.is-active,
+.mp-studio-dialog .mp-seg-btn.is-active,
+.mp-editor-fullscreen .mp-seg-btn.is-active,
+.mp-nanikiru-dialog .mp-seg-btn.is-active {
+  background: linear-gradient(100deg, #182742 0%, #0b63c5 100%) !important;
+  color: #ffffff !important;
+  border-color: transparent !important;
+  box-shadow: 0 2px 0 rgba(11, 99, 197, 0.35);
+}
+
+.st-hand-stage {
+  border: 1.5px solid rgba(56, 189, 248, 0.38);
+  border-left: 6px solid #128afa;
+  box-shadow: 0 4px 0 rgba(13, 28, 52, 0.22);
+}
+
+.st-palette-card,
+.st-assist-box,
+.st-ai-card,
+.st-playthrough-bar,
+.st-ft-board-col,
+.st-ft-seat-col {
+  border: 1.5px solid var(--border);
+  border-left: 5px solid var(--accent, #128afa);
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--border-strong, #cbd9ea) 42%, transparent);
+}
+
+.st-ai-card {
+  border-left-color: #12b89d;
+}
+
+.st-assist-box {
+  border-left-color: #243859;
+}
+
+.st-shanten-chip,
+.st-consensus-pill {
+  transform: skewX(-10deg);
+  border-left: 4px solid currentColor;
+}
+
+.st-seat-tab.is-active {
+  border-left: 4px solid #128afa;
+  box-shadow: 0 2px 0 rgba(18, 138, 250, 0.28);
+}
+
+.st-cmp-row.is-active {
+  border-left: 4px solid #128afa;
+}
+
+.st-hand-tile-btn.is-ai-best .mj-tile {
+  border-radius: 0 !important;
+}
+
+.fte-pop-card {
+  border: 2px solid #182742;
+  border-left: 6px solid #128afa;
+  box-shadow: 0 6px 0 #0d1c34, 0 18px 46px rgba(0, 0, 0, 0.55);
+}
+
+.fte-target-banner {
+  border-left: 5px solid #128afa;
+}
+
+.mp-nanikiru-dialog {
+  border: 2px solid #182742;
+  box-shadow: 0 8px 0 #0d1c34, 0 24px 60px rgba(13, 23, 41, 0.45);
+}
+
+.mp-nanikiru-dialog > .mp-modal-head {
+  padding: 12px 18px 12px 20px;
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.05) 0 8px, transparent 8px 16px),
+    linear-gradient(108deg, #182742 0%, #243859 100%);
+  color: #ffffff;
+  border-left: 8px solid #ffe249;
+  border-bottom: 3px solid #128afa;
+}
+
+.mp-nanikiru-dialog > .mp-modal-head .mp-sub {
+  color: #cbd9ea;
+}

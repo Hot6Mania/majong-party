@@ -62,6 +62,7 @@ import { mountPhotoRefViewer, type PhotoRefViewerHandle } from './photoRefViewer
 import { bindMcrValidationBarEvents, renderMcrValidationBarHtml } from './scenarioValidationBar.ts';
 
 const FTE_ICO_CAMERA = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M23 19H1V8h5l2-3h8l2 3h5z"/><circle cx="12" cy="13" r="4"/></svg>`;
+const FTE_ICO_IMG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><rect x="3" y="3" width="18" height="18"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`;
 
 function esc(s: unknown): string {
   return String(s ?? '')
@@ -1100,7 +1101,7 @@ export function openFullTableEditorModal(options: {
           </div>
           <button type="button" class="mp-btn mp-btn-sm" id="fte-rand-full">랜덤 국면</button>
           <button type="button" class="mp-btn mp-btn-sm" id="fte-clear-all">전체 비우기</button>
-          <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="fte-png-btn">PNG 저장</button>
+          <button type="button" class="mp-btn mp-btn-sm mp-btn-primary st-export-img-btn" id="fte-png-btn" title="현재 국면을 고해상도 이미지(PNG)로 저장·복사">${FTE_ICO_IMG}<span>이미지로 저장</span></button>
           <button type="button" class="mp-btn mp-btn-sm" id="fte-close">닫기</button>
         </div>
       </header>

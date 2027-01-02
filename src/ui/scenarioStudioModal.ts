@@ -63,6 +63,7 @@ import { mountPhotoRefViewer, type PhotoRefViewerHandle } from './photoRefViewer
 import { bindMcrValidationBarEvents, renderMcrValidationBarHtml } from './scenarioValidationBar.ts';
 
 const ICO_CAMERA_SM = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M23 19H1V8h5l2-3h8l2 3h5z"/><circle cx="12" cy="13" r="4"/></svg>`;
+const ICO_EXPORT_IMG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><rect x="3" y="3" width="18" height="18"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`;
 
 function esc(s: unknown): string {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -822,7 +823,7 @@ function mountScenarioStudioInternal(options: {
         );
         tenpaiHtml = `
           <div class="st-assist-sub">
-            <div class="st-sub-title">🎯 타패 시 즉시 텐파이 (${sortedOpts.length}종)</div>
+            <div class="st-sub-title">타패 시 즉시 텐파이 (${sortedOpts.length}종)</div>
             <div class="st-tenpai-list">
               ${sortedOpts
                 .slice(0, 6)
@@ -859,7 +860,7 @@ function mountScenarioStudioInternal(options: {
         const totalRem = waits.reduce((s, w) => s + w.remaining, 0);
         tenpaiHtml = `
           <div class="st-assist-sub">
-            <div class="st-sub-title">🎯 현재 텐파이 대기패 (총 ${totalRem}매)</div>
+            <div class="st-sub-title">현재 텐파이 대기패 (총 ${totalRem}매)</div>
             <div class="st-wait-chips">
               ${waits
                 .map((w) => {
@@ -1218,7 +1219,7 @@ function mountScenarioStudioInternal(options: {
                 ? `<button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="st-head-eval-all" ${evaluating || !val.ok ? 'disabled' : ''}>전체 AI 분석 (${neuralModels.length})</button>`
                 : ''
             }
-            <button type="button" class="mp-btn mp-btn-sm" id="st-nanikiru-btn">${isTableMode ? '국면 이미지 PNG' : '손패 이미지 PNG'}</button>
+            <button type="button" class="mp-btn mp-btn-sm st-export-img-btn" id="st-nanikiru-btn" title="현재 국면을 고해상도 이미지(PNG)로 저장·복사">${ICO_EXPORT_IMG}<span>이미지로 저장</span></button>
           </div>
         </div>
       `
@@ -1235,7 +1236,7 @@ function mountScenarioStudioInternal(options: {
                 ? `<button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="st-head-eval-all" ${evaluating || !val.ok ? 'disabled' : ''}>전체 AI 분석 (${neuralModels.length})</button>`
                 : ''
             }
-            <button type="button" class="mp-btn mp-btn-sm" id="st-nanikiru-btn">${isTableMode ? '국면 이미지 PNG' : '손패 이미지 PNG'}</button>
+            <button type="button" class="mp-btn mp-btn-sm st-export-img-btn" id="st-nanikiru-btn" title="현재 국면을 고해상도 이미지(PNG)로 저장·복사">${ICO_EXPORT_IMG}<span>이미지로 저장</span></button>
             <button type="button" class="mp-btn mp-btn-sm" id="st-close-btn">닫기</button>
           </div>
         </div>

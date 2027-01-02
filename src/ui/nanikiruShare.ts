@@ -995,7 +995,7 @@ export function openMcrNanikiruModal(
   overlay.className = 'mp-modal-overlay';
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-label', '나니키루 이미지 만들기');
+  overlay.setAttribute('aria-label', '국면 이미지로 저장');
 
   const close = () => overlay.remove();
 
@@ -1009,21 +1009,21 @@ export function openMcrNanikiruModal(
       <div class="mp-modal mp-nanikiru-dialog">
         <div class="mp-modal-head">
           <div>
-            <h3>나니키루 (何切る) 이미지 만들기</h3>
-            <p class="mp-sub" style="margin:3px 0 0">평면 카드 · 입체 2D 탁자 · 입체 3D 탁자 중 원하는 형식으로 고해상도 PNG를 저장·공유하세요.</p>
+            <h3>국면 이미지로 저장</h3>
+            <p class="mp-sub" style="margin:3px 0 0">손패 카드 · 2D 탁자 · 3D 탁자 형식으로 고해상도 PNG 이미지를 저장하거나 클립보드에 복사합니다.</p>
           </div>
           <button type="button" class="mp-btn mp-btn-sm" id="nk-close">닫기</button>
         </div>
 
         <div class="nk-toolbar">
           <div class="mp-seg-group" role="group" aria-label="이미지 형식">
-            <button type="button" class="mp-seg-btn ${layout === 'flat' ? 'is-active' : ''}" data-nk-layout="flat">평면 카드</button>
-            <button type="button" class="mp-seg-btn ${layout === 'table2d' ? 'is-active' : ''}" data-nk-layout="table2d">입체 (2D 탁자)</button>
-            <button type="button" class="mp-seg-btn ${layout === 'table3d' ? 'is-active' : ''}" data-nk-layout="table3d">입체 (3D 탁자)</button>
+            <button type="button" class="mp-seg-btn ${layout === 'flat' ? 'is-active' : ''}" data-nk-layout="flat">손패 카드</button>
+            <button type="button" class="mp-seg-btn ${layout === 'table2d' ? 'is-active' : ''}" data-nk-layout="table2d">2D 탁자</button>
+            <button type="button" class="mp-seg-btn ${layout === 'table3d' ? 'is-active' : ''}" data-nk-layout="table3d">3D 탁자</button>
           </div>
           <div class="mp-seg-group" role="group" aria-label="표시 내용">
-            <button type="button" class="mp-seg-btn ${mode === 'quiz' ? 'is-active' : ''}" data-nk-mode="quiz">퀴즈용 (정답 숨김)</button>
-            <button type="button" class="mp-seg-btn ${mode === 'answer' ? 'is-active' : ''}" data-nk-mode="answer" ${canShowAnswer ? '' : 'disabled'}>AI 정답 포함</button>
+            <button type="button" class="mp-seg-btn ${mode === 'quiz' ? 'is-active' : ''}" data-nk-mode="quiz">문제용 (정답 숨김)</button>
+            <button type="button" class="mp-seg-btn ${mode === 'answer' ? 'is-active' : ''}" data-nk-mode="answer" ${canShowAnswer ? '' : 'disabled'}>AI 추천 포함</button>
             <button type="button" class="mp-seg-btn ${mode === 'compare' ? 'is-active' : ''}" data-nk-mode="compare" ${canShowCompare ? '' : 'disabled'}>모델 비교 (${snap.models.length})</button>
           </div>
           <label class="mp-toggle" style="margin:0">
@@ -1039,8 +1039,8 @@ export function openMcrNanikiruModal(
         <div class="nk-actions">
           <span class="mp-sub" id="nk-status"></span>
           <div style="display:flex;gap:8px">
-            <button type="button" class="mp-btn" id="nk-copy-btn">클립보드 복사</button>
-            <button type="button" class="mp-btn mp-btn-primary" id="nk-download-btn">PNG 이미지 저장</button>
+            <button type="button" class="mp-btn" id="nk-copy-btn">이미지 복사</button>
+            <button type="button" class="mp-btn mp-btn-primary" id="nk-download-btn">이미지로 저장</button>
           </div>
         </div>
       </div>
