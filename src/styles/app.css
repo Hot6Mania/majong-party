@@ -48,14 +48,14 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
-.mp-app {
+.mp-app:not(.is-in-table) {
   min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
 
-.mp-main {
+.mp-app:not(.is-in-table) .mp-main {
   flex: 1 0 auto;
   width: 100%;
 }
@@ -1205,14 +1205,14 @@ body.is-in-table {
   inset: 0;
   width: 100%;
   height: var(--app-h, 100dvh);
+  min-height: 0 !important;
   overflow: hidden;
 }
 
 .mp-app.is-in-table .mp-main {
-  flex: 1 1 auto;
-  min-height: 0;
   width: 100%;
   height: 100%;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -27384,7 +27384,8 @@ html[data-theme="dark"] .mp-voice-preview-btn:not(.ol-shell .mp-voice-preview-bt
  *    so mobile web browsers always present the landscape UI even in portrait!
  * ============================================================================ */
 html.is-online-forced-landscape,
-body.is-online-forced-landscape {
+body.is-online-forced-landscape,
+html.is-online-forced-landscape #app {
   width: 100% !important;
   height: var(--app-h, 100dvh) !important;
   min-height: 0 !important;
@@ -27403,8 +27404,10 @@ html.is-online-forced-landscape body > .mp-modal-overlay {
   bottom: auto !important;
   width: var(--ol-land-w, 100dvh) !important;
   height: var(--ol-land-h, 100dvw) !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
   max-width: none !important;
-  max-height: none !important;
+  max-height: var(--ol-land-h, 100dvw) !important;
   transform-origin: top left !important;
   transform: rotate(90deg) translateY(-100%) !important;
   box-sizing: border-box !important;
