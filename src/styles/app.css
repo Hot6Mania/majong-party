@@ -643,14 +643,17 @@ a.mp-btn.mp-btn-primary:visited {
   font-size: 13.5px;
 }
 
-.pr-tier-badge {
+.pr-tier-badge,
+.mp-preset-btn .pr-tier-badge {
   flex-shrink: 0;
   font-size: 11px;
   font-weight: 800;
+  line-height: 1.2;
   padding: 2px 8px;
-  border-radius: 999px;
-  color: #ffffff;
+  border-radius: 0;
+  color: #ffffff !important;
   background: var(--badge-bg, var(--accent));
+  text-shadow: 0 1px 1px rgba(15, 23, 42, 0.24);
 }
 
 .mp-seat-pick-card {
@@ -667,7 +670,7 @@ a.mp-btn.mp-btn-primary:visited {
   gap: 6px;
 }
 
-.mp-preset-btn span {
+.mp-preset-btn > span {
   font-size: 11.5px;
   color: var(--text-sub);
   line-height: 1.4;
@@ -885,10 +888,12 @@ a.mp-btn.mp-btn-primary:visited {
 .mc-tier {
   font-size: 11px;
   font-weight: 800;
+  line-height: 1.2;
   padding: 2px 8px;
-  border-radius: 999px;
-  color: #fff;
+  border-radius: 0;
+  color: #ffffff !important;
   background: var(--accent);
+  text-shadow: 0 1px 1px rgba(15, 23, 42, 0.24);
 }
 
 .mc-status {
@@ -7547,12 +7552,14 @@ body.is-in-table.is-mobile-browser {
 }
 
 .sli-tier {
-  padding: 1px 6px;
-  border-radius: 5px;
+  padding: 2px 7px;
+  border-radius: 0;
   font-size: 10px;
   font-weight: 800;
-  color: var(--tc, var(--accent-strong));
-  background: color-mix(in srgb, var(--tc, var(--accent)) 16%, transparent);
+  line-height: 1.2;
+  color: #ffffff !important;
+  background: var(--tc, var(--accent));
+  text-shadow: 0 1px 1px rgba(15, 23, 42, 0.24);
 }
 
 .sli-style {
@@ -11297,11 +11304,13 @@ html[data-theme='light'] .rv-min-tool.is-detail {
 .mdm-tier {
   font-size: 10.5px;
   font-weight: 900;
+  line-height: 1.2;
   padding: 2px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--mdm-col, var(--accent)) 20%, transparent);
-  color: var(--mdm-col, var(--accent));
-  border: 1px solid color-mix(in srgb, var(--mdm-col, var(--accent)) 48%, transparent);
+  border-radius: 0;
+  background: var(--mdm-col, var(--accent));
+  color: #ffffff !important;
+  border: 0;
+  text-shadow: 0 1px 1px rgba(15, 23, 42, 0.24);
 }
 
 .mdm-size {
@@ -28884,13 +28893,17 @@ html[data-theme='light'] .ar-page {
 .ar-tier-pill {
   display: inline-block;
   margin-left: 4px;
-  padding: 1px 6px;
+  padding: 2px 6px;
   font-size: 10.5px;
   font-weight: 800;
+  line-height: 1.2;
+  border-radius: 0;
+  color: #ffffff !important;
+  text-shadow: 0 1px 1px rgba(15, 23, 42, 0.24);
 }
 
-.ar-tier-pill.is-s { background: rgba(239, 68, 68, 0.14); color: #ef4444; }
-.ar-tier-pill.is-a { background: rgba(139, 92, 246, 0.14); color: #8b5cf6; }
+.ar-tier-pill.is-s { background: #dc2626; }
+.ar-tier-pill.is-a { background: #7c3aed; }
 
 .ar-metric-main { font-weight: 800; font-size: 13.5px; }
 .ar-metric-sub { font-size: 11px; color: var(--ar-muted); }
