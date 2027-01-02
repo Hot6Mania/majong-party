@@ -1,13 +1,14 @@
 @echo off
 setlocal enabledelayedexpansion
 
-REM 작연(雀宴) 고급 이상 7종 MCR AI 로컬 아레나 — Windows CMD 즉시 실행 런처
-REM 기본 실행: Deep (총 9,240국) · Stage 2 1:3 양방향 복식 · 물리 코어 병렬
+REM 작연(雀宴) 고급 이상 9종 MCR AI 로컬 아레나 — Windows CMD 즉시 실행 런처
+REM 기본 실행: Deep (총 10,656국) · Stage 2 1:3 양방향 복식 · 물리 코어 병렬
 REM
 REM 예시:
-REM   tools\ai-arena\run-deep.cmd                      (Deep 1:3 본 실행, 약 18~22분)
+REM   tools\ai-arena\run-deep.cmd                      (Deep 1:3 본 실행, 10,656국 · 약 30분)
+REM   tools\ai-arena\run-deep.cmd --preset standard    (Standard 1:3 실행, 4,320국 · 약 12분)
+REM   tools\ai-arena\run-deep.cmd --preset quick       (빠른 검증, 1,080국 · 약 3분)
 REM   tools\ai-arena\run-deep.cmd --resume latest      (중단 후 이어달리기)
-REM   tools\ai-arena\run-deep.cmd --preset quick       (빠른 맛보기, 약 3~4분)
 REM   tools\ai-arena\run-deep.cmd --workers 10         (워커 수 조정)
 
 chcp 65001 >nul 2>&1

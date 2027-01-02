@@ -1,12 +1,8 @@
 /**
  * Real AI Benchmark Data Viewer (`benchmarkReportModal.ts`).
  *
- * Loads the actual 9,240-round duplicate-deal MCR benchmark dataset
- * (`/benchmark/ai-arena-9240.json` + full interactive `/benchmark/ai-arena-9240.html`):
- *  - Tab 1: 종합 서열 · 일장전 MP · Elo · 95% 신뢰구간
- *  - Tab 2: 모델별 기풍 · 화료/방총/후로/역점/속도 실측 비교
- *  - Tab 3: 1:3 상성 매트릭스 (H2H 국당 득실 히트맵)
- *  - Tab 4: 원본 전체 대시보드 (`dashboard.html` 임베드 + 새 창 열기)
+ * Loads the latest duplicate-deal MCR benchmark dataset
+ * (`/benchmark/ai-arena-latest.json` + full interactive `/benchmark/ai-arena-latest.html`).
  */
 
 interface CiStat {
@@ -135,7 +131,7 @@ export function openBenchmarkReportModal(initialTab: BenchTab = 'standings'): vo
 
   const renderBody = (): string => {
     if (loading) {
-      return `<div class="oms-loading">9,240국 실측 벤치마크 데이터를 불러오고 있어요…</div>`;
+      return `<div class="oms-loading">실측 AI 벤치마크 데이터를 불러오고 있어요…</div>`;
     }
     if (errorMsg || !data) {
       return `<div class="oms-empty">${esc(errorMsg || '실측 벤치마크 데이터를 불러오지 못했어요.')}</div>`;
@@ -215,7 +211,7 @@ export function openBenchmarkReportModal(initialTab: BenchTab = 'standings'): vo
     if (activeTab === 'style') {
       return `
         <div class="bm-meta-strip">
-          <span>각 모델별 5,280국 실전 로그 기반 기풍 · 화료·방총·후로·추론 속도 비교</span>
+          <span>각 모델별 실전 복식 로그 기반 기풍 · 화료·방총·후로·추론 속도 비교</span>
         </div>
         <div class="bm-scroll-hint">← 좌우로 밀어 전체 지표를 확인하세요 →</div>
         <div class="bm-table-wrap">
@@ -265,7 +261,7 @@ export function openBenchmarkReportModal(initialTab: BenchTab = 'standings'): vo
     if (activeTab === 'h2h') {
       return `
         <div class="bm-meta-strip">
-          <span><b>1:3 상성 매트릭스</b> — 행(Row) 모델 1명 vs 열(Column) 모델 3명 복식 120국 국당 순득점</span>
+          <span><b>1:3 상성 매트릭스</b> — 행(Row) 모델 1명 vs 열(Column) 모델 3명 복식전 국당 순득점</span>
         </div>
         <div class="bm-scroll-hint">← 좌우로 밀어 전체 지표를 확인하세요 →</div>
         <div class="bm-table-wrap">
@@ -314,22 +310,25 @@ export function openBenchmarkReportModal(initialTab: BenchTab = 'standings'): vo
     return `
       <div class="bm-meta-strip" style="justify-content:space-between">
         <span>원본 AI Arena HTML 대시보드 (<code>${esc(d.runId)}</code>)</span>
-        <a class="mp-btn mp-btn-xs mp-btn-primary" href="/benchmark/ai-arena-9240.html" target="_blank" rel="noopener noreferrer">새 탭에서 크게 열기 ↗</a>
+        <a class="mp-btn mp-btn-xs mp-btn-primary" href="/benchmark/ai-arena-latest.html" target="_blank" rel="noopener noreferrer">새 탭에서 크게 열기 ↗</a>
       </div>
-      <iframe class="bm-iframe" src="/benchmark/ai-arena-9240.html" title="AI Arena 9,240국 실측 대시보드"></iframe>
+      <iframe class="bm-iframe" src="/benchmark/ai-arena-latest.html" title="AI Arena 실측 대시보드"></iframe>
     `;
   };
 
   const renderModal = () => {
+    const modelCnt = data?.standings.length ?? 9;
+    const roundCnt = data ? `${data.totalRounds.toLocaleString()}국` : '10,656국';
     overlay.innerHTML = `
-      <div class="mp-modal bm-modal" role="dialog" aria-modal="true" aria-label="AI 9,240국 실측 벤치마크 데이터">
+      <div class="mp-modal bm-modal" role="dialog" aria-modal="true" aria-label="AI 실측 벤치마크 데이터">
         <div class="mp-modal-head oms-modal-head bm-modal-head">
           <div>
-            <h3>딥러닝 AI 7종 · 9,240국 복식 리그 실측 데이터</h3>
+            <h3>딥러닝 AI ${modelCnt}종 · ${roundCnt} 복식 리그 실측 데이터</h3>
             <small class="mp-sub">동일 패산 4좌석 순환 복식 벤치마크 · 공식 MCR 4·2·1·0 표준점수(MP) & Plackett-Luce Elo</small>
           </div>
           <div style="display:flex;align-items:center;gap:8px">
-            <a class="mp-btn mp-btn-xs" href="/benchmark/ai-arena-9240.html" target="_blank" rel="noopener noreferrer">원본 HTML ↗</a>
+            <a class="mp-btn mp-btn-xs mp-btn-primary" href="/arena">전체 분석 페이지 ↗</a>
+            <a class="mp-btn mp-btn-xs" href="/benchmark/ai-arena-latest.html" target="_blank" rel="noopener noreferrer">원본 HTML ↗</a>
             <button type="button" class="mp-icon-btn" id="bm-modal-close" aria-label="닫기">×</button>
           </div>
         </div>
@@ -360,7 +359,7 @@ export function openBenchmarkReportModal(initialTab: BenchTab = 'standings'): vo
   renderModal();
 
   if (!data) {
-    void fetch('/benchmark/ai-arena-9240.json')
+    void fetch('/benchmark/ai-arena-latest.json')
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json() as Promise<BenchmarkSummary>;

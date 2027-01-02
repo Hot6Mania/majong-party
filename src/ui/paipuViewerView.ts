@@ -375,7 +375,7 @@ export class PaipuViewerController {
       (savedForPov[0] && this.availableModels.find((m) => m.id === savedForPov[0].modelId)) ??
       this.availableModels.find((m) => m.id === DEFAULT_COACH_MODEL_ID) ??
       this.availableModels.find((m) => this.selectedModelIds.includes(m.id)) ??
-      this.availableModels.find((m) => m.id === 'kdens-s0') ??
+      this.availableModels.find((m) => m.id === 'kdens3-master') ??
       this.availableModels[0];
     this.reviewModelId = preferred ? preferred.id : '';
     this.render();

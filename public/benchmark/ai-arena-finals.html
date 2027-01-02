@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>작연 MCR AI 아레나 리포트 · finals_top5_20270102</title>
+<style>
+  :root {
+    --bg: #0b1120; --card: #111827; --card2: #1e293b; --text: #f1f5f9; --sub: #94a3b8;
+    --border: rgba(148,163,184,0.2); --pos: #4ade80; --neg: #f87171;
+  }
+  [data-theme="light"] {
+    --bg: #f8fafc; --card: #ffffff; --card2: #f1f5f9; --text: #0f172a; --sub: #475569;
+    --border: rgba(15,23,42,0.12); --pos: #15803d; --neg: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); padding: 24px 18px 56px; }
+  .wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+  .meta { font-size: 13px; color: var(--sub); }
+  .theme-btn { border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 7px 12px; border-radius: 9px; font-weight: 700; cursor: pointer; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; letter-spacing: -0.01em; }
+  .sub-note { font-size: 12px; color: var(--sub); margin: -6px 0 12px; }
+  .insights { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.5; }
+  .elo-list { display: flex; flex-direction: column; gap: 10px; }
+  .elo-row { display: grid; grid-template-columns: 185px minmax(180px, 1fr) 175px; align-items: center; gap: 12px; }
+  .elo-lbl { display: flex; align-items: center; gap: 7px; font-size: 13.5px; }
+  .rank-num { width: 22px; font-weight: 800; color: var(--sub); }
+  .elo-val { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 800; }
+  .elo-track { position: relative; height: 22px; border-radius: 999px; background: var(--card2); border: 1px solid var(--border); }
+  .elo-ref { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--sub); opacity: 0.45; }
+  .elo-ci { position: absolute; top: 7px; height: 8px; border-radius: 999px; opacity: 0.42; }
+  .elo-dot { position: absolute; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; border: 2px solid var(--card); }
+  .elo-pts { text-align: right; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .elo-pts small { font-weight: 500; color: var(--sub); }
+  .pos { color: var(--pos); } .neg { color: var(--neg); }
+  .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 3px; flex-shrink: 0; margin-right: 6px; vertical-align: middle; }
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 7px; border: 1px solid var(--border); text-align: center; white-space: nowrap; }
+  tbody th { text-align: left; padding-left: 10px; background: var(--card2); font-weight: 700; }
+  thead th { background: var(--card2); font-weight: 800; }
+  td.diag { background: rgba(148,163,184,0.08); color: var(--sub); }
+  td small { display: block; font-size: 10.5px; opacity: 0.78; margin-top: 2px; }
+  .stars { color: #facc15; margin-left: 2px; font-weight: 900; }
+  .row-avg { background: var(--card2); }
+  @media (max-width: 720px) { .elo-row { grid-template-columns: 1fr; gap: 4px; } .elo-pts { text-align: left; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <h1>작연(雀宴) 고급 이상 5종 MCR AI 벤치마크 아레나</h1>
+      <div class="meta">Run <b>finals_top5_20270102</b> · 프리셋 <b>deep</b> · 상성 <b>1v3</b> · 총 <b>6,880국</b> (1,720 복식 패산)</div>
+    </div>
+    <button class="theme-btn" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme==='light'?'dark':'light'">라이트/다크 전환</button>
+  </div>
+
+  <section class="card">
+    <h2>핵심 인사이트</h2>
+    <ul class="insights"><li>종합 1위: <b>Zashiki</b> (공식 16국 일장전 평균 <b>1.84 MP</b> (4·2·1·0 기준 1.75, 1위율 28.5%), 국당 +0.22점, 일장전 평균 +3.5점, Elo 1491)</li><li>1~2위 격차 (Zashiki vs KDens3): 공유 4인 패산 기준 국당 +0.10점 (오차범위 내 박빙, p=0.919)</li><li>최상위↔최하위 격차 (Zashiki vs HZL-RLV6): 일장전(16국) 환산 약 16.6점 차이</li><li>가장 압도적인 상성 (1v3): <b>Zashiki → HZL-RLV6</b> (국당 +1.80점, 패산 승률 56.9%)</li><li>가장 힘든 상성 (1v3): <b>HZL-RLV6 → KDens-Fold</b> (국당 -4.43점, 패산 승률 37.5%)</li><li>기풍 극단: 최고 화료율 <b>KD10</b> (25.0%) · 최저 방총률 <b>KDens3</b> (17.3%) · 최고 평균 역점 <b>KDens3</b> (13.4점) · 최고 추론 속도 <b>KD10</b> (14.2ms/수)</li></ul>
+  </section>
+
+  <section class="card">
+    <h2>1. 전반적 종합 서열 · 16국 가상 일장전 공식 4·2·1·0 표준점수(MP) &amp; Elo (Stage 1 · 250 일장전 / 4,000국)</h2>
+    <p class="sub-note">국표 룰북 제9조 3.9.2 · 제10조 3.10.1 기준(1위 4점 · 2위 2점 · 3위 1점 · 4위 0점, 평균 1.75 MP). 가로 막대는 Plackett-Luce Elo 95% 신뢰구간입니다.</p>
+    <div class="elo-list">
+        <div class="elo-row">
+          <div class="elo-lbl">
+            <span class="rank-num">#1</span>
+            <i class="swatch" style="background:#0ea5e9"></i>
+            <strong>Zashiki</strong>
+            <span class="elo-val">1491</span>
+          </div>
+          <div class="elo-track">
+            <span class="elo-ref" style="left:50.0%"></span>
+            <span class="elo-ci" style="left:40.6%;width:11.9%;background:#0ea5e9"></span>
+            <span class="elo-dot" style="left:46.4%;background:#0ea5e9"></span>
+          </div>
+          <div class="elo-pts pos">
+            <b>1.84 MP</b> <small>(1위 28% · +3점/16국)</small>
+          </div>
+        </div>
+      
+        <div class="elo-row">
+          <div class="elo-lbl">
+            <span class="rank-num">#2</span>
+            <i class="swatch" style="background:#ef4444"></i>
+            <strong>KDens3</strong>
+            <span class="elo-val">1527</span>
+          </div>
+          <div class="elo-track">
+            <span class="elo-ref" style="left:50.0%"></span>
+            <span class="elo-ci" style="left:55.4%;width:12.1%;background:#ef4444"></span>
+            <span class="elo-dot" style="left:61.5%;background:#ef4444"></span>
+          </div>
+          <div class="elo-pts pos">
+            <b>1.81 MP</b> <small>(1위 27% · +4점/16국)</small>
+          </div>
+        </div>
+      
+        <div class="elo-row">
+          <div class="elo-lbl">
+            <span class="rank-num">#3</span>
+            <i class="swatch" style="background:#d97706"></i>
+            <strong>KD10</strong>
+            <span class="elo-val">1499</span>
+          </div>
+          <div class="elo-track">
+            <span class="elo-ref" style="left:50.0%"></span>
+            <span class="elo-ci" style="left:43.3%;width:11.4%;background:#d97706"></span>
+            <span class="elo-dot" style="left:49.4%;background:#d97706"></span>
+          </div>
+          <div class="elo-pts pos">
+            <b>1.77 MP</b> <small>(1위 25% · +3점/16국)</small>
+          </div>
+        </div>
+      
+        <div class="elo-row">
+          <div class="elo-lbl">
+            <span class="rank-num">#4</span>
+            <i class="swatch" style="background:#0284c7"></i>
+            <strong>KDens-Fold</strong>
+            <span class="elo-val">1497</span>
+          </div>
+          <div class="elo-track">
+            <span class="elo-ref" style="left:50.0%"></span>
+            <span class="elo-ci" style="left:43.1%;width:11.6%;background:#0284c7"></span>
+            <span class="elo-dot" style="left:48.7%;background:#0284c7"></span>
+          </div>
+          <div class="elo-pts pos">
+            <b>1.76 MP</b> <small>(1위 26% · +3점/16국)</small>
+          </div>
+        </div>
+      
+        <div class="elo-row">
+          <div class="elo-lbl">
+            <span class="rank-num">#5</span>
+            <i class="swatch" style="background:#e11d48"></i>
+            <strong>HZL-RLV6</strong>
+            <span class="elo-val">1486</span>
+          </div>
+          <div class="elo-track">
+            <span class="elo-ref" style="left:50.0%"></span>
+            <span class="elo-ci" style="left:38.9%;width:10.4%;background:#e11d48"></span>
+            <span class="elo-dot" style="left:44.0%;background:#e11d48"></span>
+          </div>
+          <div class="elo-pts neg">
+            <b>1.57 MP</b> <small>(1위 20% · -13점/16국)</small>
+          </div>
+        </div>
+      </div>
+  </section>
+
+  <section class="card">
+    <h2>2. 5×5 상성 히트맵 (Stage 2 · 1v3 · 2,880국)</h2>
+    <p class="sub-note">각 셀은 <b>행(A) 1명 vs 열(B) 3명</b> 복식전에서의 A 국당 평균 득실과 패산 승률입니다. (마우스 호버로 95% CI·p값 확인)</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>행(A) \ 열(B)</th><th>ZSK</th><th>KD3</th><th>K10</th><th>KDF</th><th>HZL</th><th>평균</th></tr></thead>
+        <tbody><tr><th><i class="swatch" style="background:#0ea5e9"></i>Zashiki</th><td class="diag">—</td><td style="background:rgba(239, 68, 68, 0.14)" title="Zashiki vs KDens3 (36패산 144국)
+국당 -0.72점 (95% CI [-3.92, +2.74], p=0.635)
+16국 일장전 (9회): 평균 1.61 MP (기준 1.75, 95% CI [0.67, 2.61])
+패산 승률 47.2% · 평균 2.52위"><b>-0.72</b><small>1.61 MP</small></td><td style="background:rgba(239, 68, 68, 0.22)" title="Zashiki vs KD10 (36패산 144국)
+국당 -1.75점 (95% CI [-5.49, +1.94], p=0.331)
+16국 일장전 (9회): 평균 1.22 MP (기준 1.75, 95% CI [0.56, 2.11])
+패산 승률 43.1% · 평균 2.57위"><b>-1.75</b><small>1.22 MP</small></td><td style="background:rgba(34, 197, 94, 0.19)" title="Zashiki vs KDens-Fold (36패산 144국)
+국당 +1.38점 (95% CI [-2.51, +5.33], p=0.523)
+16국 일장전 (9회): 평균 2.00 MP (기준 1.75, 95% CI [1.56, 2.56])
+패산 승률 50.0% · 평균 2.49위"><b>+1.38</b><small>2.00 MP</small></td><td style="background:rgba(34, 197, 94, 0.22)" title="Zashiki vs HZL-RLV6 (36패산 144국)
+국당 +1.80점 (95% CI [-2.51, +6.69], p=0.433)
+16국 일장전 (9회): 평균 2.22 MP (기준 1.75, 95% CI [1.33, 3.11])
+패산 승률 56.9% · 평균 2.42위"><b>+1.80</b><small>2.22 MP</small></td><td class="row-avg pos"><b>+0.18</b></td></tr><tr><th><i class="swatch" style="background:#ef4444"></i>KDens3</th><td style="background:rgba(239, 68, 68, 0.16)" title="KDens3 vs Zashiki (36패산 144국)
+국당 -1.03점 (95% CI [-5.06, +3.13], p=0.643)
+16국 일장전 (9회): 평균 1.89 MP (기준 1.75, 95% CI [0.89, 3.00])
+패산 승률 45.8% · 평균 2.50위"><b>-1.03</b><small>1.89 MP</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.18)" title="KDens3 vs KD10 (36패산 144국)
+국당 +1.27점 (95% CI [-1.09, +3.70], p=0.282)
+16국 일장전 (9회): 평균 1.78 MP (기준 1.75, 95% CI [1.00, 2.67])
+패산 승률 61.1% · 평균 2.49위"><b>+1.27</b><small>1.78 MP</small></td><td style="background:rgba(34, 197, 94, 0.17)" title="KDens3 vs KDens-Fold (36패산 144국)
+국당 +1.10점 (95% CI [-0.34, +2.85], p=0.156)
+16국 일장전 (9회): 평균 2.17 MP (기준 1.75, 95% CI [1.28, 3.11])
+패산 승률 52.8% · 평균 2.47위"><b>+1.10</b><small>2.17 MP</small></td><td style="background:rgba(34, 197, 94, 0.10)" title="KDens3 vs HZL-RLV6 (36패산 144국)
+국당 +0.26점 (95% CI [-2.97, +3.47], p=0.844)
+16국 일장전 (9회): 평균 1.67 MP (기준 1.75, 95% CI [1.11, 2.33])
+패산 승률 55.6% · 평균 2.49위"><b>+0.26</b><small>1.67 MP</small></td><td class="row-avg pos"><b>+0.40</b></td></tr><tr><th><i class="swatch" style="background:#d97706"></i>KD10</th><td style="background:rgba(34, 197, 94, 0.10)" title="KD10 vs Zashiki (36패산 144국)
+국당 +0.24점 (95% CI [-2.23, +2.88], p=0.836)
+16국 일장전 (9회): 평균 1.78 MP (기준 1.75, 95% CI [1.11, 2.44])
+패산 승률 45.8% · 평균 2.51위"><b>+0.24</b><small>1.78 MP</small></td><td style="background:rgba(239, 68, 68, 0.10)" title="KD10 vs KDens3 (36패산 144국)
+국당 -0.30점 (95% CI [-1.90, +1.39], p=0.716)
+16국 일장전 (9회): 평균 1.61 MP (기준 1.75, 95% CI [0.97, 2.33])
+패산 승률 45.8% · 평균 2.49위"><b>-0.30</b><small>1.61 MP</small></td><td class="diag">—</td><td style="background:rgba(239, 68, 68, 0.15)" title="KD10 vs KDens-Fold (36패산 144국)
+국당 -0.90점 (95% CI [-2.89, +1.27], p=0.414)
+16국 일장전 (9회): 평균 1.72 MP (기준 1.75, 95% CI [0.83, 2.64])
+패산 승률 47.2% · 평균 2.54위"><b>-0.90</b><small>1.72 MP</small></td><td style="background:rgba(239, 68, 68, 0.21)" title="KD10 vs HZL-RLV6 (36패산 144국)
+국당 -1.64점 (95% CI [-5.72, +2.27], p=0.422)
+16국 일장전 (9회): 평균 1.67 MP (기준 1.75, 95% CI [0.56, 2.89])
+패산 승률 44.4% · 평균 2.51위"><b>-1.64</b><small>1.67 MP</small></td><td class="row-avg neg"><b>-0.65</b></td></tr><tr><th><i class="swatch" style="background:#0284c7"></i>KDens-Fold</th><td style="background:rgba(34, 197, 94, 0.13)" title="KDens-Fold vs Zashiki (36패산 144국)
+국당 +0.66점 (95% CI [-2.96, +4.30], p=0.722)
+16국 일장전 (9회): 평균 1.72 MP (기준 1.75, 95% CI [0.94, 2.50])
+패산 승률 54.2% · 평균 2.51위"><b>+0.66</b><small>1.72 MP</small></td><td style="background:rgba(239, 68, 68, 0.13)" title="KDens-Fold vs KDens3 (36패산 144국)
+국당 -0.65점 (95% CI [-1.77, +0.00], p=0.259)
+16국 일장전 (9회): 평균 1.47 MP (기준 1.75, 95% CI [1.03, 1.75])
+패산 승률 47.2% · 평균 2.52위"><b>-0.65</b><small>1.47 MP</small></td><td style="background:rgba(239, 68, 68, 0.22)" title="KDens-Fold vs KD10 (36패산 144국)
+국당 -1.78점 (95% CI [-3.51, -0.31], p=0.013)
+16국 일장전 (9회): 평균 0.83 MP (기준 1.75, 95% CI [0.33, 1.33])
+패산 승률 41.7% · 평균 2.56위"><b>-1.78</b><span class="stars">*</span><small>0.83 MP</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.11)" title="KDens-Fold vs HZL-RLV6 (36패산 144국)
+국당 +0.42점 (95% CI [-2.72, +3.63], p=0.836)
+16국 일장전 (9회): 평균 2.11 MP (기준 1.75, 95% CI [1.22, 3.11])
+패산 승률 51.4% · 평균 2.48위"><b>+0.42</b><small>2.11 MP</small></td><td class="row-avg neg"><b>-0.34</b></td></tr><tr><th><i class="swatch" style="background:#e11d48"></i>HZL-RLV6</th><td style="background:rgba(239, 68, 68, 0.19)" title="HZL-RLV6 vs Zashiki (36패산 144국)
+국당 -1.42점 (95% CI [-4.42, +1.63], p=0.375)
+16국 일장전 (9회): 평균 1.72 MP (기준 1.75, 95% CI [0.78, 2.72])
+패산 승률 44.4% · 평균 2.50위"><b>-1.42</b><small>1.72 MP</small></td><td style="background:rgba(34, 197, 94, 0.10)" title="HZL-RLV6 vs KDens3 (36패산 144국)
+국당 +0.31점 (95% CI [-3.12, +3.86], p=0.861)
+16국 일장전 (9회): 평균 2.00 MP (기준 1.75, 95% CI [1.33, 2.78])
+패산 승률 47.2% · 평균 2.43위"><b>+0.31</b><small>2.00 MP</small></td><td style="background:rgba(34, 197, 94, 0.11)" title="HZL-RLV6 vs KD10 (36패산 144국)
+국당 +0.39점 (95% CI [-3.56, +4.34], p=0.857)
+16국 일장전 (9회): 평균 2.06 MP (기준 1.75, 95% CI [1.22, 2.89])
+패산 승률 55.6% · 평균 2.47위"><b>+0.39</b><small>2.06 MP</small></td><td style="background:rgba(239, 68, 68, 0.43)" title="HZL-RLV6 vs KDens-Fold (36패산 144국)
+국당 -4.43점 (95% CI [-7.74, -1.18], p=0.009)
+16국 일장전 (9회): 평균 1.33 MP (기준 1.75, 95% CI [0.33, 2.44])
+패산 승률 37.5% · 평균 2.65위"><b>-4.43</b><span class="stars">**</span><small>1.33 MP</small></td><td class="diag">—</td><td class="row-avg neg"><b>-1.29</b></td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. 5×5 직격(론) 매트릭스 (행 A가 열 B에게 론으로 따낸 횟수 · 공유 100국당 비율)</h2>
+    <p class="sub-note">초록색이 진할수록 반대 방향(B→A)보다 A→B 직격 비율이 높습니다.</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>화료(A) \ 방총(B)</th><th>ZSK</th><th>KD3</th><th>K10</th><th>KDF</th><th>HZL</th></tr></thead>
+        <tbody><tr><th><i class="swatch" style="background:#0ea5e9"></i>Zashiki</th><td class="diag">—</td><td style="background:rgba(239, 68, 68, 0.11)" title="Zashiki → KDens3 직격 론 186회 (총 4091점, 공유 2688국)
+반대 방향(KDens3 → Zashiki): 194회"><b>186</b><small>6.9%</small></td><td style="background:rgba(34, 197, 94, 0.14)" title="Zashiki → KD10 직격 론 205회 (총 4448점, 공유 2688국)
+반대 방향(KD10 → Zashiki): 191회"><b>205</b><small>7.6%</small></td><td style="background:rgba(239, 68, 68, 0.18)" title="Zashiki → KDens-Fold 직격 론 176회 (총 3867점, 공유 2688국)
+반대 방향(KDens-Fold → Zashiki): 200회"><b>176</b><small>6.5%</small></td><td style="background:rgba(34, 197, 94, 0.22)" title="Zashiki → HZL-RLV6 직격 론 190회 (총 4188점, 공유 2688국)
+반대 방향(HZL-RLV6 → Zashiki): 156회"><b>190</b><small>7.1%</small></td></tr><tr><th><i class="swatch" style="background:#ef4444"></i>KDens3</th><td style="background:rgba(34, 197, 94, 0.11)" title="KDens3 → Zashiki 직격 론 194회 (총 4392점, 공유 2688국)
+반대 방향(Zashiki → KDens3): 186회"><b>194</b><small>7.2%</small></td><td class="diag">—</td><td style="background:rgba(239, 68, 68, 0.12)" title="KDens3 → KD10 직격 론 188회 (총 4158점, 공유 2688국)
+반대 방향(KD10 → KDens3): 198회"><b>188</b><small>7.0%</small></td><td style="background:rgba(34, 197, 94, 0.24)" title="KDens3 → KDens-Fold 직격 론 216회 (총 4753점, 공유 2688국)
+반대 방향(KDens-Fold → KDens3): 177회"><b>216</b><small>8.0%</small></td><td style="background:rgba(239, 68, 68, 0.13)" title="KDens3 → HZL-RLV6 직격 론 183회 (총 4129점, 공유 2688국)
+반대 방향(HZL-RLV6 → KDens3): 196회"><b>183</b><small>6.8%</small></td></tr><tr><th><i class="swatch" style="background:#d97706"></i>KD10</th><td style="background:rgba(239, 68, 68, 0.14)" title="KD10 → Zashiki 직격 론 191회 (총 4241점, 공유 2688국)
+반대 방향(Zashiki → KD10): 205회"><b>191</b><small>7.1%</small></td><td style="background:rgba(34, 197, 94, 0.12)" title="KD10 → KDens3 직격 론 198회 (총 4306점, 공유 2688국)
+반대 방향(KDens3 → KD10): 188회"><b>198</b><small>7.4%</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.19)" title="KD10 → KDens-Fold 직격 론 213회 (총 4675점, 공유 2688국)
+반대 방향(KDens-Fold → KD10): 186회"><b>213</b><small>7.9%</small></td><td style="background:rgba(239, 68, 68, 0.11)" title="KD10 → HZL-RLV6 직격 론 193회 (총 4195점, 공유 2688국)
+반대 방향(HZL-RLV6 → KD10): 200회"><b>193</b><small>7.2%</small></td></tr><tr><th><i class="swatch" style="background:#0284c7"></i>KDens-Fold</th><td style="background:rgba(34, 197, 94, 0.18)" title="KDens-Fold → Zashiki 직격 론 200회 (총 4378점, 공유 2688국)
+반대 방향(Zashiki → KDens-Fold): 176회"><b>200</b><small>7.4%</small></td><td style="background:rgba(239, 68, 68, 0.24)" title="KDens-Fold → KDens3 직격 론 177회 (총 3939점, 공유 2688국)
+반대 방향(KDens3 → KDens-Fold): 216회"><b>177</b><small>6.6%</small></td><td style="background:rgba(239, 68, 68, 0.19)" title="KDens-Fold → KD10 직격 론 186회 (총 4239점, 공유 2688국)
+반대 방향(KD10 → KDens-Fold): 213회"><b>186</b><small>6.9%</small></td><td class="diag">—</td><td style="background:rgba(34, 197, 94, 0.15)" title="KDens-Fold → HZL-RLV6 직격 론 200회 (총 4414점, 공유 2688국)
+반대 방향(HZL-RLV6 → KDens-Fold): 184회"><b>200</b><small>7.4%</small></td></tr><tr><th><i class="swatch" style="background:#e11d48"></i>HZL-RLV6</th><td style="background:rgba(239, 68, 68, 0.22)" title="HZL-RLV6 → Zashiki 직격 론 156회 (총 3415점, 공유 2688국)
+반대 방향(Zashiki → HZL-RLV6): 190회"><b>156</b><small>5.8%</small></td><td style="background:rgba(34, 197, 94, 0.13)" title="HZL-RLV6 → KDens3 직격 론 196회 (총 4356점, 공유 2688국)
+반대 방향(KDens3 → HZL-RLV6): 183회"><b>196</b><small>7.3%</small></td><td style="background:rgba(34, 197, 94, 0.11)" title="HZL-RLV6 → KD10 직격 론 200회 (총 4475점, 공유 2688국)
+반대 방향(KD10 → HZL-RLV6): 193회"><b>200</b><small>7.4%</small></td><td style="background:rgba(239, 68, 68, 0.15)" title="HZL-RLV6 → KDens-Fold 직격 론 184회 (총 4027점, 공유 2688국)
+반대 방향(KDens-Fold → HZL-RLV6): 200회"><b>184</b><small>6.8%</small></td><td class="diag">—</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>4. 5종 AI 실전 기풍 프로파일 (전체 6,880국 집계)</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>AI 모델</th><th>화료율</th><th>쯔모 비중</th><th>방총률</th><th>평균 역점</th><th>화패포함</th><th>16점+</th><th>24점+</th><th>후로국률</th><th>평균 화료순</th><th>추론속도</th></tr></thead>
+        <tbody>
+        <tr>
+          <th><i class="swatch" style="background:#0ea5e9"></i>Zashiki</th>
+          <td><b>24.5%</b></td>
+          <td>28%</td>
+          <td class=""><b>17.5%</b></td>
+          <td><b>13.1</b></td>
+          <td>14.4</td>
+          <td>22.7%</td>
+          <td>8.1%</td>
+          <td>62.7%</td>
+          <td>11.9순</td>
+          <td>19.6ms</td>
+        </tr>
+      
+        <tr>
+          <th><i class="swatch" style="background:#ef4444"></i>KDens3</th>
+          <td><b>24.7%</b></td>
+          <td>28%</td>
+          <td class=""><b>17.3%</b></td>
+          <td><b>13.4</b></td>
+          <td>14.8</td>
+          <td>25.8%</td>
+          <td>8.4%</td>
+          <td>60.2%</td>
+          <td>11.9순</td>
+          <td>42.4ms</td>
+        </tr>
+      
+        <tr>
+          <th><i class="swatch" style="background:#d97706"></i>KD10</th>
+          <td><b>25.0%</b></td>
+          <td>28%</td>
+          <td class=""><b>17.7%</b></td>
+          <td><b>12.9</b></td>
+          <td>14.3</td>
+          <td>22.3%</td>
+          <td>7.5%</td>
+          <td>60.0%</td>
+          <td>11.8순</td>
+          <td>14.2ms</td>
+        </tr>
+      
+        <tr>
+          <th><i class="swatch" style="background:#0284c7"></i>KDens-Fold</th>
+          <td><b>24.6%</b></td>
+          <td>29%</td>
+          <td class=""><b>17.9%</b></td>
+          <td><b>13.1</b></td>
+          <td>14.5</td>
+          <td>23.3%</td>
+          <td>8.2%</td>
+          <td>59.4%</td>
+          <td>12.1순</td>
+          <td>43.8ms</td>
+        </tr>
+      
+        <tr>
+          <th><i class="swatch" style="background:#e11d48"></i>HZL-RLV6</th>
+          <td><b>23.8%</b></td>
+          <td>28%</td>
+          <td class=""><b>17.7%</b></td>
+          <td><b>13.1</b></td>
+          <td>14.5</td>
+          <td>23.0%</td>
+          <td>7.2%</td>
+          <td>64.3%</td>
+          <td>11.8순</td>
+          <td>45.8ms</td>
+        </tr>
+      </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+</body>
+</html>

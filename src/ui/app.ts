@@ -61,6 +61,7 @@ import {
   showNativeUpdateModal,
   syncOpenUpdateModalState,
 } from './updateModal.ts';
+import { renderArenaView } from './arenaView.ts';
 import { renderHistoryView } from './historyView.ts';
 import { type StartMatchPayload, loadLobbyPrefs, renderLobbyView } from './lobbyView.ts';
 import {
@@ -97,6 +98,7 @@ const SVG_NAV_ONLINE = `<svg width="15" height="15" viewBox="0 0 24 24" fill="no
 const SVG_NAV_HISTORY = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>`;
 const SVG_NAV_STUDIO = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><line x1="17.5" y1="14" x2="17.5" y2="21"/><line x1="14" y1="17.5" x2="21" y2="17.5"/></svg>`;
 const SVG_NAV_YAKU = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>`;
+const SVG_NAV_ARENA = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`;
 const SVG_NAV_SETTINGS = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
 
 export class MahjongPartyApp {
@@ -588,6 +590,11 @@ export class MahjongPartyApp {
                 <span class="mp-nav-lbl-full">역 도감</span>
                 <span class="mp-nav-lbl-short">역 도감</span>
               </button>
+              <button class="mp-nav-btn ${this.activeTab === 'arena' ? 'is-active' : ''}" data-tab="arena" title="AI 실측 벤치마크 · 모델 비교">
+                <span class="mp-nav-ico">${SVG_NAV_ARENA}</span>
+                <span class="mp-nav-lbl-full">AI 벤치마크</span>
+                <span class="mp-nav-lbl-short">벤치마크</span>
+              </button>
               <button class="mp-nav-btn ${this.activeTab === 'settings' || this.activeTab === 'models' ? 'is-active' : ''}" data-tab="settings" title="설정 · 모델 보관함">
                 <span class="mp-nav-ico">${SVG_NAV_SETTINGS}</span>
                 <span class="mp-nav-lbl-full">설정</span>
@@ -1037,6 +1044,14 @@ export class MahjongPartyApp {
     if (this.activeTab === 'models') {
       setActiveSettingsSubTab('models');
       this.activeTab = 'settings';
+    }
+
+    if (this.activeTab === 'arena') {
+      await renderArenaView(main, {
+        onGoPlay: () => this.switchTab('play'),
+        onGoModels: () => this.switchTab('models'),
+      });
+      return;
     }
 
     if (this.activeTab === 'history') {

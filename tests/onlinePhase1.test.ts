@@ -119,11 +119,13 @@ describe('Phase 1: Rating & Tier Engine (일장전 원칙 · 길이별 차등 ·
     expect(highPool.every((m) => m.isNeural)).toBe(true);
     expect(lowPool.map((m) => m.modelId)).not.toContain('fieldclone-def');
     expect(lowPool.map((m) => m.modelId)).not.toContain('mars-transformer-ppo');
-    expect(lowPool.map((m) => m.modelId)).toEqual(['arthals-resnet20', 'mars-transformer-bc', 'kdens-s0']);
-    expect(highPool.map((m) => m.modelId)).toEqual(['aug-bc-s0', 'kdens-s0', 'kdens3-master']);
-    expect(getCalibratedAiRating('kdens3-master')).toBeGreaterThan(getCalibratedAiRating('mars-transformer-bc'));
-    expect(getCalibratedAiRating('mars-transformer-bc')).toBeGreaterThan(getCalibratedAiRating('arthals-resnet20'));
-    expect(getCalibratedAiRating('arthals-resnet20')).toBeGreaterThan(getCalibratedAiRating('fieldclone-def'));
+    const topPool = pickRankedAiModelsForRating(2000, 3);
+    expect(lowPool.map((m) => m.modelId)).toEqual(['mars-transformer-bc', 'aug-bc-s0', 'rl-league-l7b']);
+    expect(highPool.map((m) => m.modelId)).toEqual(['arthals-resnet20', 'kdens3-fold', 'kd10-s8']);
+    expect(topPool.map((m) => m.modelId)).toEqual(['kdens3-master', 'kd10-s8', 'hzl-rlv6-m250']);
+    expect(getCalibratedAiRating('kdens3-master')).toBeGreaterThan(getCalibratedAiRating('arthals-resnet20'));
+    expect(getCalibratedAiRating('arthals-resnet20')).toBeGreaterThan(getCalibratedAiRating('mars-transformer-bc'));
+    expect(getCalibratedAiRating('mars-transformer-bc')).toBeGreaterThan(getCalibratedAiRating('fieldclone-def'));
 
     // Same 1600R human finishing 1st against Top-3 최상급 AI vs entry FieldClone AI
     const vsStrong = computeRankedRatingChanges({
@@ -179,7 +181,7 @@ describe('Phase 1: Rating & Tier Engine (일장전 원칙 · 길이별 차등 ·
     expect(placed.ok).toBe(true);
     if (placed.ok) {
       expect(placed.room.seats[1].aiModelId).toBe('aug-bc-s0');
-      expect(placed.room.seats[1].rating).toBe(1960);
+      expect(placed.room.seats[1].rating).toBe(1915);
       expect(placed.room.seats[1].tierCode).toBe('gold_1');
     }
     const swapped = fr.setSlotAi('host-1', 1, 'fieldclone-def');

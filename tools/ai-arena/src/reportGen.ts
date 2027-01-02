@@ -38,11 +38,12 @@ function escHtml(s: unknown): string {
 
 export function renderMarkdownReport(report: ArenaSummaryReport): string {
   const orderedIds = report.standings.map((s) => s.modelId);
+  const n = orderedIds.length;
   const shortOf = (id: string) => ARENA_MODEL_MAP.get(id)?.shortName ?? id;
   const abbrOf = (id: string) => ARENA_MODEL_MAP.get(id)?.abbr ?? id.slice(0, 3);
 
   const lines: string[] = [];
-  lines.push(`# 작연(雀宴) 고급 이상 7종 MCR AI 로컬 벤치마크 리포트`);
+  lines.push(`# 작연(雀宴) 고급 이상 ${n}종 MCR AI 로컬 벤치마크 리포트`);
   lines.push('');
   lines.push(`- **Run ID**: \`${report.runId}\``);
   lines.push(`- **생성 시각**: ${report.generatedAt}`);
@@ -101,7 +102,7 @@ export function renderMarkdownReport(report: ArenaSummaryReport): string {
       report.h2hMode === '1v3'
         ? '행(A) 1명 vs 열(B) 3명 · A의 국당 득실'
         : '행(A) 2명 vs 열(B) 2명 · A의 국당 득실';
-    lines.push(`## 2. 7×7 상성 매트릭스 (Stage 2 · \`${report.h2hMode}\` — ${titleSuffix})`);
+    lines.push(`## 2. ${n}×${n} 상성 매트릭스 (Stage 2 · \`${report.h2hMode}\` — ${titleSuffix})`);
     lines.push('');
     lines.push(`| 행(A) \\ 열(B) | ${orderedIds.map((id) => `**${abbrOf(id)}**`).join(' | ')} | **평균 상성** |`);
     lines.push(`| :--- | ${orderedIds.map(() => ':-:').join(' | ')} | :-: |`);
@@ -155,7 +156,7 @@ export function renderMarkdownReport(report: ArenaSummaryReport): string {
   }
 
   // Section 3: Direct Ron Matrix (All Rounds)
-  lines.push('## 3. 7×7 직격(론) 매트릭스 (행 A가 열 B에게 론으로 따낸 횟수 · 100국당 직격률)');
+  lines.push(`## 3. ${n}×${n} 직격(론) 매트릭스 (행 A가 열 B에게 론으로 따낸 횟수 · 100국당 직격률)`);
   lines.push('');
   lines.push(`| 화료(A) \\ 방총(B) | ${orderedIds.map((id) => `**${abbrOf(id)}**`).join(' | ')} |`);
   lines.push(`| :--- | ${orderedIds.map(() => ':-:').join(' | ')} |`);
@@ -175,7 +176,7 @@ export function renderMarkdownReport(report: ArenaSummaryReport): string {
   lines.push('');
 
   // Section 4: Playstyle Profiles
-  lines.push('## 4. 7종 AI 실전 기풍 프로파일 (전체 국 집계)');
+  lines.push(`## 4. ${n}종 AI 실전 기풍 프로파일 (전체 국 집계)`);
   lines.push('');
   lines.push(
     '| AI 모델 | 화료율 | 쯔모 비중 | 방총률 | 평균 역점 | 화패포함 타점 | 16점+ | 24점+ | 후로국 비율 | 평균 화료순 | 추론 속도 |',
@@ -361,7 +362,7 @@ export function renderHtmlDashboard(report: ArenaSummaryReport): string {
 <div class="wrap">
   <div class="head">
     <div>
-      <h1>작연(雀宴) 고급 이상 7종 MCR AI 벤치마크 아레나</h1>
+      <h1>작연(雀宴) 고급 이상 ${orderedIds.length}종 MCR AI 벤치마크 아레나</h1>
       <div class="meta">Run <b>${escHtml(report.runId)}</b> · 프리셋 <b>${escHtml(report.preset)}</b> · 상성 <b>${escHtml(report.h2hMode)}</b> · 총 <b>${report.totalRounds.toLocaleString()}국</b> (${report.totalBoards.toLocaleString()} 복식 패산)</div>
     </div>
     <button class="theme-btn" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme==='light'?'dark':'light'">라이트/다크 전환</button>
@@ -381,7 +382,7 @@ export function renderHtmlDashboard(report: ArenaSummaryReport): string {
   ${
     report.h2hBoards > 0
       ? `<section class="card">
-    <h2>2. 7×7 상성 히트맵 (Stage 2 · ${escHtml(report.h2hMode)} · ${report.h2hRounds.toLocaleString()}국)</h2>
+    <h2>2. ${orderedIds.length}×${orderedIds.length} 상성 히트맵 (Stage 2 · ${escHtml(report.h2hMode)} · ${report.h2hRounds.toLocaleString()}국)</h2>
     <p class="sub-note">${report.h2hMode === '1v3' ? '각 셀은 <b>행(A) 1명 vs 열(B) 3명</b> 복식전에서의 A 국당 평균 득실과 패산 승률입니다. (마우스 호버로 95% CI·p값 확인)' : '각 셀은 <b>행(A) 2명 vs 열(B) 2명</b> 대각 복식전에서의 A 국당 평균 득실과 패산 승률입니다.'}</p>
     <div class="tbl-wrap">
       <table>
@@ -394,7 +395,7 @@ export function renderHtmlDashboard(report: ArenaSummaryReport): string {
   }
 
   <section class="card">
-    <h2>3. 7×7 직격(론) 매트릭스 (행 A가 열 B에게 론으로 따낸 횟수 · 공유 100국당 비율)</h2>
+    <h2>3. ${orderedIds.length}×${orderedIds.length} 직격(론) 매트릭스 (행 A가 열 B에게 론으로 따낸 횟수 · 공유 100국당 비율)</h2>
     <p class="sub-note">초록색이 진할수록 반대 방향(B→A)보다 A→B 직격 비율이 높습니다.</p>
     <div class="tbl-wrap">
       <table>
@@ -405,7 +406,7 @@ export function renderHtmlDashboard(report: ArenaSummaryReport): string {
   </section>
 
   <section class="card">
-    <h2>4. 7종 AI 실전 기풍 프로파일 (전체 ${report.totalRounds.toLocaleString()}국 집계)</h2>
+    <h2>4. ${orderedIds.length}종 AI 실전 기풍 프로파일 (전체 ${report.totalRounds.toLocaleString()}국 집계)</h2>
     <div class="tbl-wrap">
       <table>
         <thead><tr><th>AI 모델</th><th>화료율</th><th>쯔모 비중</th><th>방총률</th><th>평균 역점</th><th>화패포함</th><th>16점+</th><th>24점+</th><th>후로국률</th><th>평균 화료순</th><th>추론속도</th></tr></thead>
@@ -428,9 +429,14 @@ export function writeArenaArtifacts(
   const htmlPath = path.join(outDir, 'dashboard.html');
   const jsonPath = path.join(outDir, 'summary.json');
 
-  fs.writeFileSync(mdPath, renderMarkdownReport(report), 'utf8');
-  fs.writeFileSync(htmlPath, renderHtmlDashboard(report), 'utf8');
-  fs.writeFileSync(jsonPath, JSON.stringify(report, null, 2), 'utf8');
+  const writeAtomic = (target: string, content: string) => {
+    const tmp = `${target}.tmp`;
+    fs.writeFileSync(tmp, content, 'utf8');
+    fs.renameSync(tmp, target);
+  };
+  writeAtomic(mdPath, renderMarkdownReport(report));
+  writeAtomic(htmlPath, renderHtmlDashboard(report));
+  writeAtomic(jsonPath, JSON.stringify(report, null, 2));
 
   // Export up to 12 best highlights (top high-fan & upsets) as 작연 SavedMatchRecord JSON
   const highlights: HighlightCandidate[] = [];

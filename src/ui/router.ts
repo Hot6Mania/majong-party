@@ -3,7 +3,7 @@
  * (matching paipu-review's per-tab `/play`, `/models`, `/history`, `/paipu`, `/yaku` URL convention).
  */
 
-export type AppRouteTab = 'play' | 'online' | 'models' | 'history' | 'paipu' | 'settings';
+export type AppRouteTab = 'play' | 'online' | 'models' | 'arena' | 'history' | 'paipu' | 'settings';
 
 export interface ParsedAppRoute {
   tab: AppRouteTab;
@@ -20,6 +20,7 @@ export const ROUTE_TITLES: Record<AppRouteTab | 'yaku' | 'studio', string> = {
   play: 'AI 대국 · 작연',
   online: '작연 · 국표마작 온라인 대전',
   models: '모델 보관함 · 작연',
+  arena: 'AI 실측 벤치마크 · 작연',
   history: '대국 기록 · 작연',
   paipu: '패보 복기 · 작연',
   settings: '설정 · 작연',
@@ -30,6 +31,7 @@ export const ROUTE_TITLES: Record<AppRouteTab | 'yaku' | 'studio', string> = {
 export function pathForRoute(tab: AppRouteTab, matchId?: string): string {
   if (tab === 'online') return '/online';
   if (tab === 'models') return '/models';
+  if (tab === 'arena') return '/arena';
   if (tab === 'history') return '/history';
   if (tab === 'settings') return '/settings';
   if (tab === 'paipu') {
@@ -48,7 +50,7 @@ export function resolveRouteFromPath(pathname: string, search = ''): ParsedAppRo
   if (!norm || norm === '/index.html') {
     try {
       const urlTab = new URLSearchParams(search).get('tab');
-      if (urlTab === 'models' || urlTab === 'history' || urlTab === 'play' || urlTab === 'online') {
+      if (urlTab === 'models' || urlTab === 'arena' || urlTab === 'history' || urlTab === 'play' || urlTab === 'online') {
         return { tab: urlTab, isExplicitPath: true };
       }
     } catch {
@@ -68,6 +70,7 @@ export function resolveRouteFromPath(pathname: string, search = ''): ParsedAppRo
     return { tab: 'online', onlinePaipuId: pid || undefined, isExplicitPath: true };
   }
   if (norm === '/models') return { tab: 'models', isExplicitPath: true };
+  if (norm === '/arena' || norm === '/benchmark') return { tab: 'arena', isExplicitPath: true };
   if (norm === '/history') return { tab: 'history', isExplicitPath: true };
   if (norm === '/settings' || norm === '/account') return { tab: 'settings', isExplicitPath: true };
   if (norm === '/yaku') return { tab: 'play', openYakuModal: true, isExplicitPath: true };

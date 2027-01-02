@@ -1255,7 +1255,7 @@ export class OnlineLobbyController {
                   <tr><td>인간 1명 + 고급 AI 3</td><td><b>25%</b></td></tr>
                 </tbody>
               </table>
-              <p class="mp-sub" style="margin:8px 0 0">초급·중급·전술형 봇은 단위전에 절대 투입되지 않으며, AI 보충 시 테이블 평균 레이팅에 맞춰 <b>9,240국 벤치마크 검증 딥러닝 AI(1420~1970 R)</b>가 자동 배정되고 각 AI의 강함이 레이팅 산정에 반영됩니다. 또한 AI 보충 대국에서는 ${AI_FILL_RATING_CAP} R(플래티넘 III)을 초과하는 레이팅 상승이 제한됩니다.</p>
+              <p class="mp-sub" style="margin:8px 0 0">초급·중급 규칙 봇과 연습용 입문 AI는 단위전에 투입되지 않으며, AI 보충 시 테이블 평균 레이팅에 맞춰 <b>실측 검증 딥러닝 AI 1780~2015 R</b>이 자동 배정됩니다. AI 보충 대국에서는 ${AI_FILL_RATING_CAP} R 초과 레이팅 상승이 제한됩니다.</p>
             </section>
           </div>
 

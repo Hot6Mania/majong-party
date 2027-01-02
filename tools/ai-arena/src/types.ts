@@ -20,9 +20,70 @@ export interface ArenaModelSpec {
 }
 
 /**
- * All 7 Advanced+ pre-trained neural MCR AI models in 작연 (excludes heuristic 연회 bots).
+ * All 9 Elite Advanced+ pre-trained neural MCR AI models in 작연
+ * (excludes heuristic 연회 bots and entry-level FieldClone practice model).
  */
 export const ARENA_NEURAL_MODELS: readonly ArenaModelSpec[] = [
+  {
+    id: 'hzl-rlv6-m250',
+    name: 'HZL RLV6 m250',
+    shortName: 'HZL-RLV6',
+    abbr: 'HZL',
+    tier: '최상급',
+    engine: 'hzl96',
+    color: '#e11d48',
+    localFiles: ['hzl_rlv6_m250.fp16.onnx'],
+  },
+  {
+    id: 'kd10-s8',
+    name: 'KD10-S8 (10교사 증류)',
+    shortName: 'KD10',
+    abbr: 'K10',
+    tier: '최상급',
+    engine: 'resfused38',
+    color: '#d97706',
+    localFiles: ['kd10_s8.fp16.onnx'],
+  },
+  {
+    id: 'rl-league-l7b',
+    name: 'RL-League L7b',
+    shortName: 'RL-League',
+    abbr: 'RLL',
+    tier: '최상급',
+    engine: 'resfused38',
+    color: '#059669',
+    localFiles: ['rl_l7b.fp16.onnx'],
+  },
+  {
+    id: 'kdens3-fold',
+    name: 'KDens3 철벽수비',
+    shortName: 'KDens-Fold',
+    abbr: 'KDF',
+    tier: '최상급',
+    engine: 'resfused38_fold',
+    color: '#0284c7',
+    localFiles: ['kdens_s0.fp16.onnx', 'kdens_s1.fp16.onnx', 'kdens_s2.fp16.onnx'],
+  },
+  {
+    id: 'aug-bc-s0',
+    name: 'Aug-BC 40B',
+    shortName: 'Aug-BC',
+    abbr: 'Aug',
+    tier: '최상급',
+    engine: 'resfused38',
+    color: '#ec4899',
+    localFiles: ['aug_s0.fp16.onnx'],
+  },
+  {
+    id: 'kdens-s0',
+    name: 'KDens-S0',
+    shortName: 'KDens-S0',
+    abbr: 'KS0',
+    tier: '최상급',
+    engine: 'resfused38',
+    color: '#f59e0b',
+    localFiles: ['kdens_s0.fp16.onnx'],
+  },
   {
     id: 'kdens3-master',
     name: 'KDens3 앙상블',
@@ -34,40 +95,10 @@ export const ARENA_NEURAL_MODELS: readonly ArenaModelSpec[] = [
     localFiles: ['kdens_s0.fp16.onnx', 'kdens_s1.fp16.onnx', 'kdens_s2.fp16.onnx'],
   },
   {
-    id: 'kdens-s0',
-    name: 'KDens-S0',
-    shortName: 'KDens-S0',
-    abbr: 'KS0',
-    tier: '고급',
-    engine: 'resfused38',
-    color: '#f59e0b',
-    localFiles: ['kdens_s0.fp16.onnx'],
-  },
-  {
-    id: 'aug-bc-s0',
-    name: 'Aug-BC 40B',
-    shortName: 'Aug-BC',
-    abbr: 'Aug',
-    tier: '고급',
-    engine: 'resfused38',
-    color: '#ec4899',
-    localFiles: ['aug_s0.fp16.onnx'],
-  },
-  {
-    id: 'fieldclone-def',
-    name: 'FieldClone',
-    shortName: 'FieldClone',
-    abbr: 'FC',
-    tier: '고급',
-    engine: 'resfused38',
-    color: '#14b8a6',
-    localFiles: ['fieldclone.fp16.onnx'],
-  },
-  {
     id: 'arthals-resnet20',
-    name: 'Arthals ResNet20',
-    shortName: 'Arthals20',
-    abbr: 'Ar2',
+    name: 'Zashiki',
+    shortName: 'Zashiki',
+    abbr: 'ZSK',
     tier: '고급',
     engine: 'arthals60',
     color: '#0ea5e9',
@@ -90,26 +121,26 @@ export const ARENA_MODEL_MAP: ReadonlyMap<string, ArenaModelSpec> = new Map(
 );
 
 export interface PresetConfig {
-  ffaBoardsPerCombo: number; // × 35 combos × 4 rotations
-  h2h1v3BoardsPerDir: number; // × 42 directions × 4 rotations
-  h2h2v2BoardsPerPair: number; // × 21 pairs × 2 rotations
+  ffaBoardsPerCombo: number; // × C(9,4)=126 combos × 4 rotations
+  h2h1v3BoardsPerDir: number; // × 9*8=72 directions × 4 rotations
+  h2h2v2BoardsPerPair: number; // × C(9,2)=36 pairs × 2 rotations
 }
 
 export const ARENA_PRESETS: Readonly<Record<ArenaPreset, PresetConfig>> = {
   quick: {
-    ffaBoardsPerCombo: 5, // 700 rounds
-    h2h1v3BoardsPerDir: 5, // 840 rounds (total 1,540)
-    h2h2v2BoardsPerPair: 15, // 630 rounds
+    ffaBoardsPerCombo: 1, // 504 FFA rounds (14 full 16-round matches/model equiv)
+    h2h1v3BoardsPerDir: 2, // 576 1v3 rounds (total 1,080)
+    h2h2v2BoardsPerPair: 4, // 288 2v2 rounds
   },
   standard: {
-    ffaBoardsPerCombo: 15, // 2,100 rounds
-    h2h1v3BoardsPerDir: 15, // 2,520 rounds (total 4,620)
-    h2h2v2BoardsPerPair: 40, // 1,680 rounds
+    ffaBoardsPerCombo: 4, // 2,016 FFA rounds (56 full 16-round matches/model)
+    h2h1v3BoardsPerDir: 8, // 2,304 1v3 rounds (total 4,320)
+    h2h2v2BoardsPerPair: 16, // 1,152 2v2 rounds
   },
   deep: {
-    ffaBoardsPerCombo: 30, // 4,200 rounds
-    h2h1v3BoardsPerDir: 30, // 5,040 rounds (total 9,240)
-    h2h2v2BoardsPerPair: 80, // 3,360 rounds
+    ffaBoardsPerCombo: 12, // 6,048 FFA rounds (168 full 16-round matches/model)
+    h2h1v3BoardsPerDir: 16, // 4,608 1v3 rounds (total 10,656)
+    h2h2v2BoardsPerPair: 32, // 2,304 2v2 rounds
   },
 };
 

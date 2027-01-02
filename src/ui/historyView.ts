@@ -29,6 +29,7 @@ import {
 import {
   DEFAULT_COACH_MODEL_ID,
   MCR_MODEL_MAP,
+  REVIEW_MODEL_BUNDLES,
   getModelAbbr,
   isNeuralCatalogEntry,
   loadSelectedReviewModelIds,
@@ -127,7 +128,7 @@ export async function renderHistoryView(
               <span>패보 일괄 AI 복기를 실행하려면 먼저 딥러닝 모델을 내려받아 주세요.</span>
             </div>
             <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="hist-dl-starter" ${downloadingStarter ? 'disabled' : ''}>
-              ${downloadingStarter ? 'Aug-BC 내려받는 중…' : '⬇ 추천 코치 Aug-BC (28.7 MB) 바로 받기'}
+              ${downloadingStarter ? 'KD10 내려받는 중…' : '⬇ 기본 추천 코치 KD10 · 28.7 MB 받기'}
             </button>
           </div>
         `
@@ -136,12 +137,14 @@ export async function renderHistoryView(
             <div class="reb-head">
               <div class="reb-title-grp">
                 <strong>일괄 복기할 AI 엔진 선택</strong>
-                <span class="reb-sub">선택한 ${selectedIds.length}종만 대국 전체 복기 · 패보 안에서도 동일한 선택이 연동돼요</span>
+                <span class="reb-sub">선택한 ${selectedIds.length}종만 대국 전체 복기 · 패보 안에서도 동일한 선택이 연동됩니다</span>
               </div>
               <div class="reb-presets">
-                <button type="button" class="mp-btn mp-btn-xs" id="hist-sel-rec" ${runningMatchId ? 'disabled' : ''}>추천 2종</button>
-                <button type="button" class="mp-btn mp-btn-xs" id="hist-sel-mars" ${runningMatchId ? 'disabled' : ''}>Aug-BC만</button>
-                <button type="button" class="mp-btn mp-btn-xs" id="hist-sel-all" ${runningMatchId ? 'disabled' : ''}>전체 (${availableModels.length})</button>
+                ${REVIEW_MODEL_BUNDLES.map(
+                  (b) =>
+                    `<button type="button" class="mp-btn mp-btn-xs" data-hist-bundle="${esc(b.id)}" title="${esc(b.desc)}" ${runningMatchId ? 'disabled' : ''}>${esc(b.label)}</button>`,
+                ).join('')}
+                <button type="button" class="mp-btn mp-btn-xs" id="hist-sel-all" ${runningMatchId ? 'disabled' : ''}>전체 ${availableModels.length}종</button>
               </div>
             </div>
             <div class="reb-chips">
@@ -332,18 +335,16 @@ export async function renderHistoryView(
       });
     });
 
-    container.querySelector('#hist-sel-rec')?.addEventListener('click', () => {
-      const avail = new Set(availableModels.map((m) => m.id));
-      const rec = ['aug-bc-s0', 'kdens-s0'].filter((id) => avail.has(id));
-      selectedIds = rec.length > 0 ? rec : availableModels.slice(0, 2).map((m) => m.id);
-      saveSelectedReviewModelIds(selectedIds);
-      render();
-    });
-    container.querySelector('#hist-sel-mars')?.addEventListener('click', () => {
-      const hasMars = availableModels.some((m) => m.id === DEFAULT_COACH_MODEL_ID);
-      selectedIds = hasMars ? [DEFAULT_COACH_MODEL_ID] : availableModels.slice(0, 1).map((m) => m.id);
-      saveSelectedReviewModelIds(selectedIds);
-      render();
+    container.querySelectorAll<HTMLButtonElement>('[data-hist-bundle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bundle = REVIEW_MODEL_BUNDLES.find((b) => b.id === btn.dataset.histBundle);
+        if (!bundle) return;
+        const avail = new Set(availableModels.map((m) => m.id));
+        const picked = bundle.modelIds.filter((id) => avail.has(id));
+        selectedIds = picked.length > 0 ? picked : availableModels.slice(0, Math.min(2, availableModels.length)).map((m) => m.id);
+        saveSelectedReviewModelIds(selectedIds);
+        render();
+      });
     });
     container.querySelector('#hist-sel-all')?.addEventListener('click', () => {
       selectedIds = availableModels.map((m) => m.id);

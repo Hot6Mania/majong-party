@@ -16,6 +16,7 @@ import {
 } from '../storage/activeMatchCheckpoint.ts';
 import {
   DEFAULT_COACH_MODEL_ID,
+  DEFAULT_OPPONENT_MODEL_IDS,
   MCR_MODEL_MAP,
   TABLE_PRESETS,
   getModelAbbr,
@@ -112,7 +113,7 @@ const DEFAULT_LOBBY_PREFS: LobbyMatchPrefs = {
   playerName: '나',
   humanVoiceId: 'zundamon',
   humanAvatarIconId: '',
-  seatModels: ['aug-bc-s0', 'kdens-s0', 'arthals-resnet20'],
+  seatModels: [...DEFAULT_OPPONENT_MODEL_IDS] as [string, string, string],
   seatVoices: ['kasukabe_tsumugi', 'shikoku_metan', 'meimei_himari'],
   randomPickTiers: [...DEFAULT_RANDOM_TIERS], // 기본: 연습 봇 제외 (고급 이상 딥러닝 AI만)
   randomPickInstalledOnly: false,
@@ -132,7 +133,7 @@ const DEFAULT_LOBBY_PREFS: LobbyMatchPrefs = {
   tableUiLayout: 'sidebar', // 데스크톱 기본 우측 패널(paipu-review 스타일), 모바일 전체 화면
   aiDelayMs: 420,
   aiPace: 'normal',
-  coachModelId: DEFAULT_COACH_MODEL_ID, // Aug-BC (추천 코치 1순위 · 교과서 최상위!)
+  coachModelId: DEFAULT_COACH_MODEL_ID,
 };
 
 export function loadLobbyPrefs(): LobbyMatchPrefs {
@@ -1141,7 +1142,7 @@ export async function renderLobbyView(
                 <span class="mp-sub">하가·대면·상가 순서로 배치돼요 · 마우스를 올리면 모델 설명이 바로 나와요</span>
               </div>
               <div class="mp-opp-tools">
-                <button type="button" class="mp-btn mp-btn-sm mp-bench-open-btn" id="lobby-open-benchmark" title="7종 딥러닝 AI 9,240국 복식 리그 실측 서열·상성 매트릭스 보기">${SVG_CHART} <span>9,240국 실측 데이터</span></button>
+                <button type="button" class="mp-btn mp-btn-sm mp-bench-open-btn" id="lobby-open-benchmark" title="9종 딥러닝 AI 10,656국 복식 리그 실측 서열·상성 매트릭스 보기">${SVG_CHART} <span>10,656국 실측 데이터</span></button>
                 <button type="button" class="mp-btn mp-btn-sm" id="lobby-shuffle-seats" title="선택한 3명의 AI를 하가·대면·상가에 랜덤 재배치">${SVG_SHUFFLE} <span>자리 셔플</span></button>
                 <button type="button" class="mp-btn mp-btn-sm" id="lobby-random-pick" title="아래 필터 조건에 맞는 AI 3명을 랜덤으로 조합 (기본: 연습 봇 제외)">${SVG_DICE} <span>랜덤 3인</span></button>
                 <button type="button" class="mp-btn mp-btn-sm ${prefs.shuffleSeatsOnStart ? 'is-on' : ''}" id="lobby-auto-shuffle-toggle" title="대국 시작을 누를 때마다 3명의 좌석을 자동으로 랜덤 배치">${SVG_REPEAT} <span>시작 시 셔플 ${prefs.shuffleSeatsOnStart ? 'ON' : 'OFF'}</span></button>
@@ -1299,6 +1300,9 @@ export async function renderLobbyView(
         const pr = TABLE_PRESETS.find((x) => x.id === btn.dataset.preset);
         if (!pr) return;
         prefs.seatModels = [...pr.seats] as [string, string, string];
+        if (pr.recommendedCoachId && isCoachAndReviewAllowedModelId(pr.recommendedCoachId)) {
+          prefs.coachModelId = pr.recommendedCoachId;
+        }
         saveLobbyPrefs(prefs);
         render();
       });

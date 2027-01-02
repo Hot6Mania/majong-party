@@ -136,7 +136,7 @@ export async function renderModelsView(
   const customModels = vaultFiles.filter((v) => v.customModelId);
   const bridgeUrl = getBotzoneBridgeUrl();
 
-  const augBcStatus = statuses.find((s) => s.entry.id === 'aug-bc-s0');
+  const starterStatus = statuses.find((s) => s.entry.id === 'kd10-s8');
   const missingDownloadable = statuses.filter(
     (s) =>
       !s.ready &&
@@ -145,7 +145,7 @@ export async function renderModelsView(
       (s.entry.remoteUrls?.length ?? 0) > 0,
   );
   const missingDownloadBytes = missingDownloadable.reduce((sum, s) => sum + s.entry.sizeBytes, 0);
-  const needsStarterDownload = readyNeuralCount === 0 || Boolean(augBcStatus && !augBcStatus.ready);
+  const needsStarterDownload = readyNeuralCount === 0 || Boolean(starterStatus && !starterStatus.ready);
   let pendingUploadFile: File | null = null;
 
   const nativeInfo = getNativeAppInfo();
@@ -164,7 +164,7 @@ export async function renderModelsView(
         <div class="mp-stat-group">
           <div class="mp-stat-pill">준비된 딥러닝 AI <b>${readyNeuralCount}/${totalNeuralCount}종</b> · ${fmtBytes(totalPublicBytes + totalVaultBytes)}</div>
           ${totalVaultBytes > 0 ? `<div class="mp-stat-pill">다운로드 보관함 <b>${vaultFiles.length}파일 · ${fmtBytes(totalVaultBytes)}</b></div>` : ''}
-          <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="models-open-benchmark">9,240국 실측 벤치마크 보기</button>
+          <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="models-open-benchmark">10,656국 실측 벤치마크 보기</button>
           ${vaultFiles.length > 0 ? `<button type="button" class="mp-btn mp-btn-sm mp-btn-danger" id="models-clear-all-vault">다운받은 모델 전부 삭제</button>` : ''}
         </div>
       </div>
@@ -173,10 +173,10 @@ export async function renderModelsView(
         <div class="gb-copy">
           ${
             readyNeuralCount === 0
-              ? `<strong>먼저 딥러닝 AI 모델을 다운로드해 주세요 (대국 · 코칭 · 복기 필수)</strong>
-                 <p>실제 국표마작 AI 대국과 실시간 코칭·패보 복기는 딥러닝 모델이 필요해요. 9,240국 실측 1위 추천 코치 <b>Aug-BC (28.7 MB)</b>부터 바로 내려받아 시작해 보세요.</p>`
-              : `<strong>딥러닝 AI ${readyNeuralCount}종이 준비돼 있어요</strong>
-                 <p>로비에서 원하는 딥러닝 AI를 골라 바로 대국하고, 실시간 코칭 및 대국 뒤 AI 복기에도 쓸 수 있어요. (초급·중급 기초 봇은 연습 대국 전용이며 코칭·복기에는 제외돼요.)</p>`
+              ? `<strong>먼저 딥러닝 AI 모델을 다운로드해 주세요</strong>
+                 <p>실전 대국과 실시간 코칭, 패보 복기에는 딥러닝 모델이 필요합니다. 기본 추천 코치 <b>KD10 · 28.7 MB</b>부터 내려받아 시작해 보세요.</p>`
+              : `<strong>딥러닝 AI ${readyNeuralCount}종이 준비돼 있습니다</strong>
+                 <p>로비에서 원하는 AI 묶음을 골라 대국하고, 실시간 코칭과 패보 복기에도 바로 쓸 수 있습니다. 초급·중급 규칙 봇은 연습 대국 전용입니다.</p>`
           }
           <div class="gb-tech">일괄 준비 명령어: <code>npm run prepare:models</code> · 지원 형식: <code>.onnx</code> · <code>.npz</code></div>
         </div>
@@ -188,7 +188,7 @@ export async function renderModelsView(
           }
           ${
             needsStarterDownload && missingDownloadable.length !== 1
-              ? `<button class="mp-btn" id="gb-quick-dl" data-id="aug-bc-s0">추천 코치 Aug-BC만 받기 · 28.7 MB</button>`
+              ? `<button class="mp-btn" id="gb-quick-dl" data-id="kd10-s8">추천 코치 KD10만 받기 · 28.7 MB</button>`
               : ''
           }
           <button class="mp-btn" id="gb-copy-cli">설치 명령어 복사</button>
@@ -269,7 +269,7 @@ export async function renderModelsView(
             <label>AI 구조 선택
               <select id="custom-engine-sel" class="mp-select">
                 <option value="resfused38">ResFused 38×4×9 · kdens / aug / fieldclone</option>
-                <option value="arthals60">Arthals 60×4×9 + 117차원 · MCR-Masters</option>
+                <option value="arthals60">Zashiki 60×4×9 + 117차원 · 원조 Bot(Easy) ResNet20</option>
                 <option value="mars_token">Mars Token-Transformer V2</option>
               </select>
             </label>

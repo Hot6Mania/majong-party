@@ -30,6 +30,9 @@ interface CliArgs {
   preset: ArenaPreset;
   h2h: H2HMode;
   workers: number;
+  concurrency: number;
+  gpuSocket: string | null;
+  checkpointEvery: number;
   seed: number;
   modelIds: string[];
   resume: string | null;
@@ -47,6 +50,9 @@ function parseArgs(argv: string[]): CliArgs {
     preset: 'deep',
     h2h: '1v3',
     workers: physicalGuess,
+    concurrency: 1,
+    gpuSocket: null,
+    checkpointEvery: 500,
     seed: 20260101,
     modelIds: ARENA_NEURAL_MODELS.map((m) => m.id),
     resume: null,
@@ -68,6 +74,14 @@ function parseArgs(argv: string[]): CliArgs {
     } else if (a === '--workers' || a === '-w') {
       const v = Number(next());
       if (Number.isFinite(v) && v >= 1) out.workers = Math.min(32, Math.floor(v));
+    } else if (a === '--concurrency') {
+      const v = Number(next());
+      if (Number.isFinite(v) && v >= 1) out.concurrency = Math.min(32, Math.floor(v));
+    } else if (a === '--gpu-socket') {
+      out.gpuSocket = next() || null;
+    } else if (a === '--checkpoint-every') {
+      const v = Number(next());
+      if (Number.isFinite(v) && v >= 0) out.checkpointEvery = Math.floor(v);
     } else if (a === '--seed') {
       const v = Number(next());
       if (Number.isFinite(v)) out.seed = Math.floor(v);
@@ -92,15 +106,15 @@ function parseArgs(argv: string[]): CliArgs {
     } else if (a === '--smoke') {
       out.smoke = true;
     } else if (a === '--help' || a === '-h') {
-      console.log(`작연(雀宴) 고급 이상 7종 MCR AI 로컬 아레나 CLI
+      console.log(`작연(雀宴) 고급 이상 ${ARENA_NEURAL_MODELS.length}종 MCR AI 로컬 아레나 CLI
 
 사용법:
   WSL : ./tools/ai-arena/run-deep.sh [옵션]
   CMD : tools\\ai-arena\\run-deep.cmd [옵션]
 
 주요 옵션:
-  --preset quick|standard|deep   규모 프리셋 (기본: deep = 9,240국)
-  --h2h 1v3|2v2|none             Stage 2 상성 방식 (기본: 1v3 양방향 42방향)
+  --preset quick|standard|deep   규모 프리셋 (9종 기준 quick 1,080국 · standard 4,320국 · deep 10,656국)
+  --h2h 1v3|2v2|none             Stage 2 상성 방식 (기본: 1v3 양방향)
   --workers <N>                  병렬 워커 수 (기본: 물리 코어 수 ${physicalGuess})
   --resume latest|<run-id>       중단된 실행 이어달리기
   --report-only latest|<run-id>  기존 boards.jsonl로 리포트만 재생성
@@ -146,18 +160,44 @@ function fmtDuration(sec: number): string {
   return `${m}분 ${String(r).padStart(2, '0')}초`;
 }
 
-function loadExistingBoards(jsonlPath: string): DuplicateBoardResult[] {
+/**
+ * Crash-safe JSONL loader: deduplicates by `boardId` and automatically repairs/truncates
+ * any torn half-written trailing line left by an abrupt power cut or forced kill.
+ */
+function loadExistingBoards(jsonlPath: string, repairTornLines = false): DuplicateBoardResult[] {
   if (!fs.existsSync(jsonlPath)) return [];
   const raw = fs.readFileSync(jsonlPath, 'utf8');
   const out: DuplicateBoardResult[] = [];
+  const seen = new Set<string>();
+  const validLines: string[] = [];
+  let hadCorruptOrDup = false;
+
   for (const line of raw.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     try {
-      out.push(JSON.parse(trimmed) as DuplicateBoardResult);
+      const parsed = JSON.parse(trimmed) as DuplicateBoardResult;
+      if (!parsed || typeof parsed.boardId !== 'string' || !Array.isArray(parsed.rounds)) {
+        hadCorruptOrDup = true;
+        continue;
+      }
+      if (seen.has(parsed.boardId)) {
+        hadCorruptOrDup = true;
+        continue;
+      }
+      seen.add(parsed.boardId);
+      out.push(parsed);
+      validLines.push(trimmed);
     } catch {
-      // Ignore partial trailing line after abrupt crash
+      hadCorruptOrDup = true;
     }
+  }
+
+  if (repairTornLines && hadCorruptOrDup) {
+    const tmp = `${jsonlPath}.repaired.tmp`;
+    fs.writeFileSync(tmp, validLines.length > 0 ? `${validLines.join('\n')}\n` : '', 'utf8');
+    fs.renameSync(tmp, jsonlPath);
+    console.log(`⚠ 비정상 종료로 손상/중복된 기록을 자동 복구했습니다 (유효 ${out.length}패산 보존).`);
   }
   return out;
 }
@@ -319,22 +359,30 @@ async function main(): Promise<void> {
     'utf8',
   );
 
-  const existingBoards = loadExistingBoards(boardsPath);
+  const existingBoards = loadExistingBoards(boardsPath, true);
   const doneIds = new Set(existingBoards.map((b) => b.boardId));
   const pendingTasks = allTasks.filter((t) => !doneIds.has(t.boardId));
+  const workerConcurrency = args.gpuSocket ? Math.max(1, args.concurrency) : 1;
 
   const totalRoundsPlanned = allTasks.reduce((s, t) => s + t.rotations.length, 0);
   const doneRoundsInit = existingBoards.reduce((s, b) => s + b.rounds.length, 0);
 
   console.log('========================================================================');
-  console.log(` 작연(雀宴) 고급 이상 7종 MCR AI 로컬 벤치마크 아레나`);
+  console.log(` 작연(雀宴) 고급 이상 ${args.modelIds.length}종 MCR AI 로컬 벤치마크 아레나`);
   console.log('========================================================================');
   console.log(` • Run ID     : ${runId}`);
   console.log(` • 참가 AI    : ${args.modelIds.map((id) => ARENA_MODEL_MAP.get(id)?.shortName ?? id).join(', ')}`);
-  console.log(` • 프리셋     : ${args.preset} · Stage 2 상성: ${args.h2h} · 병렬 워커: ${args.workers}개`);
+  console.log(
+    ` • 추론 백엔드: ${
+      args.gpuSocket
+        ? `GPU 배치 서버 (${args.workers}워커 × 동시 ${workerConcurrency}보드 × 4회전)`
+        : `CPU ONNX (${args.workers}워커)`
+    }`,
+  );
+  console.log(` • 프리셋     : ${args.preset} · Stage 2 상성: ${args.h2h} · 체크포인트 주기: ${args.checkpointEvery}패산`);
   console.log(
     ` • 전체 규모  : ${allTasks.length.toLocaleString()} 복식 패산 (${totalRoundsPlanned.toLocaleString()}국)` +
-      (existingBoards.length > 0 ? ` — 기존 완료 ${existingBoards.length}패산 이어달리기` : ''),
+      (existingBoards.length > 0 ? ` — 기존 완료 ${existingBoards.length.toLocaleString()}패산(${doneRoundsInit.toLocaleString()}국) 이어달리기` : ''),
   );
   console.log(` • 결과 폴더  : ${outDir}`);
   console.log('------------------------------------------------------------------------');
@@ -345,19 +393,31 @@ async function main(): Promise<void> {
   if (pendingTasks.length > 0) {
     const workerCount = Math.min(args.workers, pendingTasks.length);
     const workerScript = path.join(srcDir, 'boardWorker.ts');
-    console.log(`워커 ${workerCount}개에 7종 ONNX 모델 사전 로딩 중…`);
+    console.log(
+      args.gpuSocket
+        ? `GPU 워커 ${workerCount}개 소켓 연결 중 (${args.gpuSocket})…`
+        : `워커 ${workerCount}개에 ${args.modelIds.length}종 ONNX 모델 사전 로딩 중…`,
+    );
 
+    const boardsFd = fs.openSync(boardsPath, 'a');
     const workers: Worker[] = [];
+    const inFlightByWorker = new Map<Worker, number>();
     let taskCursor = 0;
     let sessionBoardsDone = 0;
     let sessionRoundsDone = 0;
+    let lastCheckpointBoards = existingBoards.length;
     const tRunStart = performance.now();
 
-    const onSigInt = () => {
+    const onSignal = (sigName: string) => {
       if (aborted) process.exit(1);
       aborted = true;
-      console.log('\n⚠ 중단 신호(Ctrl+C) 감지 — 현재까지 완료된 결과로 중간 리포트를 저장하고 종료합니다…');
+      console.log(`\n⚠ 중단 신호(${sigName}) 감지 — 디스크 동기화 및 중간 리포트 저장 후 안전 종료합니다…`);
       console.log(`  이어달리기 명령: --resume ${runId}`);
+      try {
+        fs.fsyncSync(boardsFd);
+      } catch {
+        // ignore
+      }
       for (const w of workers) {
         try {
           w.postMessage({ type: 'shutdown' });
@@ -367,24 +427,33 @@ async function main(): Promise<void> {
         }
       }
     };
+    const onSigInt = () => onSignal('SIGINT');
+    const onSigTerm = () => onSignal('SIGTERM');
+    const onSigHup = () => onSignal('SIGHUP');
     process.on('SIGINT', onSigInt);
+    process.on('SIGTERM', onSigTerm);
+    process.on('SIGHUP', onSigHup);
 
     await new Promise<void>((resolve, reject) => {
       let readyCount = 0;
       let finishedWorkers = 0;
       let fatalErr: Error | null = null;
 
-      const dispatchNext = (w: Worker) => {
+      const fillWorker = (w: Worker) => {
         if (aborted || fatalErr) {
-          w.postMessage({ type: 'shutdown' });
+          if ((inFlightByWorker.get(w) ?? 0) === 0) {
+            w.postMessage({ type: 'shutdown' });
+          }
           return;
         }
-        if (taskCursor >= pendingTasks.length) {
-          w.postMessage({ type: 'shutdown' });
-          return;
+        while ((inFlightByWorker.get(w) ?? 0) < workerConcurrency && taskCursor < pendingTasks.length) {
+          const task = pendingTasks[taskCursor++];
+          inFlightByWorker.set(w, (inFlightByWorker.get(w) ?? 0) + 1);
+          w.postMessage({ type: 'run', task });
         }
-        const task = pendingTasks[taskCursor++];
-        w.postMessage({ type: 'run', task });
+        if ((inFlightByWorker.get(w) ?? 0) === 0 && taskCursor >= pendingTasks.length) {
+          w.postMessage({ type: 'shutdown' });
+        }
       };
 
       for (let wi = 0; wi < workerCount; wi++) {
@@ -393,24 +462,30 @@ async function main(): Promise<void> {
             modelsDir,
             modelIds: args.modelIds,
             intraThreads: 1,
+            gpuSocketPath: args.gpuSocket ?? undefined,
           },
           execArgv: ['--experimental-transform-types'],
         });
         workers.push(w);
+        inFlightByWorker.set(w, 0);
 
         w.on('message', (msg: { type: string; result?: DuplicateBoardResult; error?: string; boardId?: string }) => {
           if (msg.type === 'ready') {
             readyCount++;
             if (readyCount === workerCount) {
               console.log(`✓ 워커 ${workerCount}개 준비 완료! 대국 시작…\n`);
-              for (const wk of workers) dispatchNext(wk);
+              for (const wk of workers) fillWorker(wk);
             }
           } else if (msg.type === 'result' && msg.result) {
+            inFlightByWorker.set(w, Math.max(0, (inFlightByWorker.get(w) ?? 1) - 1));
             const res = msg.result;
             allResults.push(res);
-            fs.appendFileSync(boardsPath, `${JSON.stringify(res)}\n`, 'utf8');
+            fs.writeSync(boardsFd, `${JSON.stringify(res)}\n`, undefined, 'utf8');
             sessionBoardsDone++;
             sessionRoundsDone += res.rounds.length;
+            if (sessionBoardsDone % 10 === 0) {
+              fs.fsyncSync(boardsFd);
+            }
 
             const totalDoneBoards = existingBoards.length + sessionBoardsDone;
             const totalDoneRounds = doneRoundsInit + sessionRoundsDone;
@@ -420,21 +495,46 @@ async function main(): Promise<void> {
             const etaSec = roundsPerMin > 1 ? (remRounds / roundsPerMin) * 60 : NaN;
             const pct = ((totalDoneBoards / allTasks.length) * 100).toFixed(1);
 
+            const printStep = allTasks.length >= 5000 ? 25 : Math.max(1, Math.min(10, Math.floor(allTasks.length / 40)));
             const shouldPrint =
               sessionBoardsDone <= 4 ||
-              sessionBoardsDone % Math.max(1, Math.min(10, Math.floor(allTasks.length / 40))) === 0 ||
+              sessionBoardsDone % printStep === 0 ||
               totalDoneBoards === allTasks.length;
 
             if (shouldPrint) {
               console.log(
-                `[${pct.padStart(5)}%] ${totalDoneBoards}/${allTasks.length} 패산 (${totalDoneRounds}/${totalRoundsPlanned}국) · ${res.stage.toUpperCase()} · ${roundsPerMin.toFixed(0)}국/분 · 경과 ${fmtDuration(elapsedSec)} · 남은시간 ${fmtDuration(etaSec)}`,
+                `[${pct.padStart(5)}%] ${totalDoneBoards.toLocaleString()}/${allTasks.length.toLocaleString()} 패산 (${totalDoneRounds.toLocaleString()}/${totalRoundsPlanned.toLocaleString()}국) · ${res.stage.toUpperCase()} · ${roundsPerMin.toFixed(0)}국/분 · 경과 ${fmtDuration(elapsedSec)} · 남은시간 ${fmtDuration(etaSec)}`,
               );
-              if (sessionBoardsDone % 35 === 0) {
+              if (sessionBoardsDone % (printStep * 5) === 0) {
                 printInterimLeaderboard(allResults, args.modelIds);
               }
             }
 
-            dispatchNext(w);
+            // Periodic crash-safe interim checkpoint report for large runs
+            if (
+              args.checkpointEvery > 0 &&
+              totalDoneBoards - lastCheckpointBoards >= args.checkpointEvery &&
+              totalDoneBoards < allTasks.length
+            ) {
+              lastCheckpointBoards = totalDoneBoards;
+              fs.fsyncSync(boardsFd);
+              try {
+                const interim = buildArenaSummary({
+                  runId,
+                  preset: args.preset,
+                  h2hMode: args.h2h,
+                  modelIds: args.modelIds,
+                  boards: allResults,
+                  bootstrapIters: 800,
+                });
+                writeArenaArtifacts(outDir, interim, allResults);
+                console.log(`   💾 중간 체크포인트 리포트 자동 저장 완료 (${totalDoneBoards.toLocaleString()}패산 / ${totalDoneRounds.toLocaleString()}국)`);
+              } catch {
+                // Non-fatal; raw boards.jsonl is already safely fsynced
+              }
+            }
+
+            fillWorker(w);
           } else if (msg.type === 'fatal' || msg.type === 'error') {
             fatalErr = new Error(`[Worker ${wi}] ${msg.boardId ?? 'init'}: ${msg.error}`);
             aborted = true;
@@ -461,7 +561,15 @@ async function main(): Promise<void> {
       }
     });
 
+    try {
+      fs.fsyncSync(boardsFd);
+      fs.closeSync(boardsFd);
+    } catch {
+      // ignore
+    }
     process.off('SIGINT', onSigInt);
+    process.off('SIGTERM', onSigTerm);
+    process.off('SIGHUP', onSigHup);
   }
 
   console.log('\n통계 집계 · Plackett-Luce Elo · Bootstrap 95% CI 계산 중…');

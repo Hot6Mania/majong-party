@@ -279,6 +279,16 @@ export class RemoteWsMcrSession implements McrGameSession {
     if ('matchId' in msg && msg.matchId !== this.matchId) return;
 
     if (msg.type === 'match_snapshot') {
+      // Ignore stale out-of-order live snapshots so client state never regresses
+      if (this.hasRealSnapshot && !msg.isReload) {
+        const curRound = this.snapshot.roundIndex;
+        const nextRound = msg.snapshot.roundIndex;
+        const curSeq = this.snapshot.actionSeq ?? 0;
+        const nextSeq = msg.snapshot.actionSeq ?? 0;
+        if (nextRound < curRound || (nextRound === curRound && nextSeq < curSeq)) {
+          return;
+        }
+      }
       this.hasRealSnapshot = true;
       if (this.resumeRetryTimer) {
         clearInterval(this.resumeRetryTimer);

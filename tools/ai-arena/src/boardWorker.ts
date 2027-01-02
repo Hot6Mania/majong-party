@@ -16,7 +16,12 @@ import {
   createFullMcrDeck,
 } from '../../../src/mcr/mcrGame.ts';
 import type { AiDecisionContext } from '../../../src/session/types.ts';
-import { NodeOnnxPool } from './nodeOnnxPool.ts';
+import {
+  GpuOnnxClient,
+  createRoundPolicyState,
+  type RoundPolicyState,
+} from './gpuOnnxClient.ts';
+import { NodeOnnxPool, type NodeDecisionResult } from './nodeOnnxPool.ts';
 import {
   ARENA_MODEL_MAP,
   type DuplicateBoardResult,
@@ -102,8 +107,207 @@ function computeFractionalRanks(deltas: readonly [number, number, number, number
   return ranks;
 }
 
+type InferenceBackend =
+  | { kind: 'cpu'; pool: NodeOnnxPool }
+  | { kind: 'gpu'; client: GpuOnnxClient };
+
+async function runSingleRotation(
+  backend: InferenceBackend,
+  task: DuplicateBoardTask,
+  deck: readonly number[],
+  targetRoundIdx: number,
+  dealRow: readonly number[],
+  rotIdx: number,
+): Promise<{ round: RoundResultRecord; highlight?: HighlightCandidate }> {
+  const roundState: RoundPolicyState = createRoundPolicyState();
+  if (backend.kind === 'cpu') {
+    backend.pool.resetRoundState();
+  }
+  const seatModels = task.rotations[rotIdx];
+  const players: McrPlayerConfig[] = [0, 1, 2, 3].map((p) => {
+    const s = dealRow[p];
+    const mid = seatModels[s];
+    const spec = ARENA_MODEL_MAP.get(mid);
+    return {
+      playerIdx: p,
+      name: spec?.shortName ?? mid,
+      isHuman: false,
+      aiModelId: mid,
+      voiceId: 'zundamon',
+    };
+  });
+
+  const engine = new McrGameEngine({
+    matchLength: 'full',
+    players,
+    seed: task.deckSeed,
+    _skipInitialStart: true,
+  });
+  engine.startRound(targetRoundIdx, deck, true);
+
+  const decide = (modelId: string, ctx: AiDecisionContext): Promise<NodeDecisionResult> =>
+    backend.kind === 'gpu'
+      ? backend.client.chooseAction(modelId, ctx, roundState)
+      : backend.pool.chooseAction(modelId, ctx);
+
+  const decisionsBySeat = [0, 0, 0, 0];
+  const inferMsBySeat = [0, 0, 0, 0];
+
+  let guard = 0;
+  while (engine.phase !== 'round_end' && engine.phase !== 'match_end' && guard < 900) {
+    guard++;
+    const pendingSeats = Array.from(engine.pendingActions.keys());
+    if (pendingSeats.length === 0) break;
+
+    if (engine.phase === 'turn') {
+      const s = engine.currentSeat;
+      const ctx = buildAiContext(engine, s);
+      const res = await decide(seatModels[s], ctx);
+      if (res.usedModel) {
+        decisionsBySeat[s]++;
+        inferMsBySeat[s] += res.inferMs;
+      }
+      const ok = engine.submitAction(s, res.chosen);
+      if (!ok) {
+        const fallback = engine.pendingActions.get(s)?.[0];
+        if (!fallback || !engine.submitAction(s, fallback)) break;
+      }
+    } else {
+      // Claim or robbing-kong phase: in GPU mode evaluate all pending seats in parallel
+      const chosenEntries: Array<[number, ReturnType<typeof buildAiContext>['legalActions'][number]]> = [];
+      if (backend.kind === 'gpu' && pendingSeats.length > 1) {
+        const results = await Promise.all(
+          pendingSeats.map(async (s) => {
+            const ctx = buildAiContext(engine, s);
+            const res = await decide(seatModels[s], ctx);
+            return { s, res };
+          }),
+        );
+        for (const { s, res } of results) {
+          if (res.usedModel) {
+            decisionsBySeat[s]++;
+            inferMsBySeat[s] += res.inferMs;
+          }
+          chosenEntries.push([s, res.chosen]);
+        }
+      } else {
+        for (const s of pendingSeats) {
+          const ctx = buildAiContext(engine, s);
+          const res = await decide(seatModels[s], ctx);
+          if (res.usedModel) {
+            decisionsBySeat[s]++;
+            inferMsBySeat[s] += res.inferMs;
+          }
+          chosenEntries.push([s, res.chosen]);
+        }
+      }
+      for (const [s, act] of chosenEntries) {
+        if (engine.phase === 'round_end' || engine.phase === 'match_end') break;
+        const ok = engine.submitAction(s, act);
+        if (!ok) {
+          const fallback = engine.pendingActions.get(s)?.[0];
+          if (fallback) engine.submitAction(s, fallback);
+        }
+      }
+    }
+  }
+
+  const st = engine.settlement;
+  if (!st) {
+    throw new Error(`Board ${task.boardId} rot ${rotIdx} ended without settlement (guard=${guard})`);
+  }
+
+  const seatDeltas: [number, number, number, number] = [0, 0, 0, 0];
+  for (let s = 0; s < 4; s++) {
+    const pIdx = engine.seatToPlayer[s];
+    seatDeltas[s] = st.scoreDeltas[pIdx];
+  }
+  const seatRanks = computeFractionalRanks(seatDeltas);
+
+  const discardCount = engine.roundEvents.reduce((acc, ev) => acc + (ev.type === 'play' ? 1 : 0), 0);
+  const winTurn = Math.max(1, Math.ceil(discardCount / 4));
+  const pureFan = st.kind === 'hu' ? (st.scoreResult?.totalScore ?? 0) : 0;
+  const totalFanWithFlowers = st.kind === 'hu' ? (st.totalPointsWithFlowers ?? pureFan) : 0;
+  const winnerModelId = st.winnerSeat !== undefined ? seatModels[st.winnerSeat] : undefined;
+  const loserModelId = st.loserSeat !== undefined ? seatModels[st.loserSeat] : undefined;
+
+  const seatsMetrics = [0, 1, 2, 3].map((s): RoundSeatMetrics => {
+    const melds = engine.seats[s].melds;
+    const openMelds = melds.filter((m) => m.type !== 'ankan').length;
+    const won = st.kind === 'hu' && st.winnerSeat === s;
+    return {
+      seat: s,
+      modelId: seatModels[s],
+      delta: seatDeltas[s],
+      rank: seatRanks[s],
+      won,
+      wonTsumo: won && Boolean(st.isTsumo),
+      wonRon: won && !st.isTsumo,
+      dealtIn: st.kind === 'hu' && !st.isTsumo && st.loserSeat === s,
+      pureFan: won ? pureFan : 0,
+      totalFanWithFlowers: won ? totalFanWithFlowers : 0,
+      meldsCount: melds.length,
+      openMeldsCount: openMelds,
+      decisions: decisionsBySeat[s],
+      inferMsSum: Math.round(inferMsBySeat[s] * 100) / 100,
+    };
+  }) as [RoundSeatMetrics, RoundSeatMetrics, RoundSeatMetrics, RoundSeatMetrics];
+
+  const round: RoundResultRecord = {
+    rotationIdx: rotIdx,
+    seatModels,
+    kind: st.kind,
+    isTsumo: Boolean(st.isTsumo),
+    winnerSeat: st.winnerSeat,
+    winnerModelId,
+    loserSeat: st.loserSeat,
+    loserModelId,
+    pureFan,
+    totalPointsWithFlowers: totalFanWithFlowers,
+    discardCount,
+    winTurn,
+    seats: seatsMetrics,
+  };
+
+  let highlight: HighlightCandidate | undefined;
+  const isHighFan = st.kind === 'hu' && pureFan >= 24;
+  const isBigUpset =
+    st.kind === 'hu' &&
+    !st.isTsumo &&
+    (loserModelId === 'hzl-rlv6-m250' || loserModelId === 'kdens3-master') &&
+    winnerModelId !== loserModelId &&
+    totalFanWithFlowers >= 20;
+  if ((isHighFan || isBigUpset) && winnerModelId) {
+    const roundRec = engine.completedRounds[engine.completedRounds.length - 1];
+    if (roundRec) {
+      const wName = ARENA_MODEL_MAP.get(winnerModelId)?.shortName ?? winnerModelId;
+      const lName = loserModelId
+        ? (ARENA_MODEL_MAP.get(loserModelId)?.shortName ?? loserModelId)
+        : '';
+      highlight = {
+        tag: isBigUpset ? 'upset' : pureFan >= 24 ? 'high_fan' : 'big_ron',
+        title: isBigUpset
+          ? `${wName} → ${lName} 직격 ${totalFanWithFlowers}점 (역 ${pureFan}점)`
+          : `${wName} ${st.isTsumo ? '쯔모' : `${lName} 론`} ${totalFanWithFlowers}점 (역 ${pureFan}점)`,
+        boardId: task.boardId,
+        rotationIdx: rotIdx,
+        stage: task.stage,
+        winnerModelId,
+        loserModelId,
+        pureFan,
+        totalPointsWithFlowers: totalFanWithFlowers,
+        seatModels,
+        roundRecord: roundRec,
+        botzoneEvents: [...engine.roundEvents],
+      };
+    }
+  }
+
+  return { round, highlight };
+}
+
 async function runDuplicateBoard(
-  pool: NodeOnnxPool,
+  backend: InferenceBackend,
   task: DuplicateBoardTask,
 ): Promise<DuplicateBoardResult> {
   const t0 = performance.now();
@@ -111,171 +315,30 @@ async function runDuplicateBoard(
   const targetRoundIdx = (task.roundWind % 4) * 4; // 0=E, 4=S, 8=W, 12=N
   const dealRow = DEAL_TABLE[targetRoundIdx];
 
+  const rotResults =
+    backend.kind === 'gpu'
+      ? await Promise.all(
+          task.rotations.map((_, rotIdx) =>
+            runSingleRotation(backend, task, deck, targetRoundIdx, dealRow, rotIdx),
+          ),
+        )
+      : await (async () => {
+          const arr: Array<{ round: RoundResultRecord; highlight?: HighlightCandidate }> = [];
+          for (let rotIdx = 0; rotIdx < task.rotations.length; rotIdx++) {
+            arr.push(await runSingleRotation(backend, task, deck, targetRoundIdx, dealRow, rotIdx));
+          }
+          return arr;
+        })();
+
   const rounds: RoundResultRecord[] = [];
   let bestHighlight: HighlightCandidate | undefined;
-
-  for (let rotIdx = 0; rotIdx < task.rotations.length; rotIdx++) {
-    const seatModels = task.rotations[rotIdx];
-    // Align playerIdx so that seat `s = dealRow[p]` receives `seatModels[s]`
-    const players: McrPlayerConfig[] = [0, 1, 2, 3].map((p) => {
-      const s = dealRow[p];
-      const mid = seatModels[s];
-      const spec = ARENA_MODEL_MAP.get(mid);
-      return {
-        playerIdx: p,
-        name: spec?.shortName ?? mid,
-        isHuman: false,
-        aiModelId: mid,
-        voiceId: 'zundamon',
-      };
-    });
-
-    const engine = new McrGameEngine({
-      matchLength: 'full',
-      players,
-      seed: task.deckSeed,
-      _skipInitialStart: true,
-    });
-    engine.startRound(targetRoundIdx, deck, true);
-
-    const decisionsBySeat = [0, 0, 0, 0];
-    const inferMsBySeat = [0, 0, 0, 0];
-
-    let guard = 0;
-    while (engine.phase !== 'round_end' && engine.phase !== 'match_end' && guard < 900) {
-      guard++;
-      const pendingSeats = Array.from(engine.pendingActions.keys());
-      if (pendingSeats.length === 0) break;
-
-      if (engine.phase === 'turn') {
-        const s = engine.currentSeat;
-        const ctx = buildAiContext(engine, s);
-        const res = await pool.chooseAction(seatModels[s], ctx);
-        if (res.usedModel) {
-          decisionsBySeat[s]++;
-          inferMsBySeat[s] += res.inferMs;
-        }
-        const ok = engine.submitAction(s, res.chosen);
-        if (!ok) {
-          const fallback = engine.pendingActions.get(s)?.[0];
-          if (!fallback || !engine.submitAction(s, fallback)) break;
-        }
-      } else {
-        // Claim or robbing-kong phase: all pending seats decide simultaneously
-        const chosenMap = new Map<number, ReturnType<typeof buildAiContext>['legalActions'][number]>();
-        for (const s of pendingSeats) {
-          const ctx = buildAiContext(engine, s);
-          const res = await pool.chooseAction(seatModels[s], ctx);
-          if (res.usedModel) {
-            decisionsBySeat[s]++;
-            inferMsBySeat[s] += res.inferMs;
-          }
-          chosenMap.set(s, res.chosen);
-        }
-        for (const [s, act] of chosenMap.entries()) {
-          if (engine.phase === 'round_end' || engine.phase === 'match_end') break;
-          const ok = engine.submitAction(s, act);
-          if (!ok) {
-            const fallback = engine.pendingActions.get(s)?.[0];
-            if (fallback) engine.submitAction(s, fallback);
-          }
-        }
-      }
-    }
-
-    const st = engine.settlement;
-    if (!st) {
-      throw new Error(`Board ${task.boardId} rot ${rotIdx} ended without settlement (guard=${guard})`);
-    }
-
-    // Map deltas by seat (0..3)
-    const seatDeltas: [number, number, number, number] = [0, 0, 0, 0];
-    for (let s = 0; s < 4; s++) {
-      const pIdx = engine.seatToPlayer[s];
-      seatDeltas[s] = st.scoreDeltas[pIdx];
-    }
-    const seatRanks = computeFractionalRanks(seatDeltas);
-
-    const discardCount = engine.roundEvents.reduce((acc, ev) => acc + (ev.type === 'play' ? 1 : 0), 0);
-    const winTurn = Math.max(1, Math.ceil(discardCount / 4));
-    const pureFan = st.kind === 'hu' ? (st.scoreResult?.totalScore ?? 0) : 0;
-    const totalFanWithFlowers = st.kind === 'hu' ? (st.totalPointsWithFlowers ?? pureFan) : 0;
-    const winnerModelId = st.winnerSeat !== undefined ? seatModels[st.winnerSeat] : undefined;
-    const loserModelId = st.loserSeat !== undefined ? seatModels[st.loserSeat] : undefined;
-
-    const seatsMetrics = [0, 1, 2, 3].map((s): RoundSeatMetrics => {
-      const melds = engine.seats[s].melds;
-      const openMelds = melds.filter((m) => m.type !== 'ankan').length;
-      const won = st.kind === 'hu' && st.winnerSeat === s;
-      return {
-        seat: s,
-        modelId: seatModels[s],
-        delta: seatDeltas[s],
-        rank: seatRanks[s],
-        won,
-        wonTsumo: won && Boolean(st.isTsumo),
-        wonRon: won && !st.isTsumo,
-        dealtIn: st.kind === 'hu' && !st.isTsumo && st.loserSeat === s,
-        pureFan: won ? pureFan : 0,
-        totalFanWithFlowers: won ? totalFanWithFlowers : 0,
-        meldsCount: melds.length,
-        openMeldsCount: openMelds,
-        decisions: decisionsBySeat[s],
-        inferMsSum: Math.round(inferMsBySeat[s] * 100) / 100,
-      };
-    }) as [RoundSeatMetrics, RoundSeatMetrics, RoundSeatMetrics, RoundSeatMetrics];
-
-    rounds.push({
-      rotationIdx: rotIdx,
-      seatModels,
-      kind: st.kind,
-      isTsumo: Boolean(st.isTsumo),
-      winnerSeat: st.winnerSeat,
-      winnerModelId,
-      loserSeat: st.loserSeat,
-      loserModelId,
-      pureFan,
-      totalPointsWithFlowers: totalFanWithFlowers,
-      discardCount,
-      winTurn,
-      seats: seatsMetrics,
-    });
-
-    // Capture remarkable highlight rounds (24+ pure fan or huge 32+ total fan Ron against KDens3)
-    const isHighFan = st.kind === 'hu' && pureFan >= 24;
-    const isBigUpset =
-      st.kind === 'hu' &&
-      !st.isTsumo &&
-      loserModelId === 'kdens3-master' &&
-      winnerModelId !== 'kdens3-master' &&
-      totalFanWithFlowers >= 20;
-    if ((isHighFan || isBigUpset) && winnerModelId) {
-      const roundRec = engine.completedRounds[engine.completedRounds.length - 1];
-      if (
-        roundRec &&
-        (!bestHighlight || totalFanWithFlowers > bestHighlight.totalPointsWithFlowers)
-      ) {
-        const wName = ARENA_MODEL_MAP.get(winnerModelId)?.shortName ?? winnerModelId;
-        const lName = loserModelId
-          ? (ARENA_MODEL_MAP.get(loserModelId)?.shortName ?? loserModelId)
-          : '';
-        bestHighlight = {
-          tag: isBigUpset ? 'upset' : pureFan >= 24 ? 'high_fan' : 'big_ron',
-          title: isBigUpset
-            ? `${wName} → ${lName} 직격 ${totalFanWithFlowers}점 (역 ${pureFan}점)`
-            : `${wName} ${st.isTsumo ? '쯔모' : `${lName} 론`} ${totalFanWithFlowers}점 (역 ${pureFan}점)`,
-          boardId: task.boardId,
-          rotationIdx: rotIdx,
-          stage: task.stage,
-          winnerModelId,
-          loserModelId,
-          pureFan,
-          totalPointsWithFlowers: totalFanWithFlowers,
-          seatModels,
-          roundRecord: roundRec,
-          botzoneEvents: [...engine.roundEvents],
-        };
-      }
+  for (const r of rotResults) {
+    rounds.push(r.round);
+    if (
+      r.highlight &&
+      (!bestHighlight || r.highlight.totalPointsWithFlowers > bestHighlight.totalPointsWithFlowers)
+    ) {
+      bestHighlight = r.highlight;
     }
   }
 
@@ -295,11 +358,27 @@ async function runDuplicateBoard(
 
 // Worker thread bootstrap
 if (parentPort) {
-  const cfg = workerData as { modelsDir: string; modelIds: string[]; intraThreads?: number };
-  const pool = new NodeOnnxPool(cfg.modelsDir, cfg.intraThreads ?? 1);
+  const cfg = workerData as {
+    modelsDir: string;
+    modelIds: string[];
+    intraThreads?: number;
+    gpuSocketPath?: string;
+  };
 
-  void pool
-    .preloadModels(cfg.modelIds)
+  let backend: InferenceBackend;
+  let readyPromise: Promise<void>;
+
+  if (cfg.gpuSocketPath) {
+    const client = new GpuOnnxClient(cfg.gpuSocketPath);
+    backend = { kind: 'gpu', client };
+    readyPromise = client.connect();
+  } else {
+    const pool = new NodeOnnxPool(cfg.modelsDir, cfg.intraThreads ?? 1);
+    backend = { kind: 'cpu', pool };
+    readyPromise = pool.preloadModels(cfg.modelIds);
+  }
+
+  void readyPromise
     .then(() => {
       parentPort!.postMessage({ type: 'ready' });
     })
@@ -312,11 +391,12 @@ if (parentPort) {
 
   parentPort.on('message', async (msg: { type: string; task?: DuplicateBoardTask }) => {
     if (msg.type === 'shutdown') {
+      if (backend.kind === 'gpu') backend.client.close();
       process.exit(0);
     }
     if (msg.type === 'run' && msg.task) {
       try {
-        const result = await runDuplicateBoard(pool, msg.task);
+        const result = await runDuplicateBoard(backend, msg.task);
         parentPort!.postMessage({ type: 'result', result });
       } catch (err) {
         parentPort!.postMessage({

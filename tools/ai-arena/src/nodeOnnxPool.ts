@@ -304,6 +304,11 @@ export class NodeOnnxPool {
     return chosenExp?.legalAction ?? ctx.legalActions[0];
   }
 
+  resetRoundState(): void {
+    this.marsPlannedDiscard.clear();
+    this.kdensFoldLatch.clear();
+  }
+
   async chooseAction(modelId: string, ctx: AiDecisionContext): Promise<NodeDecisionResult> {
     if (ctx.legalActions.length === 1) {
       return { chosen: ctx.legalActions[0], inferMs: 0, usedModel: false };

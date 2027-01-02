@@ -163,6 +163,7 @@ export interface SerializedOnlineRoomCheckpoint {
   v: 2;
   engine: SerializedMcrGameState;
   currentActionSeq: number;
+  version?: number;
   bankRemainingMs: [number, number, number, number];
   allowAiAssist?: boolean;
   startedAt?: number;
@@ -288,6 +289,9 @@ export class OnlineMatchRoom {
       : [bankInit, bankInit, bankInit, bankInit];
     if (cp && typeof cp.currentActionSeq === 'number') {
       this.currentActionSeq = cp.currentActionSeq;
+    }
+    if (cp && typeof cp.version === 'number') {
+      this.version = cp.version;
     }
     if (cp?.roundReadySeats) {
       for (const s of cp.roundReadySeats) this.roundReadySeats.add(s);
@@ -756,7 +760,8 @@ export class OnlineMatchRoom {
       this.broadcastSnapshots();
       this.schedulePendingDecisions();
     } else {
-      // Partial claim response received; still waiting for another seat's claim decision
+      // Partial claim response received; persist immediately so a restart never drops this seat's claim
+      this.persistCheckpoint();
       this.sendSnapshotToSeatIfHuman(absSeat);
     }
     return true;
@@ -1184,6 +1189,7 @@ export class OnlineMatchRoom {
         v: 2,
         engine: this.engine.serializeState(),
         currentActionSeq: this.currentActionSeq,
+        version: this.version,
         bankRemainingMs: [...this.bankRemainingMs] as [number, number, number, number],
         allowAiAssist: this.allowAiAssist,
         startedAt: this.startedAt,
@@ -1191,8 +1197,8 @@ export class OnlineMatchRoom {
         canonicalEvents: this.canonicalEvents,
       };
       this.cb.onCheckpoint(this.matchId, JSON.stringify(payload));
-    } catch {
-      // ignore checkpoint failure gracefully
+    } catch (err) {
+      console.warn(`[OnlineMatchRoom] persistCheckpoint failed for ${this.matchId}:`, err);
     }
   }
 

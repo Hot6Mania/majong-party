@@ -1251,6 +1251,11 @@ export class OnlineDatabase {
   }
 
   close(): void {
+    try {
+      this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch {
+      // ignore checkpoint error on in-memory DB
+    }
     this.db.close();
   }
 }

@@ -69,25 +69,25 @@ export interface CalibratedAiModelMeta {
 }
 
 /**
- * Calibrated online strength ratings anchored to the verified 9,240-round
- * MCR AI Arena benchmark (`tools/ai-arena/results/20270101-040006_deep_1v3`).
+ * Calibrated online strength ratings anchored to the verified 10,656-round (9-model)
+ * MCR AI Arena benchmark (`tools/ai-arena/results/20270102-072758_deep_1v3`).
  * Shared identically by the authoritative server and frontend lobby UI.
  */
 export const CALIBRATED_AI_MODELS: readonly CalibratedAiModelMeta[] = [
-  // Next-gen 최상급 Neural AIs (verified above Aug-BC in duplicate head-to-head)
-  { modelId: 'hzl-rlv6-m250', shortName: 'HZL-RLV6', roomLabel: '최상급 AI · HZL-RLV6', tierLabel: '최상급', calibratedRating: 2010, isNeural: true },
-  { modelId: 'kd10-s8', shortName: 'KD10', roomLabel: '최상급 AI · KD10', tierLabel: '최상급', calibratedRating: 1995, isNeural: true },
-  { modelId: 'rl-league-l7b', shortName: 'RL-League', roomLabel: '최상급 AI · RL-League', tierLabel: '최상급', calibratedRating: 1985, isNeural: true },
-  // Proven Top-3 최상급 Neural AIs + Coherent-Fold specialist
-  { modelId: 'kdens3-master', shortName: 'KDens3', roomLabel: '최상급 AI · KDens3', tierLabel: '최상급', calibratedRating: 1970, isNeural: true },
+  // Top-3 최상급 Neural AIs (9종 10,656국 + 5강 6,880국 기준 · 10만국 추가 검증 예정)
+  { modelId: 'kdens3-master', shortName: 'KDens3', roomLabel: '최상급 AI · KDens3', tierLabel: '최상급', calibratedRating: 2015, isNeural: true },
+  { modelId: 'kd10-s8', shortName: 'KD10', roomLabel: '최상급 AI · KD10', tierLabel: '최상급', calibratedRating: 2010, isNeural: true },
+  { modelId: 'hzl-rlv6-m250', shortName: 'HZL-RLV6', roomLabel: '최상급 AI · HZL-RLV6', tierLabel: '최상급', calibratedRating: 2005, isNeural: true },
+  // Upper-elite Neural AIs (4th~8th pack; Zashiki & KDens-Fold top-5 finalists)
   { modelId: 'kdens3-fold', shortName: 'KDens-Fold', roomLabel: '최상급 AI · KDens-Fold', tierLabel: '최상급', calibratedRating: 1965, isNeural: true },
-  { modelId: 'aug-bc-s0', shortName: 'Aug-BC', roomLabel: '최상급 AI · Aug-BC', tierLabel: '최상급', calibratedRating: 1960, isNeural: true },
-  { modelId: 'kdens-s0', shortName: 'KDens-S0', roomLabel: '최상급 AI · KDens-S0', tierLabel: '최상급', calibratedRating: 1950, isNeural: true },
-  // Upper-mid 고급 Neural AIs (joint-claim fixed Mars-BC + Arthals20)
+  { modelId: 'arthals-resnet20', shortName: 'Zashiki', roomLabel: '최상급 AI · Zashiki', tierLabel: '최상급', calibratedRating: 1960, isNeural: true },
+  { modelId: 'kdens-s0', shortName: 'KDens-S0', roomLabel: '최상급 AI · KDens-S0', tierLabel: '최상급', calibratedRating: 1930, isNeural: true },
+  { modelId: 'rl-league-l7b', shortName: 'RL-League', roomLabel: '최상급 AI · RL-League', tierLabel: '최상급', calibratedRating: 1920, isNeural: true },
+  { modelId: 'aug-bc-s0', shortName: 'Aug-BC', roomLabel: '최상급 AI · Aug-BC', tierLabel: '최상급', calibratedRating: 1915, isNeural: true },
+  // Lightweight 고급 Neural AI (9.8MB 7-head Transformer)
   { modelId: 'mars-transformer-bc', shortName: 'Mars-BC', roomLabel: '고급 AI · Mars-BC', tierLabel: '고급', calibratedRating: 1780, isNeural: true },
-  { modelId: 'arthals-resnet20', shortName: 'Arthals20', roomLabel: '고급 AI · Arthals20', tierLabel: '고급', calibratedRating: 1680, isNeural: true },
-  // Entry 고급 Neural AI (Friend Room / casual practice ONLY — excluded from Ranked)
-  { modelId: 'fieldclone-def', shortName: 'FieldClone', roomLabel: '고급 AI · FieldClone', tierLabel: '고급', calibratedRating: 1420, isNeural: true },
+  // Practice-level entry Neural AI (Friend Room / casual practice ONLY — excluded from Ranked)
+  { modelId: 'fieldclone-def', shortName: 'FieldClone', roomLabel: '연습 AI · FieldClone', tierLabel: '연습', calibratedRating: 1420, isNeural: true },
   // Practice heuristic bots (Friend Room ONLY — strictly excluded from Ranked)
   { modelId: 'builtin-aggressive', shortName: '고득점형', roomLabel: '연습 AI · 고득점형', tierLabel: '연습', calibratedRating: 1180, isNeural: false },
   { modelId: 'builtin-tactical', shortName: '전술형', roomLabel: '연습 AI · 전술형', tierLabel: '연습', calibratedRating: 1150, isNeural: false },
@@ -118,17 +118,17 @@ export function getCalibratedAiRating(modelId: string | undefined | null, fallba
 export function pickRankedAiModelsForRating(avgHumanRating: number, count: number): CalibratedAiModelMeta[] {
   let poolIds: string[];
   if (avgHumanRating < 1600) {
-    // Bronze ~ mid Silver: solid 고급~최상급 neural AIs (1680~1950 R)
-    poolIds = ['arthals-resnet20', 'mars-transformer-bc', 'kdens-s0'];
+    // Bronze ~ mid Silver: 고급~중상위 neural AIs (1780~1920 R)
+    poolIds = ['mars-transformer-bc', 'aug-bc-s0', 'rl-league-l7b'];
   } else if (avgHumanRating < 1800) {
-    // Upper Silver ~ mid Gold: strong 고급~최상급 neural AIs (1780~1985 R)
-    poolIds = ['mars-transformer-bc', 'kdens-s0', 'rl-league-l7b'];
+    // Upper Silver ~ mid Gold: solid 최상급 neural AIs (1915~1930 R)
+    poolIds = ['aug-bc-s0', 'kdens-s0', 'rl-league-l7b'];
   } else if (avgHumanRating < 1950) {
-    // High Gold: verified Top-3 최상급 neural AIs (1950~1970 R)
-    poolIds = ['aug-bc-s0', 'kdens-s0', 'kdens3-master'];
+    // High Gold: Top-5 finalists (1960~2010 R)
+    poolIds = ['arthals-resnet20', 'kdens3-fold', 'kd10-s8'];
   } else {
-    // Gold I+ ~ Platinum+: next-gen strongest RL/KD10/Hybrid champions (1985~2010 R)
-    poolIds = ['hzl-rlv6-m250', 'kd10-s8', 'rl-league-l7b'];
+    // Gold I+ ~ Platinum+: Top-3 strongest champions (2005~2015 R)
+    poolIds = ['kdens3-master', 'kd10-s8', 'hzl-rlv6-m250'];
   }
   const pool = poolIds
     .map((id) => CALIBRATED_AI_MAP.get(id))

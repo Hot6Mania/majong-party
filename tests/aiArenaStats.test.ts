@@ -19,12 +19,12 @@ describe('Local MCR AI Arena Scheduler & Statistical Engine', () => {
     const ffa = tasks.filter((t) => t.stage === 'ffa');
     const h2h = tasks.filter((t) => t.stage === '1v3');
 
-    // C(6,4)=15 combos × 30 = 450 FFA boards; 6×5=30 directed pairs × 30 = 900 1v3 boards
-    expect(ffa.length).toBe(15 * 30);
-    expect(h2h.length).toBe(30 * 30);
+    // C(9,4)=126 combos × 12 = 1,512 FFA boards; 9×8=72 directed pairs × 16 = 1,152 1v3 boards
+    expect(ffa.length).toBe(126 * 12);
+    expect(h2h.length).toBe(72 * 16);
 
     const totalRounds = tasks.reduce((s, t) => s + t.rotations.length, 0);
-    expect(totalRounds).toBe((15 * 30 + 30 * 30) * 4);
+    expect(totalRounds).toBe((126 * 12 + 72 * 16) * 4);
 
     // Every model must appear identically across all 4 seats (E/S/W/N) in Stage 1 FFA
     const seatCounts = new Map<string, [number, number, number, number]>();
@@ -39,11 +39,11 @@ describe('Local MCR AI Arena Scheduler & Statistical Engine', () => {
     }
     for (const id of allModels) {
       const c = seatCounts.get(id)!;
-      // Each model appears in C(5,3)=10 combos × 30 boards = 300 times per seat = 1,200 rounds
-      expect(c).toEqual([300, 300, 300, 300]);
+      // Each model appears in C(8,3)=56 combos × 12 boards = 672 times per seat = 2,688 rounds (168 full matches)
+      expect(c).toEqual([672, 672, 672, 672]);
     }
 
-    // In Stage 2 1v3, every focal model sits at each of the 4 seats exactly 30 times per opponent
+    // In Stage 2 1v3, every focal model sits at each of the 4 seats exactly 16 times per opponent
     const dirSeatCounts = new Map<string, [number, number, number, number]>();
     for (const t of h2h) {
       const key = `${t.focalModelId}::${t.opponentModelId}`;
@@ -54,9 +54,9 @@ describe('Local MCR AI Arena Scheduler & Statistical Engine', () => {
         dirSeatCounts.get(key)![focalSeats[0]]++;
       }
     }
-    expect(dirSeatCounts.size).toBe(30);
+    expect(dirSeatCounts.size).toBe(72);
     for (const counts of dirSeatCounts.values()) {
-      expect(counts).toEqual([30, 30, 30, 30]);
+      expect(counts).toEqual([16, 16, 16, 16]);
     }
   });
 
@@ -179,11 +179,11 @@ describe('Local MCR AI Arena Scheduler & Statistical Engine', () => {
 
     const md = renderMarkdownReport(summary);
     expect(md).toContain('16국 가상 일장전');
-    expect(md).toContain('7×7 상성 매트릭스');
-    expect(md).toContain('KDens3');
+    expect(md).toContain('4×4 상성 매트릭스');
+    expect(md).toContain('HZL-RLV6');
 
     const html = renderHtmlDashboard(summary);
     expect(html).toContain('<!doctype html>');
-    expect(html).toContain('KDens3');
+    expect(html).toContain('HZL-RLV6');
   });
 });
