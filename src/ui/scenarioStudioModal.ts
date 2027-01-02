@@ -52,6 +52,17 @@ import {
   openMcrNanikiruModal,
 } from './nanikiruShare.ts';
 import { openFullTableEditorModal } from './fullTableEditorModal.ts';
+import {
+  autoFixMcrScenario,
+  validateMcrScenario,
+  type McrValidationFocusZone,
+} from '../mcr/scenarioValidator.ts';
+import type { PhotoRefContext } from '../vision/mahjongYoloTypes.ts';
+import { openPhotoImportModal, type PhotoImportApplyPayload } from './photoImportModal.ts';
+import { mountPhotoRefViewer, type PhotoRefViewerHandle } from './photoRefViewer.ts';
+import { bindMcrValidationBarEvents, renderMcrValidationBarHtml } from './scenarioValidationBar.ts';
+
+const ICO_CAMERA_SM = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M23 19H1V8h5l2-3h8l2 3h5z"/><circle cx="12" cy="13" r="4"/></svg>`;
 
 function esc(s: unknown): string {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -505,6 +516,10 @@ function mountScenarioStudioInternal(options: {
   let evalResults: ModelEvalEntry[] = [];
   let evaluating = false;
   let evalStatus = '';
+  let valBarExpanded = false;
+  let studioNotice = '';
+  let photoRef: PhotoRefContext | null = null;
+  let photoRefHandle: PhotoRefViewerHandle | null = null;
   let disposed = false;
 
   const disposePreviewRenderers = () => {
@@ -514,6 +529,12 @@ function mountScenarioStudioInternal(options: {
     ro3d = null;
     renderer3d?.dispose();
     renderer3d = null;
+  };
+
+  const clearPhotoRef = () => {
+    photoRefHandle?.destroy();
+    photoRefHandle = null;
+    photoRef = null;
   };
 
   let overlay: HTMLElement;
@@ -533,10 +554,46 @@ function mountScenarioStudioInternal(options: {
     if (disposed) return;
     disposed = true;
     disposePreviewRenderers();
+    clearPhotoRef();
     if (!isPage) {
       overlay.remove();
       options.onClose?.();
     }
+  };
+
+  const openPhotoImport = (initialPhotoFile?: File) => {
+    openPhotoImportModal({
+      initialMode: workspace === 'table' ? 'table' : 'flat',
+      initialRoundWind: state.roundWind,
+      initialRoundNumber: state.roundNumber,
+      initialViewerSeat: state.viewerSeat,
+      initialPhotoFile,
+      onApply: (payload: PhotoImportApplyPayload) => {
+        if (disposed) return;
+        undoStack = [];
+        state = cloneStudioState({ ...payload.result.seed, roundEvents: [] });
+        workspace = payload.refContext.mode === 'table' ? 'table' : 'hand';
+        actionMode = 'edit';
+        editSeatIdx = state.viewerSeat;
+        addMode = 'hand';
+        valBarExpanded = false;
+        photoRefHandle?.destroy();
+        photoRefHandle = null;
+        photoRef = payload.refContext;
+        invalidateEval();
+        const lowN = payload.result.lowConfSlots.length;
+        const oppUnkN = payload.result.lowConfSlots.filter(
+          (x) => x.area === 'river' && x.isUnknown,
+        ).length;
+        studioNotice =
+          lowN > 0
+            ? oppUnkN === lowN
+              ? `사진 인식을 적용했습니다. 타가 버림패의 ? ${oppUnkN}장은 그대로 두고 바로 AI 분석을 실행할 수 있습니다.`
+              : `사진 인식을 적용했습니다. ? 표시된 패 ${lowN}장을 원본 사진과 비교해 확인해 보세요.`
+            : '사진 인식을 국면에 적용했습니다.';
+        render();
+      },
+    });
   };
 
   const invalidateEval = () => {
@@ -547,9 +604,12 @@ function mountScenarioStudioInternal(options: {
 
   const runEvaluation = async (allModels: boolean) => {
     if (evaluating) return;
-    const expectedHandLen = 14 - state.melds[state.viewerSeat].length * 3;
-    if (state.hand.length !== expectedHandLen) {
-      evalStatus = `타패 분석을 위해 손패를 ${expectedHandLen}장으로 맞춰 주세요 (현재 ${state.hand.length}장).`;
+    const val = validateMcrScenario(state, { strictTimeline: workspace === 'table' });
+    if (!val.ok) {
+      valBarExpanded = true;
+      evalStatus =
+        val.issues.find((i) => i.severity === 'error')?.message ??
+        '국면 규칙이 충족되지 않았습니다. 위 오류를 먼저 수정하거나 자동 보정을 눌러 주세요.';
       render();
       return;
     }
@@ -904,10 +964,17 @@ function mountScenarioStudioInternal(options: {
   };
 
   const render = () => {
-    const usedCounts = computeUsedCounts(state);
+    const val = validateMcrScenario(state, { strictTimeline: workspace === 'table' });
+    if (val.ok) valBarExpanded = false;
+    const usedCounts = val.usedCounts;
     const selfMelds = state.melds[state.viewerSeat];
     const expected14 = 14 - selfMelds.length * 3;
     const isFull14 = state.hand.length === expected14;
+    const lowHandIdxSet = new Set(
+      (photoRef?.lowConfSlots ?? [])
+        .filter((s) => s.area === 'hand' || s.area === 'drawn')
+        .map((s) => s.index),
+    );
 
     // Active model per-tile probability bar lookup
     const activeEval =
@@ -936,10 +1003,12 @@ function mountScenarioStudioInternal(options: {
           activeEval && prob >= 0.01
             ? `<span class="rv-hand-prob-col ${isBest ? 'is-best' : ''}"><span class="rv-hp-pct">${Math.round(prob * 100)}%</span><span class="rv-hp-bar" style="height:${barH}px"></span></span>`
             : `<span class="rv-hand-prob-col is-empty"></span>`;
+        const isLowConf = lowHandIdxSet.has(idx);
         return `
-          <button type="button" class="st-hand-tile-btn ${isDrawnGap ? 'is-drawn-gap' : ''} ${isBest ? 'is-ai-best' : ''}" data-st-hand-idx="${idx}" title="${actionMode === 'playthrough' ? `${tileNameKo(tid)} 버리고 다음 순 진행` : `${tileNameKo(tid)} 제거`}">
+          <button type="button" class="st-hand-tile-btn ${isDrawnGap ? 'is-drawn-gap' : ''} ${isBest ? 'is-ai-best' : ''} ${isLowConf ? 'is-photo-low' : ''}" data-st-hand-idx="${idx}" title="${actionMode === 'playthrough' ? `${tileNameKo(tid)} 버리고 다음 순 진행` : `${tileNameKo(tid)} 제거${isLowConf ? ' · 사진 인식 저신뢰' : ''}`}">
             ${barHtml}
             ${renderTileSvg(tid, 'hd')}
+            ${isLowConf ? '<i class="mui-low-q" aria-hidden="true">?</i>' : ''}
           </button>
         `;
       })
@@ -1143,9 +1212,10 @@ function mountScenarioStudioInternal(options: {
             <p>손패 또는 4인 탁자 국면을 구성해 다중 딥러닝 AI 분석과 이어치기(What-If)를 진행합니다.</p>
           </div>
           <div class="st-page-head-actions">
+            <button type="button" class="mp-btn mp-btn-sm st-photo-cta-btn" id="st-photo-btn" title="오프라인 마작 사진으로 손패·4가 국면 자동 인식">${ICO_CAMERA_SM}<span>사진으로 인식</span></button>
             ${
               neuralModels.length > 0
-                ? `<button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="st-head-eval-all" ${evaluating ? 'disabled' : ''}>전체 AI 분석 (${neuralModels.length})</button>`
+                ? `<button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="st-head-eval-all" ${evaluating || !val.ok ? 'disabled' : ''}>전체 AI 분석 (${neuralModels.length})</button>`
                 : ''
             }
             <button type="button" class="mp-btn mp-btn-sm" id="st-nanikiru-btn">${isTableMode ? '국면 이미지 PNG' : '손패 이미지 PNG'}</button>
@@ -1159,9 +1229,10 @@ function mountScenarioStudioInternal(options: {
             <p class="mp-sub" style="margin:3px 0 0">손패 또는 4인 탁자 국면을 구성해 다중 딥러닝 AI 분석과 이어치기(What-If)를 진행합니다.</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" class="mp-btn mp-btn-sm st-photo-cta-btn" id="st-photo-btn" title="오프라인 마작 사진으로 손패·4가 국면 자동 인식">${ICO_CAMERA_SM}<span>사진으로 인식</span></button>
             ${
               neuralModels.length > 0
-                ? `<button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="st-head-eval-all" ${evaluating ? 'disabled' : ''}>전체 AI 분석 (${neuralModels.length})</button>`
+                ? `<button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="st-head-eval-all" ${evaluating || !val.ok ? 'disabled' : ''}>전체 AI 분석 (${neuralModels.length})</button>`
                 : ''
             }
             <button type="button" class="mp-btn mp-btn-sm" id="st-nanikiru-btn">${isTableMode ? '국면 이미지 PNG' : '손패 이미지 PNG'}</button>
@@ -1172,9 +1243,26 @@ function mountScenarioStudioInternal(options: {
 
     if (disposed) return;
 
+    // Detach persistent photoRef host before innerHTML refresh so zoom/pan/popup state never resets
+    const existingPhotoHost = overlay.querySelector<HTMLElement>('#st-photo-ref-host');
+    if (existingPhotoHost) existingPhotoHost.remove();
+
     overlay.innerHTML = `
-      <div class="${isPage ? 'mp-studio-page' : 'mp-modal mp-studio-dialog'} ${isTableMode ? 'is-full-table' : ''}">
+      <div class="${isPage ? 'mp-studio-page' : 'mp-modal mp-studio-dialog'} ${isTableMode ? 'is-full-table' : ''} ${photoRef ? 'has-photo-ref' : ''}">
         ${headerHtml}
+
+        ${
+          studioNotice
+            ? `<div class="mui-studio-notice" id="st-notice-bar">
+                <span>${esc(studioNotice)}</span>
+                <button type="button" class="mui-notice-close" id="st-notice-close" aria-label="알림 닫기">✕</button>
+              </div>`
+            : ''
+        }
+
+        <div class="st-studio-workspace-row">
+          <div id="st-photo-ref-slot"></div>
+          <div class="st-studio-main-col">
 
         <div class="st-top-bar">
           <div class="st-mode-groups">
@@ -1273,6 +1361,8 @@ function mountScenarioStudioInternal(options: {
         `
         }
 
+        ${renderMcrValidationBarHtml(val, valBarExpanded, 'st')}
+
         <div class="st-ai-card" id="st-ai-card">
           <div class="st-ai-head">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -1286,8 +1376,8 @@ function mountScenarioStudioInternal(options: {
                 <select id="st-model-sel" class="mp-select rv-sel">
                   ${neuralModels.map((m) => `<option value="${esc(m.id)}" ${m.id === activeModelId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
                 </select>
-                <button type="button" class="mp-btn mp-btn-sm" id="st-eval-one" ${evaluating ? 'disabled' : ''}>선택 모델 분석</button>
-                <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="st-eval-all" ${evaluating ? 'disabled' : ''}>설치된 모든 AI 비교 (${neuralModels.length})</button>
+                <button type="button" class="mp-btn mp-btn-sm" id="st-eval-one" ${evaluating || !val.ok ? 'disabled' : ''}>선택 모델 분석</button>
+                <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="st-eval-all" ${evaluating || !val.ok ? 'disabled' : ''}>설치된 모든 AI 비교 (${neuralModels.length})</button>
               `
                   : `<span class="mp-sub">모델 보관함에서 딥러닝 AI 모델을 먼저 다운로드해 주세요.</span>`
               }
@@ -1298,8 +1388,32 @@ function mountScenarioStudioInternal(options: {
         </div>
 
         ${renderAssistSection(usedCounts)}
+          </div>
+        </div>
       </div>
     `;
+
+    // Re-attach or mount persistent Photo Reference Viewer host
+    const photoSlot = overlay.querySelector<HTMLElement>('#st-photo-ref-slot');
+    if (photoSlot) {
+      if (photoRef) {
+        const hostEl = existingPhotoHost ?? document.createElement('div');
+        hostEl.id = 'st-photo-ref-host';
+        photoSlot.replaceWith(hostEl);
+        if (!photoRefHandle) {
+          photoRefHandle = mountPhotoRefViewer(hostEl, photoRef, {
+            onReopenModal: () => openPhotoImport(),
+            onClose: () => {
+              photoRef = null;
+              photoRefHandle = null;
+              render();
+            },
+          });
+        }
+      } else {
+        photoSlot.remove();
+      }
+    }
 
     // Mount live 2D / 3D tabletop renderer in 입체 나니키루 mode
     disposePreviewRenderers();
@@ -1336,14 +1450,21 @@ function mountScenarioStudioInternal(options: {
     // Dedicated full-screen 입체 나니키루 editor window (paipu-review /editor style!)
     overlay.querySelector('#st-open-fulltable-btn')?.addEventListener('click', () => {
       const curSeed = cloneStudioState(state);
+      const curPhoto = photoRef;
       disposePreviewRenderers();
       if (isPage) {
         openFullTableEditorModal({
           aiProvider: options.aiProvider,
           seed: curSeed,
-          onSwitchToFlat: (editedSeed) => {
+          initialPhotoRef: curPhoto,
+          onSwitchToFlat: (editedSeed, updatedPhoto) => {
             if (disposed) return;
             state = cloneStudioState({ ...editedSeed, roundEvents: editedSeed.roundEvents ?? [] });
+            if (updatedPhoto !== undefined) {
+              photoRefHandle?.destroy();
+              photoRefHandle = null;
+              photoRef = updatedPhoto;
+            }
             invalidateEval();
             render();
           },
@@ -1356,6 +1477,7 @@ function mountScenarioStudioInternal(options: {
         openFullTableEditorModal({
           aiProvider: options.aiProvider,
           seed: curSeed,
+          initialPhotoRef: curPhoto,
           onSwitchToFlat: (editedSeed) => {
             openScenarioStudioModal({
               aiProvider: options.aiProvider,
@@ -1366,6 +1488,46 @@ function mountScenarioStudioInternal(options: {
           onClose: options.onClose,
         });
       }
+    });
+
+    // Photo import & notice bar & real-time validation bar events
+    overlay.querySelector('#st-photo-btn')?.addEventListener('click', () => openPhotoImport());
+    overlay.querySelector('#st-notice-close')?.addEventListener('click', () => {
+      studioNotice = '';
+      render();
+    });
+    bindMcrValidationBarEvents(overlay, 'st', {
+      onToggleExpand: () => {
+        valBarExpanded = !valBarExpanded;
+        render();
+      },
+      onAutoFix: () => {
+        const res = autoFixMcrScenario(state);
+        if (res.changed) {
+          invalidateEval();
+          studioNotice = `자동 보정 완료: ${res.summary.slice(0, 3).join(', ') || '국면 정합성 정리'}`;
+          render();
+        }
+      },
+      onFocusIssue: (zone: McrValidationFocusZone, seat: number | undefined) => {
+        actionMode = 'edit';
+        if (zone === 'river') {
+          workspace = 'table';
+          editSeatIdx = seat ?? state.viewerSeat;
+          addMode = 'river';
+        } else if (zone === 'meld') {
+          if (seat !== undefined && seat !== state.viewerSeat) workspace = 'table';
+          editSeatIdx = seat ?? state.viewerSeat;
+          addMode = 'pon';
+        } else if (zone === 'flower') {
+          workspace = 'table';
+          editSeatIdx = seat ?? state.viewerSeat;
+        } else if (zone === 'hand') {
+          editSeatIdx = state.viewerSeat;
+          addMode = 'hand';
+        }
+        render();
+      },
     });
 
     // Bind events

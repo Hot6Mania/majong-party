@@ -51,6 +51,17 @@ import {
   listInstalledNeuralModels,
   synthesizeStudioRoundEvents,
 } from './scenarioStudioModal.ts';
+import {
+  autoFixMcrScenario,
+  validateMcrScenario,
+  type McrValidationFocusZone,
+} from '../mcr/scenarioValidator.ts';
+import type { PhotoRefContext } from '../vision/mahjongYoloTypes.ts';
+import { openPhotoImportModal, type PhotoImportApplyPayload } from './photoImportModal.ts';
+import { mountPhotoRefViewer, type PhotoRefViewerHandle } from './photoRefViewer.ts';
+import { bindMcrValidationBarEvents, renderMcrValidationBarHtml } from './scenarioValidationBar.ts';
+
+const FTE_ICO_CAMERA = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M23 19H1V8h5l2-3h8l2 3h5z"/><circle cx="12" cy="13" r="4"/></svg>`;
 
 function esc(s: unknown): string {
   return String(s ?? '')
@@ -282,7 +293,8 @@ function relRoleKo(viewerSeat: number, absSeat: number): string {
 export function openFullTableEditorModal(options: {
   aiProvider: McrAiDecisionProvider;
   seed?: ScenarioStudioSeed;
-  onSwitchToFlat?: (currentSeed: ScenarioStudioSeed) => void;
+  initialPhotoRef?: PhotoRefContext | null;
+  onSwitchToFlat?: (currentSeed: ScenarioStudioSeed, photoRef?: PhotoRefContext | null) => void;
   onClose?: () => void;
 }): void {
   document.getElementById('mp-fulltable-editor')?.remove();
@@ -299,6 +311,10 @@ export function openFullTableEditorModal(options: {
   let riverTsumogiri = false;
   let viewKind: '2d' | '3d' = '2d';
   let activePopover: ActivePopover = null;
+  let valBarExpanded = false;
+  let fteNotice = '';
+  let photoRef: PhotoRefContext | null = options.initialPhotoRef ?? null;
+  let photoRefHandle: PhotoRefViewerHandle | null = null;
 
   let neuralModels: Array<{ id: string; name: string; shortName: string; color: string }> = [];
   let activeModelId = '';
@@ -362,8 +378,42 @@ export function openFullTableEditorModal(options: {
   const close = () => {
     window.removeEventListener('keydown', onKey);
     disposeRenderers();
+    photoRefHandle?.destroy();
+    photoRefHandle = null;
     root.remove();
     options.onClose?.();
+  };
+
+  const openPhotoImport = (initialPhotoFile?: File) => {
+    openPhotoImportModal({
+      initialMode: 'table',
+      initialRoundWind: state.roundWind,
+      initialRoundNumber: state.roundNumber,
+      initialViewerSeat: state.viewerSeat,
+      initialPhotoFile,
+      onApply: (payload: PhotoImportApplyPayload) => {
+        pushHistory();
+        state = cloneState(payload.result.seed);
+        editSeatIdx = state.viewerSeat;
+        addMode = 'hand';
+        activePopover = null;
+        valBarExpanded = false;
+        photoRefHandle?.destroy();
+        photoRefHandle = null;
+        photoRef = payload.refContext;
+        const lowN = payload.result.lowConfSlots.length;
+        const oppUnkN = payload.result.lowConfSlots.filter(
+          (x) => x.area === 'river' && x.isUnknown,
+        ).length;
+        fteNotice =
+          lowN > 0
+            ? oppUnkN === lowN
+              ? `사진 인식을 적용했습니다. 타가 버림패의 ? ${oppUnkN}장은 그대로 두고 AI 분석을 실행할 수 있습니다.`
+              : `사진 인식을 적용했습니다. ? 표시된 패 ${lowN}장을 원본 사진과 비교해 확인해 보세요.`
+            : '사진 인식을 국면에 적용했습니다.';
+        render();
+      },
+    });
   };
 
   const onKey = (e: KeyboardEvent) => {
@@ -409,9 +459,12 @@ export function openFullTableEditorModal(options: {
 
   const runEval = async (allModels: boolean) => {
     if (evaluating) return;
-    const expected14 = 14 - state.melds[state.viewerSeat].length * 3;
-    if (state.hand.length !== expected14) {
-      evalStatus = `타패 분석을 위해 내 손패를 ${expected14}장으로 맞춰 주세요 (현재 ${state.hand.length}장).`;
+    const val = validateMcrScenario(state, { strictTimeline: true });
+    if (!val.ok) {
+      valBarExpanded = true;
+      evalStatus =
+        val.issues.find((i) => i.severity === 'error')?.message ??
+        '국면 규칙이 충족되지 않았습니다. 하단 오류를 먼저 수정하거나 자동 보정을 눌러 주세요.';
       dockTab = 'ai';
       render();
       return;
@@ -730,8 +783,8 @@ export function openFullTableEditorModal(options: {
                 <select id="fte-model-sel" class="mp-select rv-sel">
                   ${neuralModels.map((m) => `<option value="${esc(m.id)}" ${m.id === activeModelId ? 'selected' : ''}>${esc(m.shortName)}</option>`).join('')}
                 </select>
-                <button type="button" class="mp-btn mp-btn-sm" id="fte-eval-one" ${evaluating ? 'disabled' : ''}>단일 분석</button>
-                <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="fte-eval-all" ${evaluating ? 'disabled' : ''}>전체 비교 (${neuralModels.length})</button>
+                <button type="button" class="mp-btn mp-btn-sm" id="fte-eval-one" ${evaluating || !currentValOk ? 'disabled' : ''}>단일 분석</button>
+                <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="fte-eval-all" ${evaluating || !currentValOk ? 'disabled' : ''}>전체 비교 (${neuralModels.length})</button>
               `
                   : `<span class="mp-sub">설치된 딥러닝 AI가 없어요. 설정 → 모델 보관함에서 내려받아 주세요.</span>`
               }
@@ -765,8 +818,18 @@ export function openFullTableEditorModal(options: {
     `;
   };
 
+  let currentValOk = true;
+
   const render = () => {
-    const usedCounts = computeUsedCounts(state);
+    const val = validateMcrScenario(state, { strictTimeline: true });
+    currentValOk = val.ok;
+    if (val.ok) valBarExpanded = false;
+    const usedCounts = val.usedCounts;
+    const lowHandIdxSet = new Set(
+      (photoRef?.lowConfSlots ?? [])
+        .filter((s) => s.area === 'hand' || s.area === 'drawn')
+        .map((s) => s.index),
+    );
     const selfMelds = state.melds[state.viewerSeat];
     const expected14 = 14 - selfMelds.length * 3;
     const isFull14 = state.hand.length === expected14;
@@ -824,10 +887,12 @@ export function openFullTableEditorModal(options: {
             : activeEval
               ? `<span class="rv-hand-prob-col is-empty"></span>`
               : '';
+        const isLowConf = lowHandIdxSet.has(idx);
         handSlotsParts.push(`
-          <button type="button" class="st-hand-tile-btn ${isTsumoGap ? 'is-drawn-gap' : ''} ${isBest ? 'is-ai-best' : ''}" data-fte-rm-hand="${idx}" title="클릭하면 ${tileNameKo(tid)} 제거">
+          <button type="button" class="st-hand-tile-btn ${isTsumoGap ? 'is-drawn-gap' : ''} ${isBest ? 'is-ai-best' : ''} ${isLowConf ? 'is-photo-low' : ''}" data-fte-rm-hand="${idx}" title="클릭하면 ${tileNameKo(tid)} 제거${isLowConf ? ' · 사진 인식 저신뢰' : ''}">
             ${barHtml}
             ${renderTileSvg(tid, 'hd')}
+            ${isLowConf ? '<i class="mui-low-q" aria-hidden="true">?</i>' : ''}
           </button>
         `);
       } else {
@@ -1011,6 +1076,9 @@ export function openFullTableEditorModal(options: {
       </div>
     `;
 
+    const existingFtePhotoHost = root.querySelector<HTMLElement>('#fte-photo-ref-host');
+    if (existingFtePhotoHost) existingFtePhotoHost.remove();
+
     root.innerHTML = `
       <header class="fte-topbar">
         <div class="fte-tb-left">
@@ -1025,6 +1093,7 @@ export function openFullTableEditorModal(options: {
           </div>
         </div>
         <div class="fte-tb-right">
+          <button type="button" class="mp-btn mp-btn-sm st-photo-cta-btn" id="fte-photo-btn" title="오프라인 마작 사진으로 손패·4가 국면 자동 인식">${FTE_ICO_CAMERA}<span>사진 인식</span></button>
           <div class="mp-seg-group">
             <button type="button" class="mp-seg-btn ${viewKind === '2d' ? 'is-active' : ''}" data-fte-view="2d">2D 편집</button>
             <button type="button" class="mp-seg-btn ${viewKind === '3d' ? 'is-active' : ''}" data-fte-view="3d">3D 미리보기</button>
@@ -1036,7 +1105,17 @@ export function openFullTableEditorModal(options: {
         </div>
       </header>
 
-      <div class="fte-body">
+      ${
+        fteNotice
+          ? `<div class="mui-studio-notice is-fte" id="fte-notice-bar">
+              <span>${esc(fteNotice)}</span>
+              <button type="button" class="mui-notice-close" id="fte-notice-close" aria-label="알림 닫기">✕</button>
+            </div>`
+          : ''
+      }
+
+      <div class="fte-body${photoRef ? ' has-photo-ref' : ''}">
+        <div id="fte-photo-ref-slot"></div>
         <div class="fte-board-col">
           <div class="fte-stage pr-play-stage ${viewKind === '3d' ? 'is-3d is-tilt-3d' : 'is-2d'} is-editor-stage" id="fte-stage" ${stageLook.dataAttrs} style="${stageLook.stageStyle}">
             ${
@@ -1079,9 +1158,34 @@ export function openFullTableEditorModal(options: {
           <div class="fte-dock-body">
             ${dockTab === 'place' ? placeTabHtml : renderAssistAndAiHtml(usedCounts)}
           </div>
+          <div class="fte-dock-foot">
+            ${renderMcrValidationBarHtml(val, valBarExpanded, 'fte')}
+          </div>
         </aside>
       </div>
     `;
+
+    // Re-attach or mount persistent Photo Reference Viewer host
+    const ftePhotoSlot = root.querySelector<HTMLElement>('#fte-photo-ref-slot');
+    if (ftePhotoSlot) {
+      if (photoRef) {
+        const hostEl = existingFtePhotoHost ?? document.createElement('div');
+        hostEl.id = 'fte-photo-ref-host';
+        ftePhotoSlot.replaceWith(hostEl);
+        if (!photoRefHandle) {
+          photoRefHandle = mountPhotoRefViewer(hostEl, photoRef, {
+            onReopenModal: () => openPhotoImport(),
+            onClose: () => {
+              photoRef = null;
+              photoRefHandle = null;
+              render();
+            },
+          });
+        }
+      } else {
+        ftePhotoSlot.remove();
+      }
+    }
 
     // Mount live 2D / 3D renderer
     disposeRenderers();
@@ -1111,10 +1215,50 @@ export function openFullTableEditorModal(options: {
 
     // Topbar events
     root.querySelector('#fte-close')?.addEventListener('click', close);
+    root.querySelector('#fte-photo-btn')?.addEventListener('click', () => openPhotoImport());
+    root.querySelector('#fte-notice-close')?.addEventListener('click', () => {
+      fteNotice = '';
+      render();
+    });
+    bindMcrValidationBarEvents(root, 'fte', {
+      onToggleExpand: () => {
+        valBarExpanded = !valBarExpanded;
+        render();
+      },
+      onAutoFix: () => {
+        pushHistory();
+        const res = autoFixMcrScenario(state);
+        if (res.changed) {
+          fteNotice = `자동 보정 완료: ${res.summary.slice(0, 3).join(', ') || '국면 정합성 정리'}`;
+          render();
+        }
+      },
+      onFocusIssue: (zone: McrValidationFocusZone, seat: number | undefined) => {
+        dockTab = 'place';
+        activePopover = null;
+        if (zone === 'river') {
+          editSeatIdx = seat ?? state.viewerSeat;
+          addMode = 'river';
+        } else if (zone === 'meld') {
+          editSeatIdx = seat ?? state.viewerSeat;
+          addMode = 'pon';
+        } else if (zone === 'flower') {
+          editSeatIdx = seat ?? state.viewerSeat;
+          addMode = 'flower';
+        } else if (zone === 'hand') {
+          editSeatIdx = state.viewerSeat;
+          addMode = 'hand';
+        } else {
+          activePopover = { kind: 'round' };
+        }
+        render();
+      },
+    });
     root.querySelector('#fte-to-flat')?.addEventListener('click', () => {
       const cur = cloneState(state);
+      const curRef = photoRef;
       close();
-      options.onSwitchToFlat?.(cur);
+      options.onSwitchToFlat?.(cur, curRef);
     });
     root.querySelector('#fte-round-pill')?.addEventListener('click', () => {
       activePopover = activePopover?.kind === 'round' ? null : { kind: 'round' };

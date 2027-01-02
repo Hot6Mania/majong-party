@@ -18,7 +18,13 @@ const ALLOWED_FILES = new Set([
   'mars_transformer_bc.fp16.onnx',
   'mars_transformer_ppo.fp16.onnx',
   'dealin_pc_v2.fp16.onnx',
+  'mahjong-yolo26n.onnx',
 ]);
+
+const EXTERNAL_MODEL_URLS: Record<string, string> = {
+  'mahjong-yolo26n.onnx':
+    'https://raw.githubusercontent.com/nikmomo/Mahjong-YOLO/main/models/nano/mahjong-yolo26n.onnx',
+};
 
 const RELEASE_BASE = 'https://github.com/Hot6Mania/majong-party/releases/download/models-v1';
 const ALLOWED_HOSTS = new Set([
@@ -26,16 +32,19 @@ const ALLOWED_HOSTS = new Set([
   'release-assets.githubusercontent.com',
   'objects.githubusercontent.com',
   'github-releases.githubusercontent.com',
+  'raw.githubusercontent.com',
 ]);
 
 export async function onRequestGet(context: { request: Request }): Promise<Response> {
   const url = new URL(context.request.url);
-  const file = (url.searchParams.get('file') || '').trim();
+  const rawFile = (url.searchParams.get('file') || '').trim();
+  const rawId = (url.searchParams.get('id') || '').trim();
+  const file = rawFile || (rawId === 'vision-yolo26n' ? 'mahjong-yolo26n.onnx' : '');
   if (!ALLOWED_FILES.has(file)) {
     return Response.json({ ok: false, error: 'Unsupported model asset' }, { status: 400 });
   }
 
-  let next = new URL(`${RELEASE_BASE}/${encodeURIComponent(file)}`);
+  let next = new URL(EXTERNAL_MODEL_URLS[file] ?? `${RELEASE_BASE}/${encodeURIComponent(file)}`);
   for (let hop = 0; hop <= 5; hop++) {
     if (next.protocol !== 'https:' || !ALLOWED_HOSTS.has(next.hostname)) {
       return Response.json({ ok: false, error: 'Blocked redirect host' }, { status: 502 });
@@ -49,6 +58,7 @@ export async function onRequestGet(context: { request: Request }): Promise<Respo
       headers.set('Content-Type', 'application/octet-stream');
       headers.set('Cache-Control', 'public, max-age=604800');
       headers.set('X-Content-Type-Options', 'nosniff');
+      headers.set('Access-Control-Allow-Origin', '*');
       const cl = res.headers.get('content-length');
       if (cl) headers.set('Content-Length', cl);
       return new Response(res.body, { status: 200, headers });

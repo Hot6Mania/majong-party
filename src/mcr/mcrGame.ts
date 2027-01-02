@@ -79,6 +79,8 @@ export interface RiverTile {
   tile: number;
   tsumogiri: boolean;
   claimed?: boolean;
+  /** True when imported from photo recognition with uncertain/unknown opponent discard */
+  unknown?: boolean;
 }
 
 export interface FlowerStep {
