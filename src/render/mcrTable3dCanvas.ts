@@ -258,14 +258,11 @@ function createCamera(width: number, height: number): Camera {
   let fovDeg = baseFov;
 
   if (aspect < 1.15) {
-    // Keep horizontal coverage >= ~1.14 * tan(baseFov/2) so left/right & top hands stay fully inside the frame
-    const wantHalfTanH = Math.tan((baseFov * Math.PI) / 360) * 1.14;
-    const reqHalfTanV = wantHalfTanH / Math.max(0.46, aspect);
-    const computedFov = (Math.atan(reqHalfTanV) * 360) / Math.PI;
-    fovDeg = Math.min(70, Math.max(baseFov, computedFov));
-    targetY = 26;
-    eyeY = 472;
-    eyeZ = 760;
+    // Keep clean ~44° vertical FOV without wide-angle fisheye shrink so portrait 3D tabletop fills width edge-to-edge!
+    fovDeg = 44;
+    targetY = 16;
+    eyeY = 448;
+    eyeZ = 735;
   }
 
   return {
@@ -306,11 +303,9 @@ function computeCameraBasis(cam: Camera): CameraBasis {
 
   const aspect = cam.width / Math.max(1, cam.height);
   const baseScale =
-    aspect < 0.85
-      ? cam.width * 0.88
-      : aspect < 1.05
-        ? cam.width * 0.94
-        : Math.min(cam.height * 1.18, cam.width * 0.86);
+    aspect < 1.05
+      ? Math.min(cam.width * 1.06, cam.height * 1.24)
+      : Math.min(cam.height * 1.18, cam.width * 0.86);
   const focal = (baseScale * 0.5) / Math.tan((cam.fovDeg * Math.PI) / 360);
 
   return {
@@ -328,7 +323,7 @@ function computeCameraBasis(cam: Camera): CameraBasis {
     fz,
     focal,
     cx: cam.width * 0.5,
-    cy: cam.height * (aspect < 0.85 ? 0.38 : 0.43),
+    cy: cam.height * (aspect < 0.85 ? 0.46 : aspect < 1.05 ? 0.47 : 0.43),
   };
 }
 

@@ -53,6 +53,7 @@ import { openFeedbackModal } from './feedbackModal.ts';
 import { type LiveAiCoachMode, type LobbyMatchPrefs, saveLobbyPrefs } from './lobbyView.ts';
 import {
   enterImmersiveTableModeOnMobile,
+  exitFullscreenSafe,
   isFullscreenActive,
   isMobileOrientationControlDevice,
   isOnlineForcedLandscapeActive,
@@ -179,6 +180,10 @@ export class McrTableViewController {
   private showThemePopover = false;
   private immersiveMode = false;
   private mobileOrientationPref: 'landscape' | 'portrait' = 'landscape';
+  private portraitPanelOpen = true;
+  private landscapePanelOpen = false;
+  private lastViewportBucket: 'mobile_portrait' | 'mobile_landscape' | 'desktop' = 'desktop';
+  private orientResizeHandler: () => void;
   private rightPanelTab: 'ai' | 'settings' = 'ai';
   private audioMixerOpen = false;
   private dockExpanded = false;
@@ -321,6 +326,18 @@ export class McrTableViewController {
       }
     };
     window.addEventListener('keydown', this.keyHandler);
+    this.lastViewportBucket = this.getViewportOrientationBucket();
+    this.orientResizeHandler = () => {
+      const nextBucket = this.getViewportOrientationBucket();
+      if (nextBucket !== this.lastViewportBucket) {
+        this.lastViewportBucket = nextBucket;
+        if (nextBucket === 'mobile_portrait') {
+          this.immersiveMode = false;
+        }
+        this.render();
+      }
+    };
+    window.addEventListener('resize', this.orientResizeHandler);
 
     this.unsub = this.session.subscribe((snap) => this.onSnapshot(snap));
 
@@ -1904,9 +1921,26 @@ export class McrTableViewController {
     return `<div class="mcr-action-dock">${chiPickerHtml}<div class="mcr-action-row">${btns.join('')}</div></div>`;
   }
 
+  private getViewportOrientationBucket(): 'mobile_portrait' | 'mobile_landscape' | 'desktop' {
+    if (typeof window === 'undefined') return 'desktop';
+    if (isOnlineForcedLandscapeActive()) return 'mobile_landscape';
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (w <= 760 && h > w) return 'mobile_portrait';
+    if (h <= 560 && w >= h) return 'mobile_landscape';
+    return 'desktop';
+  }
+
+  private isPanelOpenForCurrentViewport(): boolean {
+    const bucket = this.getViewportOrientationBucket();
+    if (bucket === 'mobile_portrait') return this.portraitPanelOpen;
+    if (bucket === 'mobile_landscape') return this.landscapePanelOpen;
+    return this.lobbyPrefs.tableUiLayout === 'sidebar';
+  }
+
   private renderCoachBarHtml(snap: McrTableSnapshot): string {
-    // In sidebar UI mode, AI candidates live cleanly in the right-side panel instead of overlapping the stage!
-    if (this.lobbyPrefs.tableUiLayout === 'sidebar') return '';
+    // In sidebar UI mode, AI candidates live cleanly in the right-side/bottom panel instead of overlapping the stage!
+    if (this.isPanelOpenForCurrentViewport()) return '';
     if (this.lobbyPrefs.aiCoachMode !== 'always') return '';
     if (!snap.coachHints || snap.coachHints.length === 0) {
       return `<div class="mcr-coach-bar"><span class="coach-tag">AI 추천</span> <span class="coach-sub">국면을 읽고 있어요...</span></div>`;
@@ -2440,7 +2474,7 @@ export class McrTableViewController {
 
   /** paipu-review Style Right Side Panel: Live AI Candidates (local) OR Online Match Console (remote_ws) */
   private renderRightPanelHtml(snap: McrTableSnapshot): string {
-    if (this.lobbyPrefs.tableUiLayout !== 'sidebar') return '';
+    if (!this.isPanelOpenForCurrentViewport()) return '';
     const isOnline = snap.sessionKind === 'remote_ws';
     const isAiTab = this.rightPanelTab === 'ai';
 
@@ -3098,7 +3132,7 @@ export class McrTableViewController {
           .join('')
       : '';
 
-    const isSidebarUi = this.lobbyPrefs.tableUiLayout === 'sidebar';
+    const isSidebarUi = this.isPanelOpenForCurrentViewport();
     const themePopoverHtml =
       !isSidebarUi && this.showThemePopover
         ? `<div class="mcr-theme-pop" id="mcr-theme-pop">${this.renderSettingsBodyHtml()}</div>`
@@ -3613,21 +3647,36 @@ export class McrTableViewController {
 
     this.container.querySelector('#tb-orient')?.addEventListener('click', () => {
       this.mobileOrientationPref = this.mobileOrientationPref === 'landscape' ? 'portrait' : 'landscape';
-      setPreferredScreenOrientation(this.mobileOrientationPref, { fromUserGesture: true });
+      if (this.mobileOrientationPref === 'portrait') {
+        this.immersiveMode = false;
+        void exitFullscreenSafe();
+        setPreferredScreenOrientation('portrait');
+      } else {
+        setPreferredScreenOrientation('landscape', { fromUserGesture: true });
+        enterImmersiveTableModeOnMobile();
+      }
       this.onMobileOrientationChange?.(this.mobileOrientationPref);
+      this.lastViewportBucket = this.getViewportOrientationBucket();
       this.render();
     });
 
     this.container.querySelector('#tb-layout-btn')?.addEventListener('click', () => {
-      this.lobbyPrefs.tableUiLayout = this.lobbyPrefs.tableUiLayout === 'sidebar' ? 'overlay' : 'sidebar';
-      this.lobbyPrefs.tableUiLayoutExplicit = true;
+      const bucket = this.getViewportOrientationBucket();
+      if (bucket === 'mobile_portrait') {
+        this.portraitPanelOpen = !this.portraitPanelOpen;
+      } else if (bucket === 'mobile_landscape') {
+        this.landscapePanelOpen = !this.landscapePanelOpen;
+      } else {
+        this.lobbyPrefs.tableUiLayout = this.lobbyPrefs.tableUiLayout === 'sidebar' ? 'overlay' : 'sidebar';
+        this.lobbyPrefs.tableUiLayoutExplicit = true;
+        saveLobbyPrefs(this.lobbyPrefs);
+      }
       this.showThemePopover = false;
-      saveLobbyPrefs(this.lobbyPrefs);
       this.render();
     });
 
     this.container.querySelector('#tb-theme-btn')?.addEventListener('click', () => {
-      if (this.lobbyPrefs.tableUiLayout === 'sidebar') {
+      if (this.isPanelOpenForCurrentViewport()) {
         this.rightPanelTab = this.rightPanelTab === 'settings' ? 'ai' : 'settings';
       } else {
         this.showThemePopover = !this.showThemePopover;
@@ -4808,6 +4857,7 @@ export class McrTableViewController {
     this.cleanupActiveStampDrag?.();
     this.cleanupStampScrollDrag?.();
     window.removeEventListener('keydown', this.keyHandler);
+    window.removeEventListener('resize', this.orientResizeHandler);
     playAudio.stopYakuSequence();
     if (this.onlineTimerTick) clearInterval(this.onlineTimerTick);
     if (this.activeStampTimer) clearTimeout(this.activeStampTimer);
