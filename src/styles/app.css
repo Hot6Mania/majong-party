@@ -191,6 +191,40 @@ select {
   opacity: 1;
 }
 
+.mp-nav-btn.is-online-cta {
+  color: #e0f2fe;
+  font-weight: 800;
+  background: linear-gradient(135deg, rgba(18, 138, 250, 0.34), rgba(18, 184, 157, 0.3));
+  border-color: rgba(56, 189, 248, 0.6);
+}
+
+.mp-nav-btn.is-online-cta .mp-nav-ico {
+  color: #38bdf8;
+  opacity: 1;
+}
+
+.mp-nav-btn.is-online-cta:hover {
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(18, 138, 250, 0.52), rgba(18, 184, 157, 0.44));
+  border-color: #38bdf8;
+}
+
+:root[data-theme='light'] .mp-nav-btn.is-online-cta {
+  color: #ffffff;
+  background: linear-gradient(135deg, #128afa 0%, #0ea5e9 58%, #12b89d 100%);
+  border-color: #0b63c5;
+  box-shadow: 0 2px 0 #0b63c5;
+}
+
+:root[data-theme='light'] .mp-nav-btn.is-online-cta .mp-nav-ico {
+  color: #ffffff;
+}
+
+:root[data-theme='light'] .mp-nav-btn.is-online-cta:hover {
+  color: #ffffff;
+  filter: brightness(1.06);
+}
+
 @media (max-width: 960px) {
   .mp-topbar-inner {
     flex-wrap: wrap;

@@ -546,11 +546,6 @@ export class MahjongPartyApp {
               </div>
             </div>
             <nav class="mp-nav" role="tablist">
-              <button class="mp-nav-btn ${this.activeTab === 'online' ? 'is-active' : ''}" data-tab="online" title="온라인 대전 (메인 로비)">
-                <span class="mp-nav-ico">${SVG_NAV_ONLINE}</span>
-                <span class="mp-nav-lbl-full">온라인 대전</span>
-                <span class="mp-nav-lbl-short">온라인</span>
-              </button>
               <button class="mp-nav-btn ${this.activeTab === 'play' ? 'is-active' : ''}" data-tab="play" title="AI 대국">
                 <span class="mp-nav-ico">${SVG_NAV_PLAY}</span>
                 <span class="mp-nav-lbl-full">AI 대국</span>
@@ -580,6 +575,11 @@ export class MahjongPartyApp {
                 <span class="mp-nav-ico">${SVG_NAV_SETTINGS}</span>
                 <span class="mp-nav-lbl-full">설정</span>
                 <span class="mp-nav-lbl-short">설정</span>
+              </button>
+              <button class="mp-nav-btn is-online-cta ${this.activeTab === 'online' ? 'is-active' : ''}" data-tab="online" title="온라인 대전 (메인 로비)">
+                <span class="mp-nav-ico">${SVG_NAV_ONLINE}</span>
+                <span class="mp-nav-lbl-full">온라인 대전</span>
+                <span class="mp-nav-lbl-short">온라인</span>
               </button>
             </nav>
             <div class="mp-topbar-right">
