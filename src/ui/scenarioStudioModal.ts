@@ -455,11 +455,11 @@ export async function listInstalledNeuralModels(): Promise<NeuralModelOption[]> 
       });
     }
   }
-  // Prefer Mars-PPO, KDens-S0, KDens3 first for crisp display order
+  // Prefer 100k Top-5 order for crisp display
   const order = [
     DEFAULT_COACH_MODEL_ID,
     'kdens3-master',
-    'hzl-rlv6-m250',
+    'kd10-s8',
     'kdens3-fold',
     'arthals-resnet20',
     'kdens-s0',

@@ -3534,7 +3534,7 @@ export class McrTableViewController {
     for (const id of [
       DEFAULT_COACH_MODEL_ID,
       'kdens3-master',
-      'hzl-rlv6-m250',
+      'kd10-s8',
       'kdens3-fold',
       'arthals-resnet20',
       'kdens-s0',

@@ -833,11 +833,11 @@ export async function renderArenaView(
       {
         id: 'hzl-rlv6-m250',
         badge: isFinalsMode
-          ? '10만국 종합 1위 · 1:3 전승'
-          : `Elo ${Math.round(hzl.s?.elo ?? 0)} · 1:3 ${fmtSigned(hzl.h2h, 2)}`,
+          ? '기본 추천 코치 · 10만국 1위 · 1:3 전승'
+          : `기본 추천 코치 · Elo ${Math.round(hzl.s?.elo ?? 0)} · 1:3 ${fmtSigned(hzl.h2h, 2)}`,
         headline: 'HZL-RLV6 — SE-FiLM ResNet + 공간 어텐션 RL 모델',
-        summary: `일장전 ${(hzl.s?.fullMatchAvgMp.mean ?? 0).toFixed(2)} MP, 화료율 ${((hzl.p?.winRate ?? 0) * 100).toFixed(1)}%, 1:3 평균 ${fmtSigned(hzl.h2h, 2)}점을 기록한 최상위 공격·돌파형 모델입니다.`,
-        tradeoff: `93.4 MB 대형 모델이며 수당 약 ${(hzl.p?.avgInferMs ?? 35).toFixed(0)}ms가 걸려 PC 환경에서 가장 쾌적합니다.`,
+        summary: `일장전 ${(hzl.s?.fullMatchAvgMp.mean ?? 0).toFixed(2)} MP, 화료율 ${((hzl.p?.winRate ?? 0) * 100).toFixed(1)}%, 1:3 평균 ${fmtSigned(hzl.h2h, 2)}점을 기록한 종합 1위 모델로 기본 추천 코치로 지정되어 있습니다.`,
+        tradeoff: `93.4 MB 대형 모델이며 수당 약 ${(hzl.p?.avgInferMs ?? 35).toFixed(0)}ms가 걸립니다. 빠른 응답이 필요하면 KD10을 함께 활용하세요.`,
       },
       {
         id: 'kdens3-master',
@@ -848,10 +848,10 @@ export async function renderArenaView(
       },
       {
         id: 'kd10-s8',
-        badge: `기본 코치 · ${(kd10.p?.avgInferMs ?? 12.6).toFixed(1)}ms 고속`,
+        badge: `고속 코치 · ${(kd10.p?.avgInferMs ?? 12.6).toFixed(1)}ms 최속`,
         headline: 'KD10 — 10교사 압축 증류 단일 모델',
         summary: `국당 ${fmtSigned(kd10.s?.netPtsPerRound.mean ?? 0, 2)}점, 일장전 ${(kd10.s?.fullMatchAvgMp.mean ?? 0).toFixed(2)} MP를 28.7 MB 단일 모델로 ${(kd10.p?.avgInferMs ?? 0).toFixed(1)}ms에 처리합니다.`,
-        tradeoff: '속도와 기력 균형이 좋아 실시간 코칭, 기본 복기, 모바일 대국에 가장 적합합니다.',
+        tradeoff: '최상급 기력과 28.7 MB 경량·고속 추론을 겸비해 모바일 실시간 코칭과 빠른 일괄 복기에 가장 적합합니다.',
       },
       {
         id: 'kdens3-fold',
@@ -910,7 +910,7 @@ export async function renderArenaView(
       },
       {
         q: '용도별로 어떤 모델을 고르는 게 좋나요?',
-        a: '실시간 코칭과 빠른 복기는 KD10, 안정적인 교차 복기는 KD10과 KDens3 조합, 최강 스파링은 KDens3 · KD10 · HZL-RLV6 조합을 기본 추천합니다. 후반 하차 수비는 KDens-Fold, 기대 점수와 8점 달성률 보조 지표는 Mars-BC를 함께 활용하세요.',
+        a: '기본 실시간 코칭과 정밀 복기는 10만국 1위 HZL-RLV6, 안정적인 교차 복기는 HZL-RLV6와 KDens3 조합, 모바일이나 빠른 일괄 복기는 12.6ms 경량 모델 KD10을 추천합니다. 최강 스파링은 HZL-RLV6 · KDens3 · KD10 조합, 후반 하차 수비는 KDens-Fold, 기대 점수와 8점 달성률 보조 지표는 Mars-BC를 함께 활용하세요.',
       },
       {
         q: '데이터의 통계적 정밀도와 한계는 어떻게 되나요?',

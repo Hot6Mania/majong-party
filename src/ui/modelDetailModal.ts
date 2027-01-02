@@ -65,13 +65,14 @@ export function openModelDetailModal(
     const isNeural = entry.engine !== 'heuristic' && entry.engine !== 'botzone_bridge';
 
     const bm = entry.benchmarkStats;
+    const isTop5Finals = entry.tier === '최상급';
     const benchmarkHtml = bm
       ? `
       <div class="mdm-section mdm-bench-card">
         <div class="mdm-sec-head">
-          <h4>10만국 정밀 평가 · 복식 리그 실측 성적표</h4>
+          <h4>${isTop5Finals ? '상위 5종 10만국 정밀 평가 실측 성적표' : '전체 9종 통합 평가 실측 성적표'}</h4>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-            <span class="mdm-chip is-accent">9종 중 #${bm.rank} · 16국 일장전 ${bm.avgMp.toFixed(2)} MP</span>
+            <span class="mdm-chip is-accent">${isTop5Finals ? `상위 5종 10만국 #${bm.rank}` : `9종 통합 #${bm.rank}`} · 일장전 ${bm.avgMp.toFixed(2)} MP</span>
             <button type="button" class="mp-btn mp-btn-xs" id="mdm-open-full-bench">전체 실측표 · 상성 보기 ↗</button>
           </div>
         </div>

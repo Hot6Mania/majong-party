@@ -162,7 +162,7 @@ export function computeRankedRatingChanges(input: RatingComputationInput): Onlin
   const aiMult = AI_FILL_MULTIPLIER[humanCount] ?? 0;
 
   // Effective rating used for AI seats:
-  //  - When `aiModelId` matches a calibrated AI model, use its 9,240-round benchmark rating
+  //  - When `aiModelId` matches a calibrated AI model, use its 100,160-round benchmark rating
   //    bounded within ±300R of `avgHumanRating` so beating 최상급 AI rewards more and losing to
   //    lower-tier AI costs more without causing extreme outlier swings.
   //  - Falls back to `avgHumanRating` when `aiModelId` is omitted/unknown.

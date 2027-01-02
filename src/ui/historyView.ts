@@ -129,7 +129,7 @@ export async function renderHistoryView(
               <span>패보 일괄 AI 복기를 실행하려면 먼저 딥러닝 모델을 내려받아 주세요.</span>
             </div>
             <button type="button" class="mp-btn mp-btn-sm mp-btn-primary" id="hist-dl-starter" ${downloadingStarter ? 'disabled' : ''}>
-              ${downloadingStarter ? 'KD10 내려받는 중…' : '⬇ 기본 추천 코치 KD10 · 28.7 MB 받기'}
+              ${downloadingStarter ? 'HZL-RLV6 내려받는 중…' : '⬇ 기본 추천 코치 HZL-RLV6 · 93.4 MB 받기'}
             </button>
           </div>
         `

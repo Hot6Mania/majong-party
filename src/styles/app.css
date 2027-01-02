@@ -15536,7 +15536,7 @@ html[data-theme='light'] .mdm-caveat strong {
   }
 }
 
-/* Empirical 9,240-round Benchmark Card inside AI Model Detail Modal */
+/* Empirical 100k/9-Model Benchmark Card inside AI Model Detail Modal */
 .mdm-bench-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

@@ -148,7 +148,7 @@ export async function renderModelsView(
   const customModels = vaultFiles.filter((v) => v.customModelId);
   const bridgeUrl = getBotzoneBridgeUrl();
 
-  const starterStatus = statuses.find((s) => s.entry.id === 'kd10-s8');
+  const starterStatus = statuses.find((s) => s.entry.id === 'hzl-rlv6-m250');
   const missingDownloadable = statuses.filter(
     (s) =>
       !s.ready &&
@@ -186,7 +186,7 @@ export async function renderModelsView(
           ${
             readyNeuralCount === 0
               ? `<strong>먼저 딥러닝 AI 모델을 다운로드해 주세요</strong>
-                 <p>실전 대국과 실시간 코칭, 패보 복기에는 딥러닝 모델이 필요합니다. 기본 추천 코치 <b>KD10 · 28.7 MB</b>부터 내려받아 시작해 보세요.</p>`
+                 <p>실전 대국과 실시간 코칭, 패보 복기에는 딥러닝 모델이 필요합니다. 10만국 1위 기본 추천 코치 <b>HZL-RLV6 · 93.4 MB</b>부터 내려받아 시작해 보세요.</p>`
               : `<strong>딥러닝 AI ${readyNeuralCount}종이 준비돼 있습니다</strong>
                  <p>로비에서 원하는 AI 묶음을 골라 대국하고, 실시간 코칭과 패보 복기에도 바로 쓸 수 있습니다. 초급·중급 규칙 봇은 연습 대국 전용입니다.</p>`
           }
@@ -200,7 +200,7 @@ export async function renderModelsView(
           }
           ${
             needsStarterDownload && missingDownloadable.length !== 1
-              ? `<button class="mp-btn" id="gb-quick-dl" data-id="kd10-s8">추천 코치 KD10만 받기 · 28.7 MB</button>`
+              ? `<button class="mp-btn" id="gb-quick-dl" data-id="hzl-rlv6-m250">추천 코치 HZL-RLV6만 받기 · 93.4 MB</button>`
               : ''
           }
           <button class="mp-btn" id="gb-copy-cli">설치 명령어 복사</button>

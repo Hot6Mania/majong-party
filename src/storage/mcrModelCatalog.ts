@@ -201,6 +201,56 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     accentColor: '#f97316',
   },
   {
+    id: 'hzl-rlv6-m250',
+    name: 'HZL RLV6 m250',
+    shortName: 'HZL-RLV6',
+    engine: 'hzl96',
+    tier: '최상급',
+    styleTag: '기본 추천 코치 · 10만국 1위 · 1:3 상성 전승',
+    sizeLabel: '93.4 MB',
+    sizeBytes: 93_440_000,
+    friendlyDesc: 'SE-FiLM ResNet과 공간 어텐션을 결합한 대형 강화학습 AI입니다. 상위 5종 10만국 정밀 평가에서 일장전 1.80 MP, 국당 +0.19점, 화료율 24.9%, 1:3 상성 4종 전승으로 종합 1위를 기록해 기본 추천 코치로 지정되었습니다.',
+    techSpec: 'SE-FiLM ResNet20 256ch + 2L 8H Attention + RL · 10만국 1.80 MP 1위 · 1v3 +0.48 · 35.0ms',
+    benchmarkStats: {
+      rank: 1,
+      avgMp: 1.8,
+      elo: 1494,
+      firstRatePct: 26,
+      winRatePct: 24.9,
+      dealInRatePct: 17.8,
+      meldRatePct: 64.2,
+      avgPureFan: 13.1,
+      h2h1v3AvgPts: 0.48,
+    },
+    detailedGuide: {
+      strengths: [
+        '상위 5종 100,160국 정밀 평가 종합 1위 1.80 MP · 1위율 26.5% · 국당 +0.19점 1위',
+        '10만국 1:3 상성 평균 +0.48점 1위로 나머지 4종 전원 상대 순수 우위 기록',
+        '9종 10,656국 통합 평가에서도 Elo 1537 · 1:3 +3.53점 · 화료율 26.3% 1위',
+      ],
+      playstyle: '64.2%의 적극적인 후로와 빠른 진행으로 화료율을 끌어올리며, 1:3 구도와 4인 혼합 탁 모두에서 돌파력이 뛰어납니다.',
+      architecture: '96×4×9 보드맵과 196차원 벡터를 20블록 SE-FiLM ResNet, 2층 8헤드 공간 어텐션, 강화학습 어댑터로 처리합니다.',
+      bestFor: '기본 실시간 AI 코칭, 정밀 패보 복기, 최강 스파링 대국',
+      caveats: '93.4 MB 대형 모델이며 수당 약 35ms가 필요합니다. 저사양 모바일에서 빠른 응답이 필요하면 28.7 MB 경량 고속 모델 KD10을 함께 활용할 수 있습니다.',
+      sourceUrl: 'https://github.com/hzl-banana/Chinese-Standard-Mahjong',
+      deepSpecs: [
+        { label: '원본 체크포인트', value: 'RLV6_AUX_ORIG_SCOREFIX_m250' },
+        { label: '이중 입력', value: 'obs [1, 96, 4, 9] + vec [1, 196] + mask [1, 235]' },
+        { label: '신경망 백본', value: '20× SE-FiLM ResNet 256ch + 2× 8-Head Spatial Attention' },
+        { label: '실측 성적', value: '10만국 1위 1.80 MP · 1v3 +0.48 전승 · 9종 Elo 1537' },
+      ],
+      repoNotes: [
+        'Botzone 최상위권에 오른 SLV3+RLV6 제출 모델 m250을 FP16 ONNX로 변환해 원작 C++ 추론기와 수치 오차 3e-6 이내로 검증했습니다.',
+      ],
+    },
+    description: 'SE-FiLM ResNet과 공간 어텐션을 결합한 대형 강화학습 AI입니다. 상위 5종 10만국 정밀 평가에서 일장전 1.80 MP, 국당 +0.19점, 화료율 24.9%, 1:3 상성 4종 전승으로 종합 1위를 기록해 기본 추천 코치로 지정되었습니다.',
+    sourceRepo: 'hzl-banana/Chinese-Standard-Mahjong',
+    license: 'Open Source',
+    localFiles: ['hzl_rlv6_m250.fp16.onnx'],
+    remoteUrls: ['/api/model-proxy?file=hzl_rlv6_m250.fp16.onnx'],
+    accentColor: '#e11d48',
+  },
+  {
     id: 'kdens3-master',
     name: 'KDens3 앙상블',
     shortName: 'KDens3',
@@ -230,8 +280,8 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
       ],
       playstyle: '기복이 적고 순위 방어력이 높습니다. 무리한 승부보다 안정적인 득점과 4위 회피에 강합니다.',
       architecture: '38×4×9 보드 특징맵을 입력받는 128채널 40블록 Fused ResNet 3개의 소프트맥스 확률 평균 앙상블입니다.',
-      bestFor: '최상급 스파링 대국, 중요한 대국의 정밀 교차 복기 기준선',
-      caveats: '3개 모델을 함께 추론하므로 용량 79.5 MB, 수당 약 33ms가 필요합니다. 빠른 코칭에는 KD10이 더 쾌적합니다.',
+      bestFor: '최상급 스파링 대국, HZL-RLV6와의 정밀 교차 복기 기준선',
+      caveats: '3개 모델을 함께 추론하므로 용량 79.5 MB, 수당 약 33ms가 필요합니다. 가벼운 빠른 복기에는 KD10이 더 쾌적합니다.',
       sourceUrl: 'https://huggingface.co/Dannibal/ijcai-mahjong-ckpts-2026',
       deepSpecs: [
         { label: '원본 체크포인트', value: 'champion/kdens_s0, s1, s2 FP16' },
@@ -261,10 +311,10 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
     shortName: 'KD10',
     engine: 'resfused38',
     tier: '최상급',
-    styleTag: '기본 추천 코치 · 10만국 3위 · 12.6ms 최속',
+    styleTag: '10만국 3위 · 12.6ms 최속 · 고속 코치',
     sizeLabel: '28.7 MB',
     sizeBytes: 28_730_000,
-    friendlyDesc: '10개 교사 모델의 기풍을 28.7 MB 단일 신경망으로 압축한 고속 최상급 AI입니다. 상위 5종 10만국 정밀 평가 3위이자 최속 12.6ms 추론 속도로 실시간 코칭과 기본 복기에 가장 적합합니다.',
+    friendlyDesc: '10개 교사 모델의 기풍을 28.7 MB 단일 신경망으로 압축한 고속 최상급 AI입니다. 상위 5종 10만국 정밀 평가 3위이자 최속 12.6ms 추론 속도로 모바일 코칭과 빠른 일괄 복기에 적합합니다.',
     techSpec: '10-Teacher 증류 128×40 Fused ResNet · 10만국 1.75 MP 3위 · 국당 +0.05점 · 12.6ms',
     benchmarkStats: {
       rank: 3,
@@ -285,7 +335,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
       ],
       playstyle: '속도, 용량, 기력의 균형이 가장 뛰어납니다. 불필요한 손실 없이 원점수 기대값을 높이는 직관적인 수순을 둡니다.',
       architecture: '10개 교사 앙상블 정책을 지식 증류로 학습한 128채널 40블록 Fused ResNet입니다.',
-      bestFor: '기본 실시간 AI 코칭, 빠른 패보 일괄 복기, 모바일 최상급 대국',
+      bestFor: '모바일 실시간 AI 코칭, 빠른 패보 일괄 복기, 경량 최상급 대국',
       sourceUrl: 'https://huggingface.co/Dannibal/ijcai-mahjong-ckpts-2026',
       deepSpecs: [
         { label: '원본 체크포인트', value: 'ckpt/kd10/kd10_s8.pkl' },
@@ -297,62 +347,12 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
         '10개 증강 교사 모델의 정책 분포를 단일 학생 모델로 압축해 앙상블급 기력을 단일 속도로 구현했습니다.',
       ],
     },
-    description: '10개 교사 모델의 기풍을 28.7 MB 단일 신경망으로 압축한 고속 최상급 AI입니다. 상위 5종 10만국 정밀 평가 3위이자 최속 12.6ms 추론 속도로 실시간 코칭과 기본 복기에 가장 적합합니다.',
+    description: '10개 교사 모델의 기풍을 28.7 MB 단일 신경망으로 압축한 고속 최상급 AI입니다. 상위 5종 10만국 정밀 평가 3위이자 최속 12.6ms 추론 속도로 모바일 코칭과 빠른 일괄 복기에 적합합니다.',
     sourceRepo: 'Dannibal/ijcai-mahjong-ckpts-2026',
     license: 'MIT',
     localFiles: ['kd10_s8.fp16.onnx'],
     remoteUrls: ['/api/model-proxy?file=kd10_s8.fp16.onnx'],
     accentColor: '#d97706',
-  },
-  {
-    id: 'hzl-rlv6-m250',
-    name: 'HZL RLV6 m250',
-    shortName: 'HZL-RLV6',
-    engine: 'hzl96',
-    tier: '최상급',
-    styleTag: '10만국 종합 1위 · 1:3 상성 전승 · 최고 화료율',
-    sizeLabel: '93.4 MB',
-    sizeBytes: 93_440_000,
-    friendlyDesc: 'SE-FiLM ResNet과 공간 어텐션을 결합한 대형 강화학습 AI입니다. 상위 5종 10만국 정밀 평가에서 일장전 1.80 MP, 국당 +0.19점, 화료율 24.9%, 1:3 상성 4종 전승으로 종합 1위를 기록했습니다.',
-    techSpec: 'SE-FiLM ResNet20 256ch + 2L 8H Attention + RL · 10만국 1.80 MP 1위 · 1v3 +0.48 · 35.0ms',
-    benchmarkStats: {
-      rank: 1,
-      avgMp: 1.8,
-      elo: 1494,
-      firstRatePct: 26,
-      winRatePct: 24.9,
-      dealInRatePct: 17.8,
-      meldRatePct: 64.2,
-      avgPureFan: 13.1,
-      h2h1v3AvgPts: 0.48,
-    },
-    detailedGuide: {
-      strengths: [
-        '상위 5종 100,160국 정밀 평가 종합 1위 1.80 MP · 1위율 26.5% · 국당 +0.19점 1위',
-        '10만국 1:3 상성 평균 +0.48점 1위로 나머지 4종 전원 상대 순수 우위 기록',
-        '9종 10,656국 통합 평가에서도 Elo 1537 · 1:3 +3.53점 · 화료율 26.3% 1위',
-      ],
-      playstyle: '64.2%의 적극적인 후로와 빠른 진행으로 화료율을 끌어올리며, 1:3 구도와 4인 혼합 탁 모두에서 돌파력이 뛰어납니다.',
-      architecture: '96×4×9 보드맵과 196차원 벡터를 20블록 SE-FiLM ResNet, 2층 8헤드 공간 어텐션, 강화학습 어댑터로 처리합니다.',
-      bestFor: '최강 스파링 대국, 서로 다른 아키텍처 간 정밀 교차 복기',
-      caveats: '93.4 MB 대형 모델이며 수당 약 35ms가 걸려 PC 환경에서 가장 쾌적합니다.',
-      sourceUrl: 'https://github.com/hzl-banana/Chinese-Standard-Mahjong',
-      deepSpecs: [
-        { label: '원본 체크포인트', value: 'RLV6_AUX_ORIG_SCOREFIX_m250' },
-        { label: '이중 입력', value: 'obs [1, 96, 4, 9] + vec [1, 196] + mask [1, 235]' },
-        { label: '신경망 백본', value: '20× SE-FiLM ResNet 256ch + 2× 8-Head Spatial Attention' },
-        { label: '실측 성적', value: '10만국 1위 1.80 MP · 1v3 +0.48 전승 · 9종 Elo 1537' },
-      ],
-      repoNotes: [
-        'Botzone 최상위권에 오른 SLV3+RLV6 제출 모델 m250을 FP16 ONNX로 변환해 원작 C++ 추론기와 수치 오차 3e-6 이내로 검증했습니다.',
-      ],
-    },
-    description: 'SE-FiLM ResNet과 공간 어텐션을 결합한 대형 강화학습 AI입니다. 상위 5종 10만국 정밀 평가에서 일장전 1.80 MP, 국당 +0.19점, 화료율 24.9%, 1:3 상성 4종 전승으로 종합 1위를 기록했습니다.',
-    sourceRepo: 'hzl-banana/Chinese-Standard-Mahjong',
-    license: 'Open Source',
-    localFiles: ['hzl_rlv6_m250.fp16.onnx'],
-    remoteUrls: ['/api/model-proxy?file=hzl_rlv6_m250.fp16.onnx'],
-    accentColor: '#e11d48',
   },
   {
     id: 'kdens3-fold',
@@ -587,7 +587,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
       playstyle: '무리한 변칙 없이 정석에 가까운 균형 잡힌 타패와 수비를 보여줍니다.',
       architecture: '좌우·문양 대칭 증강 기보로 행동복제 학습한 40블록 Fused ResNet입니다.',
       bestFor: '인간 정석 기준선 확인, 빠른 속도의 실전 스파링',
-      caveats: '가장 높은 기력이 필요할 때는 KDens3·KD10·HZL-RLV6를 함께 참고하세요.',
+      caveats: '가장 높은 기력이 필요할 때는 HZL-RLV6·KDens3·KD10을 함께 참고하세요.',
       sourceUrl: 'https://huggingface.co/Dannibal/ijcai-mahjong-ckpts-2026',
       deepSpecs: [
         { label: '원본 체크포인트', value: 'ckpt/aug/aug_128x40_s0.pkl' },
@@ -638,7 +638,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
       playstyle: '24점 이상 큰 역 비중이 높고 국면별 기대치와 위험도를 수치로 함께 보여줍니다.',
       architecture: '공개 이벤트 시퀀스를 토큰화해 Self-Attention으로 처리하는 7-헤드 Token Transformer V2입니다.',
       bestFor: '복기 중 국면 EV·8점 달성률 보조 지표 확인, 초경량 모델 설치',
-      caveats: '순수 대국 기력은 상위 8종 대비 한 단계 낮으므로 주력 코칭은 KD10·KDens3와 병행하는 구성을 권장합니다.',
+      caveats: '순수 대국 기력은 상위 8종 대비 한 단계 낮으므로 주력 코칭은 HZL-RLV6·KDens3·KD10과 병행하는 구성을 권장합니다.',
       sourceUrl: 'https://github.com/Mars-Dingdang/Botzone-Chinese-Standard-Mahjong',
       deepSpecs: [
         { label: '원본 체크포인트', value: 'artifacts/botzone_model_bc.pt' },
@@ -677,7 +677,7 @@ export const MCR_MODEL_CATALOG: readonly McrModelCatalogEntry[] = [
       playstyle: '화료율과 수비 정밀도가 최상급 AI보다 느슨해 기초 봇에서 딥러닝 AI로 넘어가는 단계에 알맞습니다.',
       architecture: '위험도 예측기 학습용으로 일반 유저 풀 분포를 모방한 40블록 Fused ResNet입니다.',
       bestFor: '기초 규칙 봇에서 고급·최상급 딥러닝 AI로 넘어가는 중간 연습',
-      caveats: '연습용 입문 신경망으로 최상위 9종 리그에서 제외되었습니다. 코칭과 복기에는 KD10·KDens3·HZL-RLV6를 사용하세요.',
+      caveats: '연습용 입문 신경망으로 최상위 9종 리그에서 제외되었습니다. 코칭과 복기에는 HZL-RLV6·KDens3·KD10을 사용하세요.',
       sourceUrl: 'https://huggingface.co/Dannibal/ijcai-mahjong-ckpts-2026',
       deepSpecs: [
         { label: '원본 체크포인트', value: 'ckpt/danger/fieldclone_strong.pkl' },
@@ -756,14 +756,14 @@ export function isCoachAndReviewAllowedModelId(modelId: string | null | undefine
   return isNeuralCatalogEntry(cat);
 }
 
-/** 기본 실시간 코칭·학습용 모델: 고속 14.3ms · 28.7 MB 최상급 KD10 */
-export const DEFAULT_COACH_MODEL_ID = 'kd10-s8';
+/** 기본 실시간 코칭·학습용 모델: 100,160국 정밀 평가 종합 1위 · 1:3 전승 HZL-RLV6 */
+export const DEFAULT_COACH_MODEL_ID = 'hzl-rlv6-m250';
 
-/** 기본 대국 상대 3인: 10,656국 최상위 3강 (KDens3 · KD10 · HZL-RLV6) */
+/** 기본 대국 상대 3인: 100,160국 정밀 평가 최상위 3강 (HZL-RLV6 · KDens3 · KD10) */
 export const DEFAULT_OPPONENT_MODEL_IDS: readonly [string, string, string] = [
+  'hzl-rlv6-m250',
   'kdens3-master',
   'kd10-s8',
-  'hzl-rlv6-m250',
 ];
 
 export interface ReviewModelBundle {
@@ -778,20 +778,20 @@ export const REVIEW_MODEL_BUNDLES: readonly ReviewModelBundle[] = [
   {
     id: 'recommended',
     label: '최강 2종',
-    desc: 'KD10 + KDens3 교차 복기',
-    modelIds: ['kd10-s8', 'kdens3-master'],
+    desc: 'HZL-RLV6 + KDens3 교차 복기',
+    modelIds: ['hzl-rlv6-m250', 'kdens3-master'],
   },
   {
     id: 'fast',
     label: '고속 KD10',
-    desc: '14ms 단일 최상급 빠른 복기',
+    desc: '12.6ms 단일 최상급 빠른 복기',
     modelIds: ['kd10-s8'],
   },
   {
     id: 'multi-arch',
     label: '4대 구조 비교',
-    desc: 'KD10 · HZL-RLV6 · Zashiki · Mars-BC',
-    modelIds: ['kd10-s8', 'hzl-rlv6-m250', 'arthals-resnet20', 'mars-transformer-bc'],
+    desc: 'HZL-RLV6 · KD10 · Zashiki · Mars-BC',
+    modelIds: ['hzl-rlv6-m250', 'kd10-s8', 'arthals-resnet20', 'mars-transformer-bc'],
   },
 ];
 
@@ -821,11 +821,11 @@ export function getModelAbbr(modelId: string, fallbackName?: string): string {
   return (alnum.slice(0, 3) || 'AI').toUpperCase();
 }
 
-const SELECTED_REVIEW_MODELS_KEY = 'mahjong_party_review_selected_models_v4';
+const SELECTED_REVIEW_MODELS_KEY = 'mahjong_party_review_selected_models_v5';
 
 /**
  * Loads the user's preferred subset of installed deep-learning models for AI review & comparison.
- * Defaults to KD10 + KDens3 (falling back smoothly to installed top models).
+ * Defaults to HZL-RLV6 + KDens3 (falling back smoothly to installed top models).
  */
 export function loadSelectedReviewModelIds(installedNeuralIds: readonly string[]): string[] {
   const avail = new Set(installedNeuralIds);
@@ -843,11 +843,13 @@ export function loadSelectedReviewModelIds(installedNeuralIds: readonly string[]
     // ignore
   }
   const priority = [
-    'kd10-s8',
-    'kdens3-master',
     'hzl-rlv6-m250',
+    'kdens3-master',
+    'kd10-s8',
+    'kdens3-fold',
     'arthals-resnet20',
     'kdens-s0',
+    'rl-league-l7b',
     'aug-bc-s0',
     'mars-transformer-bc',
     'fieldclone-def',
@@ -882,17 +884,17 @@ export const TABLE_PRESETS: readonly TablePreset[] = [
     name: '최상급 3종 대국',
     tierLabel: '최상급',
     tierColor: '#ef4444',
-    desc: '9종 통합 평가 최상위 3종과 겨루는 기본 최고 난이도 구성입니다',
-    techDesc: 'KDens3 · KD10 · HZL-RLV6',
-    seats: ['kdens3-master', 'kd10-s8', 'hzl-rlv6-m250'],
-    recommendedCoachId: 'kd10-s8',
+    desc: '10만국 정밀 평가 상위 3종과 겨루는 최고 난이도 구성입니다',
+    techDesc: 'HZL-RLV6 · KDens3 · KD10',
+    seats: ['hzl-rlv6-m250', 'kdens3-master', 'kd10-s8'],
+    recommendedCoachId: 'hzl-rlv6-m250',
   },
   {
     id: 'fast-learning',
     name: '고속 실전·학습 대국',
     tierLabel: '최상급',
     tierColor: '#d97706',
-    desc: '응답이 빠른 14~19ms 상위 3종으로 모바일과 코칭 병행에 쾌적합니다',
+    desc: '응답이 빠른 12~16ms 상위 3종으로 모바일과 코칭 병행에 쾌적합니다',
     techDesc: 'KD10 · Zashiki · Aug-BC',
     seats: ['kd10-s8', 'arthals-resnet20', 'aug-bc-s0'],
     recommendedCoachId: 'kd10-s8',
@@ -905,7 +907,7 @@ export const TABLE_PRESETS: readonly TablePreset[] = [
     desc: '후반 하차 수비형과 멘젠 고타점 RL 모델이 섞인 전술 구성입니다',
     techDesc: 'KDens-Fold · KDens3 · RL-League',
     seats: ['kdens3-fold', 'kdens3-master', 'rl-league-l7b'],
-    recommendedCoachId: 'kdens3-master',
+    recommendedCoachId: 'hzl-rlv6-m250',
   },
   {
     id: 'diverse-allstars',
@@ -915,7 +917,7 @@ export const TABLE_PRESETS: readonly TablePreset[] = [
     desc: '중급에서 상급으로 넘어가는 단계에 알맞은 AI 구성입니다',
     techDesc: 'Zashiki · Mars-BC · FieldClone',
     seats: ['arthals-resnet20', 'mars-transformer-bc', 'fieldclone-def'],
-    recommendedCoachId: 'kd10-s8',
+    recommendedCoachId: 'hzl-rlv6-m250',
   },
   {
     id: 'quick-local',

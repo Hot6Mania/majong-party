@@ -1103,7 +1103,7 @@ export class OnlineLobbyController {
           : `최상급 딥러닝 AI 추가 설치 추천 (${installedTopCount}/${totalTop} 설치됨)`;
       const desc =
         installedTopCount === 0
-          ? `기본 연습 봇은 규칙 기반 입문용 상대입니다. 최상급 딥러닝 AI인 <b>KDens3 · KD10 · HZL-RLV6</b>를 설치하면 우인전 빈 자리에 실전 수준 AI를 배치할 수 있습니다.`
+          ? `기본 연습 봇은 규칙 기반 입문용 상대입니다. 10만국 상위 3강 딥러닝 AI인 <b>HZL-RLV6 · KDens3 · KD10</b>을 설치하면 우인전 빈 자리에 실전 수준 AI를 배치할 수 있습니다.`
           : `미설치된 최상급 AI <b>${esc(missingNames)}</b>를 추가 설치하면 우인전에서 다양한 최상급 AI를 배치할 수 있습니다.`;
 
       return `
@@ -1255,7 +1255,7 @@ export class OnlineLobbyController {
                   <tr><td>인간 1명 + 고급 AI 3</td><td><b>25%</b></td></tr>
                 </tbody>
               </table>
-              <p class="mp-sub" style="margin:8px 0 0">초급·중급 규칙 봇과 연습용 입문 AI는 단위전에 투입되지 않으며, AI 보충 시 테이블 평균 레이팅에 맞춰 <b>실측 검증 딥러닝 AI 1780~2020 R</b>이 자동 배정됩니다. AI 보충 대국에서는 ${AI_FILL_RATING_CAP} R 초과 레이팅 상승이 제한됩니다.</p>
+              <p class="mp-sub" style="margin:8px 0 0">초급·중급 규칙 봇과 연습용 입문 AI는 단위전에 투입되지 않으며, AI 보충 시 테이블 평균 레이팅에 맞춰 <b>10만국·9종 실측 검증 딥러닝 AI 1780~2060 R</b>이 자동 배정됩니다. AI 보충 대국에서는 ${AI_FILL_RATING_CAP} R 초과 레이팅 상승이 제한됩니다.</p>
             </section>
           </div>
 
@@ -1667,7 +1667,7 @@ export class OnlineLobbyController {
               <div class="ofr-seat-stack">
                 ${(() => {
                   const readySet = new Set(this.rankedReadiness.readyIds);
-                  const preferredMix = ['kdens3-master', 'kd10-s8', 'hzl-rlv6-m250', 'arthals-resnet20'].filter((id) => readySet.has(id));
+                  const preferredMix = ['hzl-rlv6-m250', 'kdens3-master', 'kd10-s8', 'arthals-resnet20'].filter((id) => readySet.has(id));
                   const fallbackNeural = CALIBRATED_AI_MODELS.find((m) => m.isNeural && readySet.has(m.modelId))?.modelId;
                   const defaultMixPool =
                     preferredMix.length > 0
@@ -1696,9 +1696,9 @@ export class OnlineLobbyController {
                   };
                   const renderAiOptionsHtml = (selectedId: string): string => {
                     const groups: Array<{ label: string; tier: '최상급' | '고급' | '연습' }> = [
-                      { label: '최상급 딥러닝 AI · 강력 추천 (1950~1970 R)', tier: '최상급' },
-                      { label: '고급 딥러닝 AI (1420~1680 R)', tier: '고급' },
-                      { label: '연습 봇 · 약한 입문용 상대 / 비추천 (1050~1180 R)', tier: '연습' },
+                      { label: '최상급 딥러닝 AI · 강력 추천 (1995~2060 R)', tier: '최상급' },
+                      { label: '고급 딥러닝 AI (1780~1945 R)', tier: '고급' },
+                      { label: '연습 봇 · 약한 입문용 상대 / 비추천 (1050~1420 R)', tier: '연습' },
                     ];
                     return groups
                       .map((g) => {
@@ -3073,7 +3073,7 @@ export class OnlineLobbyController {
       b.addEventListener('click', async () => {
         const slot = Number(b.dataset.frAddAi);
         const sel = this.container.querySelector<HTMLSelectElement>(`[data-fr-ai-sel="${slot}"]`);
-        const mid = sel?.value || b.dataset.aiMid || 'kd10-s8';
+        const mid = sel?.value || b.dataset.aiMid || 'hzl-rlv6-m250';
         const r = await onlineClient.setFriendRoomAi(slot, mid);
         if (r.ok && r.room) {
           applyFriendRoomIfChanged(r.room);
@@ -3090,7 +3090,7 @@ export class OnlineLobbyController {
       if (this.topTierDownloading || this.batchDownloading) return;
       const missingTop = this.rankedReadiness.missingEntries.filter((e) => e.tier === '최상급');
       if (missingTop.length === 0) {
-        this.showToast('최상급 딥러닝 AI 3종이 이미 모두 설치되어 있어요.');
+        this.showToast('최상급 딥러닝 AI가 이미 모두 설치되어 있어요.');
         return;
       }
       this.topTierDownloading = true;
@@ -3119,7 +3119,7 @@ export class OnlineLobbyController {
     this.container.querySelector('#ol-fr-upgrade-practice-ai')?.addEventListener('click', async () => {
       if (!this.currentFriendRoom) return;
       const readySet = new Set(this.rankedReadiness.readyIds);
-      const topPool = ['kdens3-master', 'kd10-s8', 'hzl-rlv6-m250', 'kdens3-fold', 'arthals-resnet20'].filter((id) => readySet.has(id));
+      const topPool = ['hzl-rlv6-m250', 'kdens3-master', 'kd10-s8', 'kdens3-fold', 'arthals-resnet20'].filter((id) => readySet.has(id));
       if (topPool.length === 0) {
         this.showToast('먼저 최상급 딥러닝 AI 모델을 다운로드해 주세요.');
         return;

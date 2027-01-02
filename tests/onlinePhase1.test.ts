@@ -122,8 +122,11 @@ describe('Phase 1: Rating & Tier Engine (일장전 원칙 · 길이별 차등 ·
     const topPool = pickRankedAiModelsForRating(2000, 3);
     expect(lowPool.map((m) => m.modelId)).toEqual(['mars-transformer-bc', 'aug-bc-s0', 'rl-league-l7b']);
     expect(highPool.map((m) => m.modelId)).toEqual(['arthals-resnet20', 'kdens3-fold', 'kd10-s8']);
-    expect(topPool.map((m) => m.modelId)).toEqual(['kdens3-master', 'kd10-s8', 'hzl-rlv6-m250']);
-    expect(getCalibratedAiRating('kdens3-master')).toBeGreaterThan(getCalibratedAiRating('arthals-resnet20'));
+    expect(topPool.map((m) => m.modelId)).toEqual(['hzl-rlv6-m250', 'kdens3-master', 'kd10-s8']);
+    expect(getCalibratedAiRating('hzl-rlv6-m250')).toBeGreaterThan(getCalibratedAiRating('kdens3-master'));
+    expect(getCalibratedAiRating('kdens3-master')).toBeGreaterThan(getCalibratedAiRating('kd10-s8'));
+    expect(getCalibratedAiRating('kd10-s8')).toBeGreaterThan(getCalibratedAiRating('kdens3-fold'));
+    expect(getCalibratedAiRating('kdens3-fold')).toBeGreaterThan(getCalibratedAiRating('arthals-resnet20'));
     expect(getCalibratedAiRating('arthals-resnet20')).toBeGreaterThan(getCalibratedAiRating('mars-transformer-bc'));
     expect(getCalibratedAiRating('mars-transformer-bc')).toBeGreaterThan(getCalibratedAiRating('fieldclone-def'));
 
@@ -181,7 +184,7 @@ describe('Phase 1: Rating & Tier Engine (일장전 원칙 · 길이별 차등 ·
     expect(placed.ok).toBe(true);
     if (placed.ok) {
       expect(placed.room.seats[1].aiModelId).toBe('aug-bc-s0');
-      expect(placed.room.seats[1].rating).toBe(1915);
+      expect(placed.room.seats[1].rating).toBe(1920);
       expect(placed.room.seats[1].tierCode).toBe('gold_1');
     }
     const swapped = fr.setSlotAi('host-1', 1, 'fieldclone-def');
