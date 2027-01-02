@@ -15,6 +15,8 @@
     "prepare:models": "python3 scripts/prepare_mcr_models.py"
   },
   "dependencies": {
+    "@fontsource/gowun-batang": "^6.0.1",
+    "@fontsource/noto-serif-kr": "^6.0.2",
     "fflate": "^0.8.2",
     "onnxruntime-web": "^1.21.0"
   },

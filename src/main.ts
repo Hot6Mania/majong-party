@@ -1,3 +1,8 @@
+import '@fontsource/gowun-batang/400.css';
+import '@fontsource/gowun-batang/700.css';
+import '@fontsource/noto-serif-kr/500.css';
+import '@fontsource/noto-serif-kr/700.css';
+import '@fontsource/noto-serif-kr/900.css';
 import './styles/app.css';
 import { ensureNativeGlobals, notifyNativeWebBootHealthy } from './native/androidBridge.ts';
 import { initDesktopBridge } from './native/desktopBridge.ts';
