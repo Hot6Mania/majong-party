@@ -107,7 +107,8 @@ function renderCompactTileLaneLabel(tid: number): { html: string; suitCls: strin
   }
   const honors = ['동', '남', '서', '북', '중', '발', '백'];
   const ch = honors[tid - 27] ?? '?';
-  const honorCls = tid === 31 ? 'is-man' : tid === 32 ? 'is-sou' : tid === 33 ? 'is-white' : 'is-honor';
+  const honorCls =
+    tid === 31 ? 'is-zhong' : tid === 32 ? 'is-fa' : tid === 33 ? 'is-white' : 'is-wind';
   return { html: `<b class="hl-honor">${ch}</b>`, suitCls: honorCls };
 }
 
@@ -2002,33 +2003,33 @@ export class McrTableViewController {
     return `
       <div class="mcr-3d-left-dock ${this.dockExpanded ? 'is-expanded' : ''}" role="toolbar" aria-label="편의 어시스트 툴바">
         <button type="button" class="dock-btn ${this.lobbyPrefs.autoSort ? 'is-on' : ''}" id="dock-auto-sort" title="자동 정리 · 끄면 손패를 드래그해 부드럽게 리패해요">
-          <span class="dk-k">정</span><span class="dk-l">자동 정리</span>
+          <span class="dk-k">정</span><span class="dk-short">정리</span><span class="dk-l">자동 정리</span>
         </button>
         <button type="button" class="dock-btn ${this.lobbyPrefs.autoHuForHuman ? 'is-on' : ''}" id="dock-auto-hu" title="최소 8점 충족 시 자동 화료">
-          <span class="dk-k">화</span><span class="dk-l">자동 화료</span>
+          <span class="dk-k">화</span><span class="dk-short">화료</span><span class="dk-l">자동 화료</span>
         </button>
         <button type="button" class="dock-btn ${this.lobbyPrefs.noCallForHuman ? 'is-on' : ''}" id="dock-no-call" title="치·퐁·깡 자동 패스">
-          <span class="dk-k">후</span><span class="dk-l">후로 끄기</span>
+          <span class="dk-k">후</span><span class="dk-short">후로끔</span><span class="dk-l">후로 끄기</span>
         </button>
         ${
           aiAssistAllowed
             ? `<button type="button" class="dock-btn ${aiMode !== 'off' ? 'is-on' : ''} ${aiMode === 'after' ? 'is-after' : ''}" id="dock-ai-mode" title="실시간 AI 전환 (단축키 A: OFF → 직후 → 항상)">
-                <span class="dk-k">AI</span><span class="dk-l">${aiFull}</span>
+                <span class="dk-k">AI</span><span class="dk-short">${aiShort}</span><span class="dk-l">${aiFull}</span>
               </button>`
             : ''
         }
         <div class="dock-extra-drawer" aria-hidden="${!this.dockExpanded}">
           <div class="dock-extra-inner">
             <button type="button" class="dock-btn ${this.lobbyPrefs.autoFlowerForHuman ? 'is-on' : ''}" id="dock-auto-fl" title="화패 자동 교체">
-              <span class="dk-k">보</span><span class="dk-l">자동 보화</span>
+              <span class="dk-k">보</span><span class="dk-short">보화</span><span class="dk-l">자동 보화</span>
             </button>
             <button type="button" class="dock-btn ${this.lobbyPrefs.showTenpaiAssist ? 'is-on' : ''}" id="dock-assist" title="바닥 동일패 · 대기패 점수 안내">
-              <span class="dk-k">텐</span><span class="dk-l">텐파이 안내</span>
+              <span class="dk-k">텐</span><span class="dk-short">텐파이</span><span class="dk-l">텐파이 안내</span>
             </button>
             ${
               aiAssistAllowed
                 ? `<button type="button" class="dock-btn ${this.lobbyPrefs.showYakuRoadmap ? 'is-on' : ''}" id="dock-roadmap" title="목표 역 어시스트 ON/OFF">
-                    <span class="dk-k">역</span><span class="dk-l">목표 역</span>
+                    <span class="dk-k">역</span><span class="dk-short">목표역</span><span class="dk-l">목표 역</span>
                   </button>`
                 : ''
             }
@@ -3295,13 +3296,25 @@ export class McrTableViewController {
             <div class="hud-round-pill">
               <b>${WIND_CHARS[snap.roundWind]}${snap.roundNumber}局</b>
               <span class="hud-desk-only">${snap.roundIndex + 1}/${snap.totalRounds}국</span>
-              <span><em class="hud-desk-only">남은 패 </em><b>${snap.wallRemaining}</b>장</span>
+              <span><em class="hud-desk-only">남은 패 </em><b>${snap.wallRemaining}</b><em class="hud-unit-jang">장</em></span>
             </div>
           </div>
           <div class="hud-right-grp">
             <button class="mp-btn mp-btn-sm hud-view-switch ${is3d ? 'is-3d' : 'is-2d'}" id="tb-toggle-3d" title="3D 입체 / 2D 평면 시점 전환" aria-label="3D 2D 시점 전환">
               <span class="hvs-opt ${is3d ? 'is-active' : ''}">3D</span>
               <span class="hvs-opt ${!is3d ? 'is-active' : ''}">2D</span>
+            </button>
+            ${
+              isMobOrient && !isOnline
+                ? `<button class="mp-btn mp-btn-sm hud-view-switch hud-orient-switch ${this.mobileOrientationPref === 'landscape' ? 'is-land' : 'is-port'}" id="tb-orient" title="가로·세로 화면 방향 전환" aria-label="가로 세로 전환">
+                    <span class="hvs-opt ${this.mobileOrientationPref === 'landscape' ? 'is-active' : ''}">가로</span>
+                    <span class="hvs-opt ${this.mobileOrientationPref === 'portrait' ? 'is-active' : ''}">세로</span>
+                  </button>`
+                : ''
+            }
+            <button class="mp-btn mp-btn-sm hud-view-switch hud-layout-switch ${isSidebarUi ? 'is-panel' : 'is-full'}" id="tb-layout-btn" title="AI·설정 패널 UI ↔ 전체 화면 UI 전환" aria-label="패널 전체 전환">
+              <span class="hvs-opt ${isSidebarUi ? 'is-active' : ''}">패널</span>
+              <span class="hvs-opt ${!isSidebarUi ? 'is-active' : ''}">전체</span>
             </button>
             ${
               aiAssistAllowed
@@ -3312,12 +3325,6 @@ export class McrTableViewController {
             }
             <button class="mp-btn mp-btn-sm hud-icon-pill ${!muted ? 'is-on' : ''}" id="tb-mute" title="${muted ? '소리 켜기' : '음소거'}" aria-label="음소거 전환">${svgVol}</button>
             <button class="mp-btn mp-btn-sm hud-immersive-pill" id="tb-immersive" title="몰입 모드 (상단바·우측 패널 숨기고 탁자 전체화면)">${svgImmersive}<span>몰입</span></button>
-            ${
-              isMobOrient && !isOnline
-                ? `<button class="mp-btn mp-btn-sm hud-orient-pill" id="tb-orient" title="가로·세로 화면 방향 전환">${svgOrient}<span>${this.mobileOrientationPref === 'landscape' ? '세로' : '가로'}</span></button>`
-                : ''
-            }
-            <button class="mp-btn mp-btn-sm ${isSidebarUi ? 'is-on' : ''}" id="tb-layout-btn" title="우측 AI·설정 패널 UI ↔ 전체 화면 UI 전환">${isSidebarUi ? '패널' : '전체'}</button>
             <button class="mp-btn mp-btn-sm mp-btn-yaku hud-desk-only" id="tb-yaku-guide" title="단축키 Y">역 도감</button>
             ${
               isOnline && !isSpectator && selfSeat.userId

@@ -323,7 +323,7 @@ function computeCameraBasis(cam: Camera): CameraBasis {
     fz,
     focal,
     cx: cam.width * 0.5,
-    cy: cam.height * (aspect < 0.85 ? 0.47 : aspect < 1.08 ? 0.48 : 0.43),
+    cy: cam.height * (aspect < 0.85 ? 0.5 : aspect < 1.08 ? 0.51 : 0.43),
   };
 }
 
@@ -2694,6 +2694,18 @@ export class McrTable3DRenderer {
     const cam = createCamera(cssW, cssH);
     const b = computeCameraBasis(cam);
     const compact = cssW < 760 || cssH < 480;
+    const isPortraitSlim = cssW <= 560 && cssW / cssH < 1.08;
+    if (isPortraitSlim) {
+      // Portrait 3D: place all 3 opponent profiles cleanly in a 22px slim top strip ABOVE the 3D far rail
+      // and self profile at bottom-left — ZERO overlap with any hand, meld, or river tile!
+      return {
+        left: { x: 4, y: 3, tx: '0%', ty: '0%' },
+        top: { x: Math.round(cssW * 0.5), y: 3, tx: '-50%', ty: '0%' },
+        right: { x: cssW - 4, y: 3, tx: '-100%', ty: '0%' },
+        self: { x: 4, y: cssH - 4, tx: '0%', ty: '-100%' },
+        compact: true,
+      };
+    }
     const badgeHalfW = compact ? 34 : 54;
     const selfReserveH = compact ? 84 : 114;
 
