@@ -133,7 +133,7 @@ select {
   align-items: center;
   gap: 3px;
   padding: 3px;
-  border-radius: 11px;
+  border-radius: 0;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   flex-wrap: nowrap;
@@ -151,7 +151,7 @@ select {
   justify-content: center;
   gap: 6px;
   padding: 7px 12px;
-  border-radius: 8px;
+  border-radius: 0;
   border: 1px solid transparent;
   background: transparent;
   cursor: pointer;
@@ -192,28 +192,30 @@ select {
 }
 
 .mp-nav-btn.is-online-cta {
-  color: #e0f2fe;
+  color: #ffffff;
   font-weight: 800;
-  background: linear-gradient(135deg, rgba(18, 138, 250, 0.34), rgba(18, 184, 157, 0.3));
-  border-color: rgba(56, 189, 248, 0.6);
+  border-radius: 0;
+  border-color: transparent;
+  background: linear-gradient(100deg, #0c4a6e 0%, #0d9488 100%);
+  box-shadow: 0 2px 0 rgba(13, 148, 136, 0.38);
 }
 
 .mp-nav-btn.is-online-cta .mp-nav-ico {
-  color: #38bdf8;
+  color: #ffffff;
   opacity: 1;
 }
 
 .mp-nav-btn.is-online-cta:hover {
   color: #ffffff;
-  background: linear-gradient(135deg, rgba(18, 138, 250, 0.52), rgba(18, 184, 157, 0.44));
-  border-color: #38bdf8;
+  filter: brightness(1.08);
 }
 
 :root[data-theme='light'] .mp-nav-btn.is-online-cta {
   color: #ffffff;
-  background: linear-gradient(135deg, #128afa 0%, #0ea5e9 58%, #12b89d 100%);
-  border-color: #0b63c5;
-  box-shadow: 0 2px 0 #0b63c5;
+  border-radius: 0;
+  border-color: transparent;
+  background: linear-gradient(100deg, #0e7490 0%, #12b89d 100%);
+  box-shadow: 0 2px 0 rgba(14, 116, 144, 0.35);
 }
 
 :root[data-theme='light'] .mp-nav-btn.is-online-cta .mp-nav-ico {
@@ -20367,9 +20369,12 @@ html[data-theme='light'] .dr-clk-num {
   .settle-modal:not(:has(.settle-yaku-grid)) > .settle-scores {
     grid-column: 1 / -1;
     grid-row: 4 / 6;
-    max-width: 520px;
+    max-width: min(700px, calc(100% - 20px));
     width: 100%;
     justify-self: center;
+    align-self: center;
+    margin-left: auto !important;
+    margin-right: auto !important;
   }
   .settle-modal .settle-score-row {
     padding: 5px 10px !important;
@@ -24653,14 +24658,14 @@ html[data-theme='light'] .rv-turn-chip-btn.is-active {
   font-weight: 900;
 }
 .mp-nav {
-  border-radius: 7px;
+  border-radius: 0;
   border-width: 1.5px;
 }
 .mp-nav-btn.is-active {
   background: linear-gradient(100deg, #182742 0%, #0b63c5 100%) !important;
   color: #ffffff !important;
   border-color: transparent !important;
-  border-radius: 5px;
+  border-radius: 0;
   box-shadow: 0 2px 0 rgba(11, 99, 197, 0.35);
 }
 
@@ -25846,21 +25851,38 @@ html[data-theme="dark"] .mp-voice-preview-btn:not(.ol-shell .mp-voice-preview-bt
   .settle-overlay .settle-modal.is-final-standings {
     display: flex !important;
     flex-direction: column !important;
+    align-items: center !important;
     gap: 8px !important;
   }
+  .settle-modal.is-final-standings > .mp-modal-head {
+    align-self: stretch !important;
+    width: auto !important;
+  }
   .settle-modal.is-final-standings .settle-final-hero {
-    margin: 0 !important;
-    padding: 8px 14px !important;
+    width: min(700px, calc(100% - 20px)) !important;
+    max-width: 700px !important;
+    margin: 0 auto !important;
+    padding: 8px 16px !important;
+    box-sizing: border-box;
   }
   .settle-modal.is-final-standings .sfh-winner { font-size: 16px; }
   .settle-modal.is-final-standings .sfh-score { font-size: 19px; }
   .settle-modal.is-final-standings > .settle-scores {
     flex: 1 1 auto;
-    margin: 0 !important;
+    width: min(700px, calc(100% - 20px)) !important;
+    max-width: 700px !important;
+    align-self: center !important;
+    margin: 0 auto !important;
+    padding: 0 4px !important;
     justify-content: center;
+    box-sizing: border-box;
   }
   .settle-modal.is-final-standings > .settle-foot {
-    margin-top: auto !important;
+    width: min(700px, calc(100% - 20px)) !important;
+    max-width: 700px !important;
+    align-self: center !important;
+    margin: auto auto 0 !important;
+    box-sizing: border-box;
   }
 }
 
@@ -27642,6 +27664,160 @@ html.is-online-forced-landscape .mp-modal-overlay > .mp-fb-modal {
   max-width: calc(100% - 20px) !important;
   max-height: calc(100% - 14px) !important;
   width: min(680px, calc(100% - 20px)) !important;
+}
+html.is-online-forced-landscape .mp-modal-overlay.settle-overlay {
+  padding: 0 !important;
+  align-items: stretch !important;
+  justify-content: center !important;
+}
+html.is-online-forced-landscape .settle-overlay .settle-modal {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  padding: 0 10px 6px !important;
+  border-radius: 0 !important;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr) !important;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto !important;
+  column-gap: 10px !important;
+  row-gap: 4px !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+html.is-online-forced-landscape .settle-modal > .mp-modal-head {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  margin: 0 -10px !important;
+  padding: 5px 16px !important;
+}
+html.is-online-forced-landscape .settle-modal > .mp-modal-head h3 {
+  font-size: 13px !important;
+  line-height: 1.2;
+}
+html.is-online-forced-landscape .settle-modal > .settle-winner-banner {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin: 0 4px !important;
+  padding: 5px 14px !important;
+}
+html.is-online-forced-landscape .settle-modal .sw-total-col {
+  flex-direction: row !important;
+  align-items: baseline !important;
+  gap: 8px !important;
+  min-width: 0 !important;
+}
+html.is-online-forced-landscape .settle-modal .sw-total {
+  font-size: 22px !important;
+  line-height: 1 !important;
+}
+html.is-online-forced-landscape .settle-modal .sw-pay-badge {
+  width: auto !important;
+  margin-top: 0 !important;
+  padding-top: 0 !important;
+}
+html.is-online-forced-landscape .settle-modal .sw-pay-badge::before {
+  display: none !important;
+}
+html.is-online-forced-landscape .settle-modal > .settle-draw-banner {
+  grid-column: 1 / -1;
+  grid-row: 2 / 4;
+  margin: 0 !important;
+  padding: 8px 12px !important;
+}
+html.is-online-forced-landscape .settle-modal > .settle-hand-row {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  margin: 0 !important;
+  padding: 4px 8px !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+  --st-tw: clamp(20px, 3.3vh, 27px) !important;
+  --st-th: clamp(28px, 4.5vh, 36px) !important;
+}
+html.is-online-forced-landscape .settle-modal > .settle-yaku-head {
+  grid-column: 1;
+  grid-row: 4;
+  margin: 0 !important;
+  padding: 0 4px;
+}
+html.is-online-forced-landscape .settle-modal > .settle-yaku-grid {
+  grid-column: 1;
+  grid-row: 5;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 !important;
+  padding: 2px 4px !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 4px 6px !important;
+}
+html.is-online-forced-landscape .settle-modal > .settle-scores {
+  grid-column: 2;
+  grid-row: 4 / 6;
+  min-height: 0;
+  overflow-y: auto;
+  justify-content: center;
+  margin: 0 !important;
+  padding: 0 4px !important;
+  gap: 4px !important;
+}
+html.is-online-forced-landscape .settle-modal:not(:has(.settle-yaku-grid)) > .settle-scores {
+  grid-column: 1 / -1;
+  grid-row: 4 / 6;
+  width: min(700px, calc(100% - 20px)) !important;
+  max-width: 700px !important;
+  justify-self: center !important;
+  align-self: center !important;
+  margin: 0 auto !important;
+}
+html.is-online-forced-landscape .settle-modal > .settle-foot {
+  grid-column: 1 / -1;
+  grid-row: 6;
+  margin: 0 !important;
+  padding-top: 2px;
+  gap: 6px !important;
+}
+html.is-online-forced-landscape .settle-modal > .settle-foot .mp-btn {
+  flex: 0 0 auto !important;
+  padding: 5px 14px !important;
+  font-size: 11.5px !important;
+  min-height: 29px;
+}
+html.is-online-forced-landscape .settle-overlay .settle-modal.is-final-standings {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+html.is-online-forced-landscape .settle-modal.is-final-standings > .mp-modal-head {
+  align-self: stretch !important;
+  width: auto !important;
+}
+html.is-online-forced-landscape .settle-modal.is-final-standings .settle-final-hero {
+  width: min(700px, calc(100% - 20px)) !important;
+  max-width: 700px !important;
+  margin: 0 auto !important;
+  padding: 8px 16px !important;
+  box-sizing: border-box;
+}
+html.is-online-forced-landscape .settle-modal.is-final-standings .sfh-winner { font-size: 16px; }
+html.is-online-forced-landscape .settle-modal.is-final-standings .sfh-score { font-size: 19px; }
+html.is-online-forced-landscape .settle-modal.is-final-standings > .settle-scores {
+  flex: 1 1 auto;
+  width: min(700px, calc(100% - 20px)) !important;
+  max-width: 700px !important;
+  align-self: center !important;
+  margin: 0 auto !important;
+  padding: 0 4px !important;
+  justify-content: center;
+  box-sizing: border-box;
+}
+html.is-online-forced-landscape .settle-modal.is-final-standings > .settle-foot {
+  width: min(700px, calc(100% - 20px)) !important;
+  max-width: 700px !important;
+  align-self: center !important;
+  margin: auto auto 0 !important;
+  box-sizing: border-box;
 }
 html.is-online-forced-landscape .mp-modal-overlay > .mui-modal {
   display: flex;
