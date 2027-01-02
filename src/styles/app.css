@@ -29304,17 +29304,19 @@ html.is-online-forced-landscape .mcr-play-shell:not(.rv-viewer-shell) .mcr-3d-le
     justify-content: flex-start !important;
   }
 
-  /* Generous full-width board area above hand in BOTH 3D and 2D portrait */
+  /* Generous full-width board area above hand in BOTH 3D and 2D portrait (edge-to-edge!) */
   html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell).is-layout-sidebar .mcr-stage.is-3d,
   html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell).is-layout-sidebar .mcr-stage.is-2d {
     flex: 0 0 auto !important;
-    height: clamp(295px, 47dvh, 435px) !important;
+    width: 100% !important;
+    height: clamp(310px, 49dvh, 455px) !important;
   }
 
   html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell).is-layout-overlay .mcr-stage.is-3d,
   html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell).is-layout-overlay .mcr-stage.is-2d {
     flex: 0 0 auto !important;
-    height: clamp(340px, 57dvh, 520px) !important;
+    width: 100% !important;
+    height: clamp(335px, 54dvh, 505px) !important;
   }
 
   /* Place hand dock directly below the board (not glued to bottom bezel & never covering 3D river!) */
@@ -29325,14 +29327,232 @@ html.is-online-forced-landscape .mcr-play-shell:not(.rv-viewer-shell) .mcr-3d-le
     bottom: auto !important;
     background: rgba(15, 19, 28, 0.96) !important;
     border-top: 1px solid rgba(255, 255, 255, 0.14) !important;
-    padding: 5px 6px 6px !important;
+    padding: 4px 5px 5px !important;
     pointer-events: auto !important;
   }
 
   html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock {
-    padding: 5px 6px 6px !important;
+    padding: 4px 5px 5px !important;
     gap: 3px !important;
   }
+
+  /* Semi-transparent `정·화·후·AI` toolbar anchored flush bottom-left under the hand in portrait */
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-portrait-under-dock {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 1px 2px 0;
+    position: relative;
+    z-index: 34;
+    flex-shrink: 0;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-portrait-under-dock .mcr-3d-left-dock {
+    position: relative !important;
+    top: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    width: auto !important;
+    height: auto !important;
+    padding: 2px 3px !important;
+    gap: 3px !important;
+    border-radius: 7px !important;
+    display: inline-flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    background: rgba(15, 23, 42, 0.52) !important;
+    border: 1px solid rgba(255, 255, 255, 0.18) !important;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22) !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-portrait-under-dock .mcr-3d-left-dock .dock-btn {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px !important;
+    height: 20px !important;
+    min-width: 24px !important;
+    border-radius: 5px !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    color: rgba(241, 245, 249, 0.88) !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-portrait-under-dock .mcr-3d-left-dock .dock-btn.is-on {
+    background: rgba(56, 189, 248, 0.28) !important;
+    border-color: rgba(56, 189, 248, 0.62) !important;
+    color: #ffffff !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-portrait-under-dock .mcr-3d-left-dock .dock-btn.is-after {
+    background: rgba(245, 158, 11, 0.28) !important;
+    border-color: rgba(251, 191, 36, 0.66) !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-portrait-under-dock .mcr-3d-left-dock .dock-extra-drawer {
+    display: none;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-portrait-under-dock .mcr-3d-left-dock.is-expanded {
+    display: inline-flex !important;
+    grid-template-columns: none !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-portrait-under-dock .mcr-3d-left-dock.is-expanded .dock-extra-drawer {
+    display: contents !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-portrait-under-dock .mcr-3d-left-dock.is-expanded .dock-extra-inner {
+    display: contents !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-portrait-under-dock .mcr-3d-left-dock .dk-l {
+    display: none !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-portrait-under-dock .mcr-3d-left-dock .dk-k {
+    width: auto !important;
+    font-size: 10px !important;
+    font-weight: 800 !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-portrait-under-dock .mcr-3d-left-dock .dock-toggle {
+    margin: 0 !important;
+    padding: 2px 6px !important;
+    height: 20px !important;
+    font-size: 9.5px !important;
+    border-radius: 5px !important;
+    background: rgba(255, 255, 255, 0.1) !important;
+    color: rgba(226, 232, 240, 0.85) !important;
+  }
+
+  /* Portrait Extended Rhythm-Game Touch Lanes when bottom panel is CLOSED (`is-layout-overlay`) */
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes {
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    align-items: stretch !important;
+    padding: 4px 4px max(4px, env(safe-area-inset-bottom, 4px)) !important;
+    gap: 4px !important;
+    background: linear-gradient(180deg, rgba(13, 18, 30, 0.96) 0%, rgba(8, 12, 22, 0.99) 100%) !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .self-hand-row {
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    align-items: stretch !important;
+    justify-content: center !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .self-hand-strip {
+    height: 100% !important;
+    align-items: stretch !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-tile-btn {
+    height: 100% !important;
+    justify-content: flex-start !important;
+    align-items: stretch !important;
+    padding: 0 !important;
+    border-radius: 0 0 6px 6px;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-tile-btn.is-selected {
+    transform: none !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-tile-btn.is-selected .hand-tile-wrap {
+    transform: translateY(-9px);
+    transition: transform 0.12s ease;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext {
+    flex: 1 1 0;
+    min-height: 54px;
+    width: 100%;
+    margin-top: 3px;
+    border-radius: 3px 3px 6px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 0 7px;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    border-top: 1.5px solid rgba(148, 163, 184, 0.22);
+    transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext.is-even {
+    background: linear-gradient(180deg, rgba(28, 40, 62, 0.82) 0%, rgba(16, 24, 40, 0.68) 100%);
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext.is-odd {
+    background: linear-gradient(180deg, rgba(46, 62, 92, 0.78) 0%, rgba(25, 36, 58, 0.64) 100%);
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext.is-empty-lane {
+    background: transparent !important;
+    border-color: transparent !important;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-tile-btn.is-selected .hand-lane-ext {
+    background: linear-gradient(180deg, rgba(56, 189, 248, 0.42) 0%, rgba(14, 165, 233, 0.18) 100%) !important;
+    border-color: rgba(56, 189, 248, 0.85) !important;
+    box-shadow: inset 0 0 14px rgba(56, 189, 248, 0.36);
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-tile-btn.is-ai-rec .hand-lane-ext {
+    border-top-color: rgba(52, 211, 153, 0.82);
+    box-shadow: inset 0 6px 12px -6px rgba(16, 185, 129, 0.45);
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext .hl-guide {
+    width: 2px;
+    flex: 1 1 auto;
+    max-height: 44%;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.03));
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext .hl-lbl {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.02;
+    gap: 1px;
+    margin-top: 4px;
+    pointer-events: none;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext .hl-num {
+    font-size: 11px;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext .hl-suit {
+    font-style: normal;
+    font-size: 9px;
+    font-weight: 800;
+    opacity: 0.9;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext .hl-honor {
+    font-size: 11.5px;
+    font-weight: 900;
+  }
+
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext.is-man .hl-lbl { color: #fda4af; }
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext.is-pin .hl-lbl { color: #7dd3fc; }
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext.is-sou .hl-lbl { color: #6ee7b7; }
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext.is-honor .hl-lbl { color: #fde047; }
+  html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock.is-portrait-lanes .hand-lane-ext.is-white .hl-lbl { color: #f8fafc; }
 
   html:not(.is-online-forced-landscape) .mcr-play-shell:not(.rv-viewer-shell) .mcr-self-dock .self-badge {
     display: none !important;
@@ -29376,6 +29596,92 @@ html.is-online-forced-landscape .mcr-play-shell:not(.rv-viewer-shell) .mcr-3d-le
     border-top: 1.5px solid var(--border) !important;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
+}
+
+/* Clean 4-corner diagonal table miter seams on 2D mat (no horizontal/vertical grid boxes) */
+.rv-mat-guides-svg.is-diag-only {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.rv-mat-guides-svg.is-diag-only .rv-mg-diag-shadow {
+  stroke: rgba(0, 0, 0, 0.14);
+  stroke-width: 2.2;
+  vector-effect: non-scaling-stroke;
+}
+
+.rv-mat-guides-svg.is-diag-only .rv-mg-diag-line {
+  stroke: rgba(255, 252, 240, 0.16);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='light'] .rv-mat-guides-svg.is-diag-only .rv-mg-diag-shadow {
+  stroke: rgba(110, 88, 56, 0.16);
+}
+
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='light'] .rv-mat-guides-svg.is-diag-only .rv-mg-diag-line {
+  stroke: rgba(255, 255, 255, 0.42);
+}
+
+/* Downward Rhythm-Game Lane Burst Wave for AI 직후 (`match` green / `inacc` yellow / `blunder` red) */
+.mcr-hand-keybeam.has-lane-wave .hkb-lane-wave {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.mcr-hand-keybeam.has-lane-wave .hlw-wash {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    var(--hkb-c1) 0%,
+    var(--hkb-c2) 48%,
+    var(--hkb-c3) 100%
+  );
+  border-left: 1.5px solid var(--hkb-border);
+  border-right: 1.5px solid var(--hkb-border);
+  box-shadow: inset 0 0 18px var(--hkb-c1), 0 0 16px var(--hkb-c2);
+  opacity: 0;
+  transform-origin: top center;
+  animation: hlwWashSpread 1.05s cubic-bezier(0.16, 0.9, 0.28, 1) var(--hkb-delay, 0ms) forwards;
+}
+
+.mcr-hand-keybeam.has-lane-wave .hlw-sweep {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 46%;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.85) 48%,
+    var(--hkb-c1) 72%,
+    transparent 100%
+  );
+  opacity: 0;
+  animation: hlwSweepDown 0.68s cubic-bezier(0.18, 0.86, 0.3, 1) var(--hkb-delay, 0ms) forwards;
+}
+
+@keyframes hlwWashSpread {
+  0%   { opacity: 0; transform: scaleY(0.12); }
+  16%  { opacity: 0.92; transform: scaleY(1); }
+  62%  { opacity: 0.68; transform: scaleY(1); }
+  100% { opacity: 0; transform: scaleY(1); }
+}
+
+@keyframes hlwSweepDown {
+  0%   { opacity: 0; transform: translateY(-40%); }
+  18%  { opacity: 0.95; transform: translateY(15%); }
+  100% { opacity: 0; transform: translateY(230%); }
 }
 
 /* Centered Modern UI Page/Tab Loading State */

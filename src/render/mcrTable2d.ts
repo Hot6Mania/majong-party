@@ -568,6 +568,16 @@ export function renderMcrBoard2DHtml(snap: McrTableSnapshot, opts: Board2DRender
 
   return `
     <div class="rv-board-outer" id="mcr-board-outer"${opts.outerStyleAttr || ''}>
+      <svg class="rv-mat-guides-svg is-diag-only" viewBox="0 0 820 640" preserveAspectRatio="none" aria-hidden="true">
+        <line x1="0" y1="0" x2="318" y2="228" class="rv-mg-diag-shadow" />
+        <line x1="820" y1="0" x2="502" y2="228" class="rv-mg-diag-shadow" />
+        <line x1="0" y1="640" x2="318" y2="412" class="rv-mg-diag-shadow" />
+        <line x1="820" y1="640" x2="502" y2="412" class="rv-mg-diag-shadow" />
+        <line x1="0" y1="0" x2="318" y2="228" class="rv-mg-diag-line" />
+        <line x1="820" y1="0" x2="502" y2="228" class="rv-mg-diag-line" />
+        <line x1="0" y1="640" x2="318" y2="412" class="rv-mg-diag-line" />
+        <line x1="820" y1="640" x2="502" y2="412" class="rv-mg-diag-line" />
+      </svg>
       <div class="rv-board" id="mcr-board-2d"${scaleAttr}>
         ${seatGroupsHtml}
         <div class="rv-center-box${opts.showScoreDiff ? ' is-diff-pinned' : ''}${ed ? ' is-ed-center' : ''}" id="mcr-center-box" title="${ed ? '중앙 국면·각 좌석 점수를 클릭해 바로 변경하세요' : '호버: 내 점수와 차이 미리보기'}">

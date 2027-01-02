@@ -95,6 +95,22 @@ function renderAiBadgeHtml(isHuman: boolean): string {
   return isHuman ? '' : `<span class="mcr-ai-badge" title="AI 플레이어">AI</span>`;
 }
 
+function renderCompactTileLaneLabel(tid: number): { html: string; suitCls: string } {
+  if (tid >= 0 && tid <= 8) {
+    return { html: `<b class="hl-num">${tid + 1}</b><em class="hl-suit">만</em>`, suitCls: 'is-man' };
+  }
+  if (tid >= 9 && tid <= 17) {
+    return { html: `<b class="hl-num">${tid - 8}</b><em class="hl-suit">통</em>`, suitCls: 'is-pin' };
+  }
+  if (tid >= 18 && tid <= 26) {
+    return { html: `<b class="hl-num">${tid - 17}</b><em class="hl-suit">삭</em>`, suitCls: 'is-sou' };
+  }
+  const honors = ['동', '남', '서', '북', '중', '발', '백'];
+  const ch = honors[tid - 27] ?? '?';
+  const honorCls = tid === 31 ? 'is-man' : tid === 32 ? 'is-sou' : tid === 33 ? 'is-white' : 'is-honor';
+  return { html: `<b class="hl-honor">${ch}</b>`, suitCls: honorCls };
+}
+
 function renderActionTileChipHtml(action: McrLegalAction, label: string, size: 'hd' | 'sm' = 'hd'): string {
   if (action.type === 'discard' && action.tile !== undefined && action.tile >= 0) {
     return renderTileSvg(action.tile, size);
@@ -960,8 +976,12 @@ export class McrTableViewController {
     this.handBeamPortalHost.innerHTML = beams
       .map((b, i) => {
         const delayStyle = b.delayMs ? `--hkb-delay:${b.delayMs}ms;` : '--hkb-delay:0ms;';
+        const hasLaneExt = b.rect.height > 110;
+        const laneWaveHtml = hasLaneExt
+          ? `<span class="hkb-lane-wave" aria-hidden="true"><span class="hlw-wash"></span><span class="hlw-sweep"></span></span>`
+          : '';
         return `
-          <div class="mcr-hand-keybeam is-${b.tone}" data-hkb-seq="${seq}-${i}" style="left:${b.rect.left.toFixed(1)}px;top:${b.rect.top.toFixed(1)}px;width:${b.rect.width.toFixed(1)}px;height:${b.rect.height.toFixed(1)}px;${delayStyle}">
+          <div class="mcr-hand-keybeam is-${b.tone}${hasLaneExt ? ' has-lane-wave' : ''}" data-hkb-seq="${seq}-${i}" style="left:${b.rect.left.toFixed(1)}px;top:${b.rect.top.toFixed(1)}px;width:${b.rect.width.toFixed(1)}px;height:${b.rect.height.toFixed(1)}px;${delayStyle}">
             <span class="hkb-pillar" aria-hidden="true">
               <span class="hkb-outer"></span>
               <span class="hkb-core"></span>
@@ -970,6 +990,7 @@ export class McrTableViewController {
             </span>
             <span class="hkb-judge-line" aria-hidden="true"></span>
             <span class="hkb-pad" aria-hidden="true"></span>
+            ${laneWaveHtml}
             ${b.label ? `<span class="hkb-tag is-${b.tone}">${esc(b.label)}</span>` : ''}
           </div>
         `;
@@ -1938,46 +1959,9 @@ export class McrTableViewController {
     return this.lobbyPrefs.tableUiLayout === 'sidebar';
   }
 
-  private renderCoachBarHtml(snap: McrTableSnapshot): string {
-    // In sidebar UI mode, AI candidates live cleanly in the right-side/bottom panel instead of overlapping the stage!
-    if (this.isPanelOpenForCurrentViewport()) return '';
-    if (this.lobbyPrefs.aiCoachMode !== 'always') return '';
-    if (!snap.coachHints || snap.coachHints.length === 0) {
-      return `<div class="mcr-coach-bar"><span class="coach-tag">AI 추천</span> <span class="coach-sub">국면을 읽고 있어요...</span></div>`;
-    }
-    const ev = snap.coachEval;
-    const stateChips: string[] = [];
-    if (ev?.valueEv !== undefined) {
-      stateChips.push(`EV <b>${ev.valueEv >= 0 ? `+${ev.valueEv.toFixed(1)}` : ev.valueEv.toFixed(1)}</b>`);
-    }
-    if (ev?.eightFanProb !== undefined) {
-      stateChips.push(`8점 <b>${Math.round(ev.eightFanProb * 100)}%</b>`);
-    }
-    if (ev?.dealInProb !== undefined) {
-      stateChips.push(`방총 <b>${(ev.dealInProb * 100).toFixed(1)}%</b>`);
-    }
-
-    return `
-      <div class="mcr-coach-bar">
-        <span class="coach-tag">AI 추천</span>
-        <div class="coach-cands">
-          ${snap.coachHints
-            .slice(0, 3)
-            .map((c, i) => {
-              const extras: string[] = [];
-              if (c.ev !== undefined) extras.push(`EV ${c.ev >= 0 ? `+${c.ev.toFixed(1)}` : c.ev.toFixed(1)}`);
-              if (c.dealInProb !== undefined) extras.push(`방총 ${(c.dealInProb * 100).toFixed(1)}%`);
-              return `
-                <span class="coach-pill ${i === 0 ? 'is-top' : ''}" title="${esc(extras.join(' · '))}">
-                  ${esc(c.label)} <b>${Math.round(c.prob * 100)}%</b>
-                  ${c.ev !== undefined ? `<small class="cp-ev">${c.ev >= 0 ? `+${c.ev.toFixed(1)}` : c.ev.toFixed(1)}</small>` : ''}
-                </span>`;
-            })
-            .join('')}
-        </div>
-        ${stateChips.length > 0 ? `<div class="coach-state-meta">${stateChips.join(' · ')}</div>` : ''}
-      </div>
-    `;
+  private renderCoachBarHtml(_snap: McrTableSnapshot): string {
+    // Hand-top probability bars (and side/bottom AI panel) already display live recommendations cleanly.
+    return '';
   }
 
   private renderAfterDiscardPortalHtml(): string {
@@ -3132,7 +3116,10 @@ export class McrTableViewController {
           .join('')
       : '';
 
+    const viewportBucket = this.getViewportOrientationBucket();
+    const isPortraitMobile = viewportBucket === 'mobile_portrait';
     const isSidebarUi = this.isPanelOpenForCurrentViewport();
+    const isPortraitLaneMode = isPortraitMobile && !isSidebarUi;
     const themePopoverHtml =
       !isSidebarUi && this.showThemePopover
         ? `<div class="mcr-theme-pop" id="mcr-theme-pop">${this.renderSettingsBodyHtml()}</div>`
@@ -3171,17 +3158,22 @@ export class McrTableViewController {
     }
 
     const idleProbSpacerHtml = aiMode === 'always' ? `<span class="mcr-prob-bar is-idle" aria-hidden="true"></span>` : '';
+    const emptyLaneSpacerHtml = isPortraitLaneMode ? `<span class="hand-lane-ext is-empty-lane" aria-hidden="true"></span>` : '';
     const occHandMap = new Map<number, number>();
     const handTilesHtml = this.tedashiGap
       ? this.tedashiGap.tiles
           .map((t, idx) => {
             const isGapDrawn = idx === this.tedashiGap!.drawnIdx;
             if (t === null || t < 0) {
-              return `<span class="hand-tile-btn is-tedashi-gap${isGapDrawn ? ' is-drawn-gap' : ''}" aria-hidden="true">${idleProbSpacerHtml}<span class="hand-tile-wrap"><span class="mj-tile hd" aria-hidden="true"></span></span></span>`;
+              return `<span class="hand-tile-btn is-tedashi-gap${isGapDrawn ? ' is-drawn-gap' : ''}" aria-hidden="true">${idleProbSpacerHtml}<span class="hand-tile-wrap"><span class="mj-tile hd" aria-hidden="true"></span></span>${emptyLaneSpacerHtml}</span>`;
             }
             const occ = (occHandMap.get(t) ?? 0) + 1;
             occHandMap.set(t, occ);
-            return `<span class="hand-tile-btn${isGapDrawn ? ' is-drawn-gap' : ''}" data-hidx="${idx}" data-tid="${t}" data-hand-key="${t}#${occ}">${idleProbSpacerHtml}<span class="hand-tile-wrap">${renderTileSvg(t, 'hd')}</span></span>`;
+            const laneInfo = isPortraitLaneMode ? renderCompactTileLaneLabel(t) : null;
+            const laneExtHtml = laneInfo
+              ? `<span class="hand-lane-ext ${idx % 2 === 0 ? 'is-even' : 'is-odd'} ${laneInfo.suitCls}" aria-hidden="true"><span class="hl-guide"></span><span class="hl-lbl">${laneInfo.html}</span></span>`
+              : '';
+            return `<span class="hand-tile-btn${isGapDrawn ? ' is-drawn-gap' : ''}" data-hidx="${idx}" data-tid="${t}" data-hand-key="${t}#${occ}">${idleProbSpacerHtml}<span class="hand-tile-wrap">${renderTileSvg(t, 'hd')}</span>${laneExtHtml}</span>`;
           })
           .join('')
       : displayHand
@@ -3243,10 +3235,15 @@ export class McrTableViewController {
             const tileInnerHtml = isLastDrawn && !isWinEndTile
               ? `<span class="mcr-draw-clip">${tileSvgHtml}</span>`
               : tileSvgHtml;
+            const laneInfo = isPortraitLaneMode ? renderCompactTileLaneLabel(t) : null;
+            const laneExtHtml = laneInfo
+              ? `<span class="hand-lane-ext ${idx % 2 === 0 ? 'is-even' : 'is-odd'} ${laneInfo.suitCls}" aria-hidden="true"><span class="hl-guide"></span><span class="hl-lbl">${laneInfo.html}</span></span>`
+              : '';
             return `<button class="hand-tile-btn ${cls}" data-hidx="${idx}" data-tid="${t}" data-hand-key="${t}#${occ}" data-can-click="${canDiscard ? '1' : '0'}" data-can-reorder="${canReorder ? '1' : '0'}" type="button">
               ${probBarHtml}
               <span class="hand-tile-wrap">${dot}${tileInnerHtml}</span>
               ${dealInHtml}
+              ${laneExtHtml}
             </button>`;
           })
           .join('');
@@ -3254,7 +3251,7 @@ export class McrTableViewController {
     // Reserve exact pixel-identical drawn-tile slot when not holding a drawn tile (0.000px horizontal drift!)
     const needDrawnSpacer = !this.tedashiGap && !selfSeat.hasDrawn && !isSelfWinner && displayHand.length % 3 === 1;
     const handHtml = needDrawnSpacer
-      ? `${handTilesHtml}<span class="hand-tile-btn is-drawn-gap is-spacer" aria-hidden="true">${idleProbSpacerHtml}<span class="hand-tile-wrap"><span class="mj-tile hd" aria-hidden="true"></span></span></span>`
+      ? `${handTilesHtml}<span class="hand-tile-btn is-drawn-gap is-spacer" aria-hidden="true">${idleProbSpacerHtml}<span class="hand-tile-wrap"><span class="mj-tile hd" aria-hidden="true"></span></span>${emptyLaneSpacerHtml}</span>`
       : handTilesHtml;
 
     const selfMeldsHtml = !is3d
@@ -3353,7 +3350,7 @@ export class McrTableViewController {
                   : ''
               }
 
-              ${this.renderLeftAutoDockHtml(aiAssistAllowed, isSpectator)}
+              ${!isPortraitMobile ? this.renderLeftAutoDockHtml(aiAssistAllowed, isSpectator) : ''}
               ${this.renderOnlineStageOverlaysHtml(snap)}
 
               ${
@@ -3373,7 +3370,7 @@ export class McrTableViewController {
               ${this.renderAfterDiscardPortalHtml()}
             </div>
 
-            <div class="mcr-self-dock ${hasDealInRow ? 'has-dealin' : ''} ${aiMode === 'always' ? 'has-ai-bars' : ''} ${is3d && isSelfWinner ? 'is-hora-3d-hidden' : ''}">
+            <div class="mcr-self-dock ${hasDealInRow ? 'has-dealin' : ''} ${aiMode === 'always' ? 'has-ai-bars' : ''} ${isPortraitLaneMode ? 'is-portrait-lanes' : ''} ${is3d && isSelfWinner ? 'is-hora-3d-hidden' : ''}">
               ${this.renderYakuRoadmapHtml(snap)}
               ${
                 !is3d
@@ -3392,6 +3389,11 @@ export class McrTableViewController {
                 </div>
                 ${selfMeldsHtml ? `<div class="self-melds-strip">${selfMeldsHtml}</div>` : ''}
               </div>
+              ${
+                isPortraitMobile && !isSpectator
+                  ? `<div class="mcr-portrait-under-dock">${this.renderLeftAutoDockHtml(aiAssistAllowed, isSpectator)}</div>`
+                  : ''
+              }
             </div>
           </div>
 

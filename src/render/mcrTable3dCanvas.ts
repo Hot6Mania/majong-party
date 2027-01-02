@@ -303,8 +303,8 @@ function computeCameraBasis(cam: Camera): CameraBasis {
 
   const aspect = cam.width / Math.max(1, cam.height);
   const baseScale =
-    aspect < 1.05
-      ? Math.min(cam.width * 1.06, cam.height * 1.24)
+    aspect < 1.08
+      ? Math.min(cam.width * 1.12, cam.height * 1.26)
       : Math.min(cam.height * 1.18, cam.width * 0.86);
   const focal = (baseScale * 0.5) / Math.tan((cam.fovDeg * Math.PI) / 360);
 
@@ -323,7 +323,7 @@ function computeCameraBasis(cam: Camera): CameraBasis {
     fz,
     focal,
     cx: cam.width * 0.5,
-    cy: cam.height * (aspect < 0.85 ? 0.46 : aspect < 1.05 ? 0.47 : 0.43),
+    cy: cam.height * (aspect < 0.85 ? 0.47 : aspect < 1.08 ? 0.48 : 0.43),
   };
 }
 
