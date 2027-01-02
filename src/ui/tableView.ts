@@ -197,7 +197,7 @@ export class McrTableViewController {
   private showThemePopover = false;
   private immersiveMode = false;
   private mobileOrientationPref: 'landscape' | 'portrait' = 'landscape';
-  private portraitPanelOpen = true;
+  private portraitPanelOpen = false;
   private landscapePanelOpen = false;
   private lastViewportBucket: 'mobile_portrait' | 'mobile_landscape' | 'desktop' = 'desktop';
   private orientResizeHandler: () => void;
@@ -4068,7 +4068,7 @@ export class McrTableViewController {
         if (!target) return;
         if (
           target.closest(
-            '.hand-tile-btn, button, a, input, select, .mcr-3d-left-dock, .mcr-call-bar, .mcr-tenpai-box, .mcr-yaku-roadmap, .mcr-theme-pop, .mcr-3d-plate, .mcr-stamp-popover, .mcr-online-timer',
+            '.hand-tile-btn, button, a, input, select, .mcr-3d-left-dock, .mcr-call-bar, .mcr-yaku-roadmap, .mcr-theme-pop, .mcr-3d-plate, .mcr-stamp-popover, .mcr-online-timer',
           )
         ) {
           return;
@@ -4122,6 +4122,19 @@ export class McrTableViewController {
           if (didScrub) {
             this.lastTouchTapAt = 0;
             this.suppressHandClickUntil = performance.now() + 340;
+          } else if (
+            this.selectedTileIdx !== null ||
+            this.hoveredTileId !== null ||
+            this.waitPopPinned
+          ) {
+            this.selectedTileIdx = null;
+            this.hoveredTileId = null;
+            this.waitPopPinned = false;
+            for (const b of handBtns) b.classList.remove('is-selected');
+            this.renderer3d?.setVisualOptions({ highlightTileId: null });
+            this.update2DSameTileHighlight(null);
+            this.updateTenpaiBoxInPlace(snap);
+            this.container.querySelector('#mcr-wait-dock-btn')?.classList.remove('is-open');
           }
         };
 
