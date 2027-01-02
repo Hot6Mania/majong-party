@@ -1238,7 +1238,7 @@ export async function renderLobbyView(
         <section class="mp-netplay-teaser is-live">
           <div>
             <span class="mp-pill">시즌 0 · 온라인 대전 오픈</span>
-            <h4>단위전(5+20초) · 대회전 · 우인전 · 10분 딜레이 관전</h4>
+            <h4>단위전 · 대회전 · 우인전 · 관전</h4>
             <p class="mp-sub">레이팅 기반 단일 매칭, 친구 초대 방 만들기, 빈자리 AI 채우기, 번개맨 자동화료 보호 및 대국 후 온디바이스 AI 패보 복기까지!</p>
           </div>
           <button type="button" class="mp-btn mp-btn-primary" id="lobby-go-online-btn">온라인 로비 입장 ▶</button>

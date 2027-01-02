@@ -28851,3 +28851,33 @@ html[data-theme='light'] .ar-page {
   .ar-archetype-grid { grid-template-columns: 1fr; }
   .ar-hint-inline { margin-left: 0; width: 100%; }
 }
+
+/* Centered Modern UI Page/Tab Loading State */
+.mp-loading {
+  min-height: 46vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 36px 20px;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-sub);
+}
+
+.mp-loading::before {
+  content: '';
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2.5px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-top-color: var(--accent-strong, #12b89d);
+  border-right-color: #0ea5e9;
+  animation: mpLoadingSpin 0.85s linear infinite;
+}
+
+@keyframes mpLoadingSpin {
+  to { transform: rotate(360deg); }
+}

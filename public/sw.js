@@ -3,7 +3,7 @@
 // - Never interferes with `/api/*` proxies or large ONNX weights (cached in OPFS/IndexedDB Vault)
 // - Network-first for HTML navigation so fresh Cloudflare Pages deployments load immediately
 
-const CACHE_NAME = 'jakyeon-pwa-shell-v4';
+const CACHE_NAME = 'jakyeon-pwa-shell-v5';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
@@ -11,6 +11,8 @@ const PRECACHE_URLS = [
   '/icons/icon-192.png?v=2',
   '/icons/icon-512.png?v=2',
   '/icons/apple-touch-icon.png?v=2',
+  '/benchmark/ai-arena-latest.json',
+  '/benchmark/ai-arena-finals.json',
 ];
 
 self.addEventListener('install', (event) => {
@@ -67,13 +69,30 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static app assets (tiles, brand images, icons, audio, hashed JS/CSS): stale-while-revalidate
+  // Benchmark JSON/HTML: network-first with offline cache fallback
+  if (url.pathname.startsWith('/benchmark/')) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(req)),
+    );
+    return;
+  }
+
+  // Static app assets (tiles, brand images, icons, audio, stamps, hashed JS/CSS/WASM): stale-while-revalidate
   if (
     url.pathname.startsWith('/assets/') ||
     url.pathname.startsWith('/tiles/') ||
     url.pathname.startsWith('/brand/') ||
     url.pathname.startsWith('/icons/') ||
-    url.pathname.startsWith('/audio/')
+    url.pathname.startsWith('/audio/') ||
+    url.pathname.startsWith('/stamps/')
   ) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
