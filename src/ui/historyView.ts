@@ -74,6 +74,7 @@ export async function renderHistoryView(
   aiProvider: McrAiDecisionProvider,
   onOpenPaipu?: (rec: SavedMatchRecord) => void,
 ): Promise<void> {
+  container.innerHTML = `<div class="mp-loading" role="status" aria-live="polite">대국 기록을 불러오고 있습니다…</div>`;
   let records = await listMatchRecords();
   const [statuses, vaultFiles] = await Promise.all([inspectAllModelStatuses(), listVaultModels()]);
 

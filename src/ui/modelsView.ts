@@ -47,12 +47,24 @@ export async function inspectAllModelStatuses(): Promise<ModelStatusInfo[]> {
   const vaultKeys = new Set(vaultList.map((v) => v.key));
   const publicCache = new Map<string, { ok: boolean; sizeBytes: number }>();
 
-  const checkPub = async (fileName: string) => {
-    if (!publicCache.has(fileName)) {
-      publicCache.set(fileName, await checkPublicModelExists(fileName));
+  // Pre-collect every unique model file not yet in local vault and probe in parallel
+  const missingPublicFiles = new Set<string>();
+  for (const entry of MCR_MODEL_CATALOG) {
+    if (entry.engine === 'heuristic' || entry.engine === 'botzone_bridge') continue;
+    for (let i = 0; i < entry.localFiles.length; i++) {
+      const f = entry.localFiles[i];
+      const remoteName = entry.remoteUrls?.[i]?.split('/').pop();
+      if (!vaultKeys.has(f) && !(remoteName && vaultKeys.has(remoteName))) {
+        missingPublicFiles.add(f);
+      }
     }
-    return publicCache.get(fileName)!;
-  };
+  }
+
+  await Promise.all(
+    Array.from(missingPublicFiles).map(async (fileName) => {
+      publicCache.set(fileName, await checkPublicModelExists(fileName));
+    }),
+  );
 
   const results: ModelStatusInfo[] = [];
   for (const entry of MCR_MODEL_CATALOG) {
@@ -76,7 +88,7 @@ export async function inspectAllModelStatuses(): Promise<ModelStatusInfo[]> {
       if (vaultKeys.has(f) || (remoteName && vaultKeys.has(remoteName))) {
         fromVaultCount++;
       } else {
-        const pub = await checkPub(f);
+        const pub = publicCache.get(f) ?? { ok: false, sizeBytes: 0 };
         if (pub.ok) {
           fromPublicCount++;
           publicFileSizes.set(f, pub.sizeBytes);

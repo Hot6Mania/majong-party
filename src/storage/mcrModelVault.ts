@@ -287,17 +287,41 @@ export async function clearAllVaultModels(): Promise<{ deletedCount: number; fre
   return { deletedCount, freedBytes };
 }
 
+const publicModelExistsCache = new Map<string, Promise<{ ok: boolean; sizeBytes: number }>>();
+
 /** Check whether a pre-prepared static file exists under `/models/<fileName>` */
 export async function checkPublicModelExists(fileName: string): Promise<{ ok: boolean; sizeBytes: number }> {
-  try {
-    const resp = await fetch(`/models/${encodeURIComponent(fileName)}`, { method: 'HEAD' });
-    const ct = (resp.headers.get('content-type') || '').toLowerCase();
-    if (!resp.ok || ct.includes('text/html')) return { ok: false, sizeBytes: 0 };
-    const len = Number(resp.headers.get('content-length') || 0);
-    return { ok: true, sizeBytes: len };
-  } catch {
+  // Native apps store ONNX weights on local OS disk (`listNativeModelFiles`), never in bundled static web assets
+  if (isNativeApp()) {
     return { ok: false, sizeBytes: 0 };
   }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { ok: false, sizeBytes: 0 };
+  }
+  const cached = publicModelExistsCache.get(fileName);
+  if (cached) return cached;
+
+  const task = (async (): Promise<{ ok: boolean; sizeBytes: number }> => {
+    const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ac ? setTimeout(() => ac.abort(), 1800) : null;
+    try {
+      const resp = await fetch(`/models/${encodeURIComponent(fileName)}`, {
+        method: 'HEAD',
+        signal: ac?.signal,
+      });
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!resp.ok || ct.includes('text/html')) return { ok: false, sizeBytes: 0 };
+      const len = Number(resp.headers.get('content-length') || 0);
+      return { ok: true, sizeBytes: len };
+    } catch {
+      return { ok: false, sizeBytes: 0 };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  })();
+
+  publicModelExistsCache.set(fileName, task);
+  return task;
 }
 
 /** Fetch bytes from Vault first, then `/models/<fileName>`, returning null if unavailable. */

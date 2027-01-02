@@ -463,7 +463,9 @@ describe('Phase 1: OnlineMatchRoom (Zero-Leak Masking, Idempotency, 5+20s Bank, 
       await room.handlePlayerConnectionChange(p.userId!, false);
     }
 
-    const deadline = Date.now() + 8000;
+    // Windows CI has a ~15.6ms minimum setTimeout tick; 4 full auto-play rounds (~600 ticks)
+    // can take ~10-14s on windows-latest runners, so give generous headroom.
+    const deadline = Date.now() + 25000;
     while (!finalized && Date.now() < deadline) {
       await sleep(30);
     }
@@ -485,7 +487,7 @@ describe('Phase 1: OnlineMatchRoom (Zero-Leak Masking, Idempotency, 5+20s Bank, 
 
     room.dispose();
     db.close();
-  }, 15000);
+  }, 35000);
 
   it('drains 5+20s bank on slow action and triggers AFK_AUTO after 2 consecutive online timeouts', async () => {
     const players = makeRoomPlayers(4);

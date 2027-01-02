@@ -633,7 +633,7 @@ export class MahjongPartyApp {
             </div>
           </div>
         </header>
-        <main class="mp-main" id="mp-main"></main>
+        <main class="mp-main" id="mp-main">${inFullStage ? '' : '<div class="mp-loading" role="status" aria-live="polite">화면을 불러오고 있습니다…</div>'}</main>
         <footer class="mp-footer" ${inFullStage ? 'hidden' : ''}>
           <span>작연 (雀宴 · Mahjong Party) · 로컬 국표마작 AI 대국${
             getNativeAppInfo()

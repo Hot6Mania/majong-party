@@ -41,10 +41,23 @@ body,
   padding: 0;
   width: 100%;
   min-height: 100vh;
+  min-height: 100dvh;
   background: var(--bg);
   color: var(--text);
   font-family: 'Pretendard', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+.mp-app {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-main {
+  flex: 1 0 auto;
+  width: 100%;
 }
 
 button,
@@ -1196,6 +1209,8 @@ body.is-in-table {
 }
 
 .mp-app.is-in-table .mp-main {
+  flex: 1 1 auto;
+  min-height: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -28854,13 +28869,13 @@ html[data-theme='light'] .ar-page {
 
 /* Centered Modern UI Page/Tab Loading State */
 .mp-loading {
-  min-height: 46vh;
+  min-height: 58vh;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 14px;
-  padding: 36px 20px;
+  padding: 40px 20px;
   text-align: center;
   font-size: 13.5px;
   font-weight: 600;

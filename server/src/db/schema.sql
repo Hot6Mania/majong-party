@@ -1,7 +1,7 @@
 -- 작연 (雀宴 · Mahjong Party) Online Multiplayer SQLite WAL Schema
 
 PRAGMA journal_mode = WAL;
-PRAGMA synchronous = FULL;
+PRAGMA synchronous = NORMAL;
 PRAGMA busy_timeout = 5000;
 PRAGMA foreign_keys = ON;
 

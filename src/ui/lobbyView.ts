@@ -375,6 +375,10 @@ export async function renderLobbyView(
     statusMap = new Map<string, ModelStatusInfo>(statuses.map((s) => [s.entry.id, s]));
   };
 
+  if (!container.querySelector('.mp-lobby')) {
+    container.innerHTML = `<div class="mp-loading" role="status" aria-live="polite">AI 대국 로비를 불러오고 있습니다…</div>`;
+  }
+
   await refreshModelStatuses();
 
   const getInstalledNeuralIds = (): string[] => {
